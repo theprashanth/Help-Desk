@@ -59,6 +59,7 @@ export interface Workspace {
   security?: WorkspaceSecurity;       // Settings › Security › Workspace
   identitySecrets?: IdentitySecretKey[]; // Settings › Security › Messenger (replaces identitySecret)
   attachmentPolicy?: AttachmentPolicy;   // Settings › Security › Attachments
+  assignment?: AssignmentSettings;       // Settings › Inbox › Assignments
   dataImports?: DataImportRecord[]; // Settings › Data › Imports & exports (newest first, last 50)
 }
 
@@ -173,6 +174,31 @@ export interface Agent {
   location?: string;     // e.g. "Hyderabad, India"
   timezone?: string;     // IANA, e.g. "Asia/Kolkata"
   twoFactorEnabled?: boolean; // signs in with an authenticator-app code too (Profile › Two-factor authentication)
+  awayReason?: string;        // why they're away (Settings › Inbox › Assignments › Away reasons)
+  awayReassign?: boolean;     // "Away and reassigning": new customer replies go to someone else
+  autoAway?: boolean;         // set away automatically after inactivity (comes back by itself)
+}
+
+// ── Assignments (Settings › Inbox › Assignments) ────────────────────────────
+
+/**
+ * Every option defaults to how the help desk already behaved, so turning nothing on changes nothing.
+ */
+export interface AssignmentSettings {
+  /** New inbound conversations not assigned by the chat flow: auto = the default team's rule, or balanced
+   *  across everyone (as before); team = that team inbox and its rule; agent = that teammate; none = unassigned */
+  defaultAssignee?: { type: 'auto' | 'team' | 'agent' | 'none'; id?: string };
+  selfAssignOnReply?: boolean;      // replying to an unassigned conversation assigns it to you (default off)
+  showPresence?: boolean;           // "Sarah is viewing" in conversations (default on)
+  awayReasons?: string[];           // what teammates can pick when going away
+  awayReasonRequired?: boolean;     // they must pick one
+  autoAway?: { enabled: boolean; minutes: number; reassign: boolean }; // away after inactivity
+  assignmentLimit?: number | null;  // most open conversations a teammate is auto-assigned (null = no limit)
+  reassign?: {
+    appliesTo: 'all' | 'conversations' | 'tickets';
+    onUnsnooze: { atCapacity: boolean; away: boolean; awayMode: 'away' | 'away_reassigning' };
+  };
+  updatedAt?: string;
 }
 
 // ── Security (Settings › Security) ──────────────────────────────────────────

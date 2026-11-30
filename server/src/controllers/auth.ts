@@ -440,14 +440,35 @@ export async function deleteAvatar(req: AuthenticatedRequest, res: Response) {
   }
 }
 
-/** PUT /api/auth/profile/status { away } — Away mode for the signed-in teammate. */
+/**
+ * PUT /api/auth/profile/status { away, reason?, reassign?, auto? } — Away mode for the signed-in teammate.
+ * reason: one of the workspace's away reasons (required when an admin made them mandatory);
+ * reassign: "Away and reassigning" (new customer replies go to someone else);
+ * auto: set by the dashboard after inactivity (Settings › Inbox › Assignments › Automatic away).
+ */
 export async function updateStatus(req: AuthenticatedRequest, res: Response) {
   if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
-  const { away } = req.body || {};
+  const { away, reason, reassign, auto } = req.body || {};
   if (typeof away !== 'boolean') return res.status(400).json({ error: 'away must be true or false' });
-  const updated = await RepositoryFactory.getUserRepository().update(req.user.id, { away });
+  const { assignmentOf } = await import('../services/assignment');
+  const settings = assignmentOf(await RepositoryFactory.getWorkspaceRepository().findById(req.user.workspaceId || 'default_workspace'));
+  let patch: Partial<Agent>;
+  if (away) {
+    const r = typeof reason === 'string' ? reason.trim().slice(0, 60) : '';
+    if (auto === true) {
+      patch = { away: true, autoAway: true, awayReason: 'Inactive', awayReassign: settings.autoAway.reassign };
+    } else {
+      if (settings.awayReasonRequired && !r) return res.status(400).json({ error: 'Pick a reason for being away.', code: 'reason_required' });
+      if (r && !settings.awayReasons.includes(r)) return res.status(400).json({ error: 'That reason isn’t in your workspace’s list.' });
+      patch = { away: true, autoAway: false, awayReason: r, awayReassign: reassign === true };
+    }
+  } else {
+    patch = { away: false, autoAway: false, awayReason: '', awayReassign: false };
+  }
+  const updated = await RepositoryFactory.getUserRepository().update(req.user.id, patch);
   if (!updated) return res.status(404).json({ error: 'Teammate not found' });
-  try { SocketService.getIO().emit('agent:status', { agentId: updated.id, away }); } catch { /* sockets not ready */ }
+  // Only this workspace's teammates (not every connected socket)
+  SocketService.emitGlobal('agent:status', { agentId: updated.id, away: !!updated.away, awayReason: updated.awayReason || undefined, awayReassign: !!updated.awayReassign, autoAway: !!updated.autoAway });
   return res.json(updated);
 }
 

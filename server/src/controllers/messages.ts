@@ -144,6 +144,13 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     } else if (sender.type === 'agent' && !isInternalNote) {
       updateData.unreadCountCustomer = conv.unreadCountCustomer + 1;
     }
+    // Settings › Inbox › Assignments › Self-assign by replying (off unless an admin turns it on)
+    let selfAssigned = false;
+    if (sender.type === 'agent' && !isInternalNote && req.user && sender.id === req.user.id && !conv.assignedAgentId) {
+      const { assignmentOf } = await import('../services/assignment');
+      const ws = await RepositoryFactory.getWorkspaceRepository().findById(req.user.workspaceId || 'default_workspace');
+      if (assignmentOf(ws).selfAssignOnReply) { updateData.assignedAgentId = sender.id; selfAssigned = true; }
+    }
     // A person stepped into a chat the bot was handling (a teammate replied, or the customer typed
     // after the chat flow was turned off): the bot steps back and the conversation is open again
     if (conv.bot && conv.bot.state !== 'handoff' && !isInternalNote && (sender.type === 'agent' || sender.type === 'customer')) {
@@ -166,6 +173,10 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     }
 
     const updatedConv = await convRepo.update(conversationId, updateData);
+    if (selfAssigned) {
+      await recordEvent(conversationId, 'assignment', `${sender.name} assigned this to themselves by replying`, { id: sender.id, name: sender.name },
+        { field: 'assignedAgentId', from: null, to: sender.id, targetId: sender.id, targetName: sender.name });
+    }
 
     // Customer reply woke the conversation up: record why it moved
     if (sender.type === 'customer') {
@@ -192,6 +203,11 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     }
     if (updatedConv) {
       SocketService.broadcastConversationUpdate(updatedConv);
+    }
+    // Settings › Inbox › Assignments › Reassignment: the assignee is "Away and reassigning"
+    if (sender.type === 'customer' && !isInternalNote && updatedConv) {
+      const { reassignOnCustomerReply } = await import('../services/assignment');
+      await reassignOnCustomerReply(updatedConv);
     }
     // Email conversations (and participants on CC): the teammate's reply goes out by email (threaded); failures become an event
     if (sender.type === 'agent' && !isInternalNote && sender.id !== 'bot' && repliesByEmail(updatedConv || conv)) {

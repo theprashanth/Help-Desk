@@ -9,7 +9,7 @@ import {
   MessageSquare, Puzzle, Globe, ChevronRight,
   Home, Shield, Languages, CreditCard, Activity,
   Mail, Phone, ArrowLeft,
-  Zap, Hash, Plus, X, Edit2, Trash2, Search, ChevronDown, PanelLeft, Users, Clock, SlidersHorizontal, Workflow, Sparkles, ArrowUpDown, Timer, UsersRound, ScrollText, Contact, BookOpen, Megaphone
+  Zap, Hash, Plus, X, Edit2, Trash2, Search, ChevronDown, PanelLeft, Users, Clock, SlidersHorizontal, Workflow, Sparkles, ArrowUpDown, Timer, UsersRound, ScrollText, Contact, BookOpen, Megaphone, UserCheck
 , Bot, Upload } from 'lucide-react';
 import TeammatesSettings from '../../components/settings/TeammatesSettings';
 import MacroActionsEditor from '../../components/settings/MacroActionsEditor';
@@ -30,6 +30,7 @@ import GeneralSettings from '../../components/settings/GeneralSettings';
 import IntegrationsSettings from '../../components/settings/IntegrationsSettings';
 import MessengerSettings, { MessengerTab } from '../../components/settings/MessengerSettings';
 import SecuritySettings, { SecurityTab } from '../../components/settings/SecuritySettings';
+import AssignmentsSettings from '../../components/settings/AssignmentsSettings';
 import ChatFlowSettings from '../../components/settings/ChatFlowSettings';
 import AiSettings from '../../components/settings/AiSettings';
 import DataSettings from '../../components/settings/DataSettings';
@@ -38,10 +39,10 @@ import { API_URL } from '../../lib/config';
 
 const BACKEND_URL = API_URL;
 
-type Section = 'home' | 'security' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'audit' | 'email' | 'help' | 'outbound';
+type Section = 'home' | 'security' | 'assignments' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'audit' | 'email' | 'help' | 'outbound';
 
 // Pages that render their own header/tabs/scroll area (components/settings/*)
-const SELF_CONTAINED: Section[] = ['aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security'];
+const SELF_CONTAINED: Section[] = ['aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security', 'assignments'];
 
 const SECTION_TITLES: Record<Section, string> = {
   home: 'Home',
@@ -58,6 +59,7 @@ const SECTION_TITLES: Record<Section, string> = {
   peopleData: 'People data',
   audit: 'Audit log',
   security: 'Security',
+  assignments: 'Assignments',
   email: 'Email',
   help: 'Knowledge base',
   outbound: 'Proactive messages',
@@ -929,6 +931,7 @@ export const Settings: React.FC = () => {
             </SettingsNavGroup>
 
             <SettingsNavGroup label="Inbox" open={openGroups.inbox} onToggle={() => toggleGroup('inbox')}>
+              <SettingsNavItem icon={UserCheck} label="Assignments" active={section === 'assignments'} onClick={() => setSection('assignments')} />
               <SettingsNavItem icon={Zap} label="Macros" active={section === 'macros'} onClick={() => setSection('macros')} badge={macros.length > 0 ? String(macros.length) : undefined} />
             </SettingsNavGroup>
 
@@ -963,6 +966,7 @@ export const Settings: React.FC = () => {
         {section === 'ai' && <AiSettings onBack={() => setSection('home')} />}
         {section === 'data' && <DataSettings onBack={() => setSection('home')} />}
         {section === 'messenger' && <MessengerSettings onBack={() => setSection('home')} tab={messengerTab} onTabChange={t => (t === 'security' ? openSecurity('messenger') : setMessengerTab(t))} />}
+        {section === 'assignments' && <AssignmentsSettings onBack={() => setSection('home')} onOpenAiAgent={() => setSection('aiAgent')} onOpenTeams={() => setSection('teams')} />}
         {section === 'security' && (
           <SecuritySettings onBack={() => setSection('home')} tab={securityTab} onTabChange={setSecurityTab}
             onOpenProfile={() => setSection('profile')} onOpenMessenger={t => { setMessengerTab(t); setSection('messenger'); }} />

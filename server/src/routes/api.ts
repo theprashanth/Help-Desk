@@ -1,5 +1,6 @@
 import { getChatFlow, saveChatFlowDraft, publishChatFlow, discardChatFlowDraft, startChatFlow, chatFlowAction, passToChatFlow } from '../controllers/chatFlow';
 import { searchGifs } from '../controllers/gifs';
+import { getAssignment, updateAssignment } from '../controllers/assignment';
 import {
   loginSecondFactor, authMethods, googleSignIn, twoFactorStatus, twoFactorSetup, twoFactorEnable, twoFactorDisable,
   twoFactorNewBackupCodes, resetTeammateTwoFactor, getSecurity, updateSecurity, signOutEveryone, listIdentityKeys,
@@ -92,6 +93,8 @@ router.post('/auth/2fa/enable', authenticateJWT, twoFactorTries, twoFactorEnable
 router.post('/auth/2fa/disable', authenticateJWT, twoFactorTries, twoFactorDisable);
 router.post('/auth/2fa/backup-codes', authenticateJWT, twoFactorTries, twoFactorNewBackupCodes);
 router.post('/auth/agents/:id/2fa/reset', authenticateJWT, resetTeammateTwoFactor); // admins
+router.get('/assignment', authenticateJWT, getAssignment);                           // Settings › Inbox › Assignments
+router.put('/assignment', authenticateJWT, updateAssignment);                        // admins
 router.get('/security', authenticateJWT, getSecurity);                               // admins
 router.put('/security', authenticateJWT, updateSecurity);                            // admins
 router.post('/security/sign-out-everyone', authenticateJWT, signOutEveryone);        // admins
