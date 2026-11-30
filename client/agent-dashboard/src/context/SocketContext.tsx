@@ -104,7 +104,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         && !['event', 'customer_event', 'csat_request', 'auto_reply', 'merged_indicator'].includes(msg.metadata?.type);
       if (spoken) {
         const from = msg.sender.type === 'customer' ? 'customer' : 'team';
-        useStore.setState(st => ({ conversations: st.conversations.map(c => (c.id === msg.conversationId && c.lastMessageFrom !== from ? { ...c, lastMessageFrom: from } : c)) }));
+        useStore.setState(st => ({ conversations: st.conversations.map(c => (c.id === msg.conversationId ? { ...c, lastMessageFrom: from, lastMessageAt: msg.createdAt } : c)) }));
       }
 
       // Loud alert for every incoming customer message while you're on the agent dashboard.
