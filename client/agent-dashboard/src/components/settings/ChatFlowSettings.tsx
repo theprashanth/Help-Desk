@@ -161,7 +161,7 @@ function moveOptionTo(list: ChatFlowOption[], dragId: string, targetId: string, 
 function cloneWithNewIds(o: ChatFlowOption): ChatFlowOption {
   return o.kind === 'menu'
     ? { id: newId(), label: o.label, kind: 'menu', prompt: o.prompt || '', children: (o.children || []).map(cloneWithNewIds) }
-    : { id: newId(), label: o.label, kind: o.kind, answer: o.answer || '', ...(o.actions ? { actions: { ...o.actions, tags: o.actions.tags ? [...o.actions.tags] : undefined } } : {}) };
+    : { id: newId(), label: o.label, kind: o.kind, answer: o.answer || '', ...(o.actions ? { actions: { ...o.actions, tags: o.actions.tags ? [...o.actions.tags] : undefined } } : {}), ...(typeof o.replyNotice === 'boolean' ? { replyNotice: o.replyNotice } : {}) };
 }
 
 /** Light theme colors (e.g. yellow) need dark text on top to stay readable. */
@@ -506,6 +506,26 @@ function OptionActionsEditor({ o, ctx }: { o: ChatFlowOption; ctx: TreeCtx }) {
         />
         <p className="ic-help">Comma-separated, added to the conversation.</p>
       </div>
+      {/* The chat goes to the team: also post the reply-time message? (default: yes for Connect to agent,
+          no for an answer button, whose answer already says what happens next) */}
+      {(o.kind === 'agent' || any) && (
+        <label className="flex items-start gap-2 text-[14px] text-ink cursor-pointer w-fit">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={typeof o.replyNotice === 'boolean' ? o.replyNotice : o.kind === 'agent'}
+            disabled={ctx.readOnly}
+            onChange={e => ctx.actions.update(o.id, { replyNotice: e.target.checked })}
+          />
+          <span>
+            Also tell the customer when the team will reply
+            <span className="block text-muted text-[13px]">
+              Sends your reply-time message from Settings › Office hours, e.g. “… will reply as soon as they can”.
+              {o.kind === 'answer' ? ' Leave it off when your answer already says what happens next.' : ''}
+            </span>
+          </span>
+        </label>
+      )}
       {any && !ctx.readOnly && (
         <button type="button" className="ic-link self-start text-[13px]" onClick={() => { setTagText(''); ctx.actions.update(o.id, { actions: undefined }); }}>Remove these actions</button>
       )}
