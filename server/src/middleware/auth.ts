@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { UserRole } from '../../../shared/src/types';
 import { RepositoryFactory } from '../repositories/factory';
 import { tenantStorage } from '../context/tenant.context';
+import { checkTeammate, GateFailure, requestIp, workspaceForChecks } from '../services/security';
 
 
 export interface AuthenticatedRequest extends Request {
@@ -20,14 +21,23 @@ export interface AuthenticatedRequest extends Request {
  * The teammate's current role, read from their record (a role change or removal applies right
  * away, not at their next login). null = the teammate no longer exists.
  */
-async function currentRole(payload: { id: string; role: UserRole; workspaceId: string }): Promise<UserRole | null> {
+async function currentAgent(payload: { id: string; role: UserRole; workspaceId: string }): Promise<{ role: UserRole; twoFactorEnabled?: boolean } | null> {
   try {
     const me = await tenantStorage.run(payload.workspaceId || 'default_workspace', () => RepositoryFactory.getUserRepository().findById(payload.id));
-    return me ? me.role : null;
+    return me ? { role: me.role, twoFactorEnabled: me.twoFactorEnabled } : null;
   } catch {
-    return payload.role; // storage hiccup: fall back to the token
+    return { role: payload.role }; // storage hiccup: fall back to the token
   }
 }
+
+/** Settings › Security rules for this signed-in request (session age, IP allowlist, required 2FA). */
+async function securityGate(req: Request, payload: any, agent: { twoFactorEnabled?: boolean }): Promise<GateFailure | null> {
+  const ws = await workspaceForChecks(payload.workspaceId || 'default_workspace');
+  return checkTeammate(ws, agent, payload.iat, requestIp(req), req.path);
+}
+
+/** Only real session tokens (not the short-lived 2FA sign-in step). */
+const isSessionToken = (p: any) => !!p && typeof p.id === 'string' && !p.purpose;
 
 export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
@@ -46,8 +56,12 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
   } catch (err) {
     return res.status(403).json({ error: 'Invalid or expired token' });
   }
-  currentRole(payload).then(role => {
-    if (!role) return res.status(401).json({ error: 'Your account was removed from this workspace' });
+  if (!isSessionToken(payload)) return res.status(403).json({ error: 'Invalid or expired token' });
+  currentAgent(payload).then(async agent => {
+    if (!agent) return res.status(401).json({ error: 'Your account was removed from this workspace' });
+    const blocked = await securityGate(req, payload, agent);
+    if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
+    const role = agent.role;
     req.user = { id: payload.id, email: payload.email, role, workspaceId: payload.workspaceId };
     req.workspaceId = payload.workspaceId;
     // Everything after this runs in the teammate's own workspace (resolveTenant ran before the login was known)
@@ -68,13 +82,28 @@ export function requireRole(roles: UserRole[]) {
 }
 
 /** Verify a JWT and return its payload, or null if it's missing/invalid. */
-export function verifyAgentToken(token?: string | null): { id: string; email: string; role: string; workspaceId: string } | null {
+export function verifyAgentToken(token?: string | null): { id: string; email: string; role: string; workspaceId: string; iat?: number } | null {
   if (!token) return null;
   try {
-    return jwt.verify(token, jwtSecret()) as any;
+    const p = jwt.verify(token, jwtSecret()) as any;
+    return isSessionToken(p) ? p : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * A teammate socket's login (live updates): a valid session token that also passes the workspace's
+ * security rules (signed out, session length, IP allowlist).
+ */
+export async function verifyAgentSocket(token: string | undefined, ip: string): Promise<{ id: string; workspaceId: string } | null> {
+  const payload = verifyAgentToken(token);
+  if (!payload) return null;
+  const agent = await currentAgent(payload as any);
+  if (!agent) return null;
+  const ws = await workspaceForChecks(payload.workspaceId || 'default_workspace');
+  const blocked = checkTeammate(ws, agent, payload.iat, ip);
+  return blocked ? null : { id: payload.id, workspaceId: payload.workspaceId };
 }
 
 /** Like authenticateJWT, but lets unauthenticated requests (e.g. the customer widget) through without req.user. */
@@ -82,8 +111,10 @@ export function optionalJWT(req: AuthenticatedRequest, _res: Response, next: Nex
   const token = req.headers.authorization?.split(' ')[1];
   const payload = verifyAgentToken(token);
   if (!payload) return next();
-  currentRole(payload as any).then(role => {
-    if (!role) return next();
+  currentAgent(payload as any).then(async agent => {
+    if (!agent) return next();
+    if (await securityGate(req, payload, agent)) return next(); // blocked by Settings › Security: treat as a visitor
+    const role = agent.role;
     req.user = { id: payload.id, email: payload.email, role, workspaceId: payload.workspaceId };
     req.workspaceId = payload.workspaceId;
     tenantStorage.run(payload.workspaceId || 'default_workspace', () => next());

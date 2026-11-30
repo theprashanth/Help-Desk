@@ -56,6 +56,9 @@ export interface Workspace {
   chatFlow?: ChatFlowSettings;
   ai?: AiSettings;                 // Settings › AI assistant (the API key never leaves the server)
   aiAgent?: Partial<AiAgentSettings>; // Settings › AI Agent (off by default)
+  security?: WorkspaceSecurity;       // Settings › Security › Workspace
+  identitySecrets?: IdentitySecretKey[]; // Settings › Security › Messenger (replaces identitySecret)
+  attachmentPolicy?: AttachmentPolicy;   // Settings › Security › Attachments
   dataImports?: DataImportRecord[]; // Settings › Data › Imports & exports (newest first, last 50)
 }
 
@@ -169,6 +172,36 @@ export interface Agent {
   calendarLink?: string;
   location?: string;     // e.g. "Hyderabad, India"
   timezone?: string;     // IANA, e.g. "Asia/Kolkata"
+  twoFactorEnabled?: boolean; // signs in with an authenticator-app code too (Profile › Two-factor authentication)
+}
+
+// ── Security (Settings › Security) ──────────────────────────────────────────
+
+export interface WorkspaceSecurity {
+  require2fa?: boolean;           // every teammate must set up two-factor authentication
+  contactEmail?: string;          // gets security alerts (2FA turned off, settings changed)
+  ipAllowlist?: { enabled: boolean; ranges: string[] }; // dashboard + API only from these IPs / CIDR ranges
+  sessionHours?: number | null;   // sign teammates out after this many hours (null = 7 days)
+  sessionsRevokedAt?: string;     // "Sign everyone out": tokens issued before this stop working
+  google?: { enabled: boolean; domains: string[] }; // Sign in with Google (GOOGLE_CLIENT_ID on the server)
+  updatedAt?: string;
+}
+
+/** A key your server uses to sign user_hash (several, so one can be replaced without downtime). */
+export interface IdentitySecretKey {
+  id: string;
+  name: string;
+  secret: string;                 // server-side only; never sent to browsers except by "reveal"
+  createdAt: string;
+  createdBy?: string;
+  lastUsedAt?: string;
+}
+
+/** What customers may send in the Messenger. */
+export interface AttachmentPolicy {
+  customerUploads: boolean;       // false = customers can't attach anything
+  extraTypes: string[];           // extensions on top of the standard list, e.g. [".dwg", ".psd"]
+  inputs: { files: boolean; mic: boolean }; // Messenger buttons: paperclip, mic (speech to text)
 }
 
 export interface CustomerSession {
