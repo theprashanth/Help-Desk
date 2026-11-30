@@ -12,7 +12,7 @@ import { ensureWorkspaceAppIds } from './services/appId';
 import { Presence } from './services/presence';
 import { startScheduler } from './services/scheduler';
 import { migrateMongoTicketNumbers } from './repositories/mongoose.repo';
-import { SocketService, agentsRoom, isAgentsRoom, customerRoom } from './services/socket';
+import { SocketService, agentsRoom, isAgentsRoom, customerRoom, messengerRoom } from './services/socket';
 import { tenantStorage } from './context/tenant.context';
 
 const customerTypingTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -294,6 +294,7 @@ async function startServer() {
         ? await RepositoryFactory.getWorkspaceRepository().findByAppId(payload.appId).catch(() => null)
         : null;
       socket.data.workspaceId = ws?.id || 'default_workspace';
+      socket.join(messengerRoom(socket.data.workspaceId)); // live "who's online" and chat-flow updates
     });
 
     // Customer is typing (from the Messenger) -> agents; auto-clears after 4s of silence
