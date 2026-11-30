@@ -358,6 +358,7 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
       case 'no': {
         if (bot.state !== 'confirm' && bot.state !== 'done') return res.status(409).json({ error: 'Nothing to confirm' });
         await handOff(flow.noLabel, flow.noReply, 'Customer asked for a person after');
+        replyNotice = flow.noReplyNotice !== false; // Chat flow › After an answer › No
         break;
       }
       case 'back':
