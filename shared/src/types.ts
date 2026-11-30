@@ -473,6 +473,13 @@ export interface ChatFlowOption {
   answer?: string;            // answer: markdown (**bold**, emoji, lists); agent: optional message before connecting (empty = the "Reply to No" text)
   children?: ChatFlowOption[];
   actions?: ChatFlowOptionActions; // answer / agent options: what else happens when tapped
+  /**
+   * Answer / agent options that hand the chat to the team: also post the reply-time message
+   * ("Chai Shots will reply as soon as they can", Settings › Office hours)? Unset = yes for
+   * "Connect to agent" (the customer is waiting for a person), no for an answer button whose answer
+   * already says what happens next (e.g. "Delete account › Proceed").
+   */
+  replyNotice?: boolean;
 }
 
 /**

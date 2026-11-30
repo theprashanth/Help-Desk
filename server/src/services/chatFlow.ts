@@ -148,6 +148,9 @@ function actionsOf(a: any, label: string): ChatFlowOptionActions | undefined {
 /** Does this button do anything besides its message? */
 export const hasOptionActions = (o: ChatFlowOption | null | undefined) => !!o && o.kind !== 'menu' && !!o.actions && Object.keys(o.actions).length > 0;
 
+/** Post the reply-time message when this button hands the chat to the team? (see ChatFlowOption.replyNotice) */
+export const sendsReplyNotice = (o: ChatFlowOption) => (typeof o.replyNotice === 'boolean' ? o.replyNotice : o.kind === 'agent');
+
 export function validateChatFlow(input: any): ChatFlow {
   if (!input || typeof input !== 'object') throw new Error('flow must be an object');
   let count = 0;
@@ -171,10 +174,11 @@ export function validateChatFlow(input: any): ChatFlow {
       };
     }
     const acts = actionsOf(o.actions, label);
+    const notice = typeof o.replyNotice === 'boolean' ? { replyNotice: o.replyNotice } : {};
     if (o.kind === 'agent') {
-      return { id: oid, label, kind: 'agent', answer: str(o.answer ?? '', `"${label}" message`, LIMITS.text, true), ...(acts ? { actions: acts } : {}) };
+      return { id: oid, label, kind: 'agent', answer: str(o.answer ?? '', `"${label}" message`, LIMITS.text, true), ...(acts ? { actions: acts } : {}), ...notice };
     }
-    return { id: oid, label, kind: 'answer', answer: str(o.answer, `"${label}" answer`, LIMITS.answer), ...(acts ? { actions: acts } : {}) };
+    return { id: oid, label, kind: 'answer', answer: str(o.answer, `"${label}" answer`, LIMITS.answer), ...(acts ? { actions: acts } : {}), ...notice };
   };
 
   const questions: ChatFlowQuestion[] = (Array.isArray(input.questions) ? input.questions : []).slice(0, LIMITS.questions).map((q: any, i: number) => {
