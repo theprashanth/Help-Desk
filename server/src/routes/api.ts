@@ -10,7 +10,8 @@ import { upload } from '../middleware/upload';
 import { rateLimit } from '../middleware/rateLimit';
 import { 
   login, getProfile, getSettings, updateSettings, getAgents, updateProfile,
-  createAgent, updateAgent, deleteAgent, uploadAvatar, deleteAvatar, updateStatus, markMentionsSeen, signup } from '../controllers/auth';
+  createAgent, updateAgent, deleteAgent, uploadAvatar, deleteAvatar, updateStatus, markMentionsSeen, signup,
+  registerPushToken, unregisterPushToken } from '../controllers/auth';
 import { getAiSettings, saveAiSettings, testAiSettings, askAi, suggestRepliesHandler, summarizeHandler, translateHandler, composeHandler } from '../controllers/ai';
 import { previewImport, runDataImport, listImports, downloadExport } from '../controllers/data';
 import { 
@@ -80,6 +81,8 @@ router.get('/auth/profile', authenticateJWT, getProfile);
 router.put('/auth/profile', authenticateJWT, updateProfile);
 router.put('/auth/profile/status', authenticateJWT, updateStatus);   // { away }
 router.put('/auth/profile/mentions-seen', authenticateJWT, markMentionsSeen);
+router.post('/auth/push-token', authenticateJWT, registerPushToken);     // mobile app: { token, platform }
+router.delete('/auth/push-token', authenticateJWT, unregisterPushToken); // mobile app sign-out: { token }
 // Settings › AI assistant + the Ask AI panel
 router.get('/ai/settings', authenticateJWT, getAiSettings);
 router.put('/ai/settings', authenticateJWT, saveAiSettings);
