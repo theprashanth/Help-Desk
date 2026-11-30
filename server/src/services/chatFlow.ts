@@ -211,6 +211,7 @@ export function validateChatFlow(input: any): ChatFlow {
     noLabel: str(input.noLabel, 'No button', 40),
     yesReply: str(input.yesReply, 'Reply to Yes', LIMITS.text),
     noReply: str(input.noReply, 'Reply to No', LIMITS.text),
+    ...(typeof input.noReplyNotice === 'boolean' ? { noReplyNotice: input.noReplyNotice } : {}),
     showBack: bool(input.showBack, 'showBack'),
     backLabel: str(input.backLabel, 'Back button', 40),
     showRestart: bool(input.showRestart, 'showRestart'),

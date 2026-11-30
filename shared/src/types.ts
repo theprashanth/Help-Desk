@@ -512,6 +512,8 @@ export interface ChatFlow {
   noLabel: string;
   yesReply: string;
   noReply: string;
+  /** After No, also post the reply-time message ("… will reply as soon as they can")? Unset = yes. */
+  noReplyNotice?: boolean;
   showBack: boolean;
   backLabel: string;
   showRestart: boolean;

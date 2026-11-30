@@ -1381,6 +1381,9 @@ export default function ChatFlowSettings({ onBack }: { onBack: () => void }) {
       <SettingsFormSection title="No" description="Hands the conversation to your team: it opens in the Inbox and the visitor can type a message.">
         <TextField id="cf-no-label" label="Button" value={f.noLabel} onChange={v => set('noLabel', v)} max={40} disabled={readOnly} />
         <TextField id="cf-no-reply" label="Bot reply" value={f.noReply} onChange={v => set('noReply', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2} />
+        <ToggleRow checked={f.noReplyNotice !== false} onChange={v => set('noReplyNotice', v)} disabled={readOnly}
+          title="Also tell the customer when the team will reply"
+          help="Sends your reply-time message from Settings › Office hours after the bot reply, e.g. “… will reply as soon as they can”. Turn it off if your bot reply already says when the team will answer." />
       </SettingsFormSection>
     </>
   );
