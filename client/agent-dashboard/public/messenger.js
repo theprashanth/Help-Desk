@@ -99,7 +99,7 @@
       layout.side = d.side === undefined ? 12 : px(d.side);
       layout.bottom = d.bottom === undefined ? 12 : px(d.bottom);
       var l = d.launcher;
-      layout.launcher = l && isFinite(l.w) && isFinite(l.h) ? { w: Math.max(40, Math.min(360, l.w + 8)), h: Math.max(40, Math.min(80, l.h + 8)) } : null;
+      layout.launcher = l && isFinite(l.w) && isFinite(l.h) ? { w: Math.max(40, Math.min(360, l.w + 16)), h: Math.max(40, Math.min(80, l.h + 8)) } : null;
       size();
     } else if (d.type === 'banner') {
       showBanner(d.banner || null);

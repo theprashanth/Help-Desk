@@ -534,10 +534,12 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const launcherRef = useCallback((el: HTMLButtonElement | null) => {
     launcherObserver.current?.disconnect();
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setLauncherBox(b => (b && b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight }));
+    // scrollWidth: the full width even while the frame is still too narrow for the label
+    const measure = () => { const w = Math.max(el.offsetWidth, el.scrollWidth), h = el.offsetHeight; setLauncherBox(b => (b && b.w === w && b.h === h ? b : { w, h })); };
     launcherObserver.current = new ResizeObserver(measure);
     launcherObserver.current.observe(el);
     measure();
+    document.fonts?.ready.then(measure).catch(() => {});
   }, []);
   useEffect(() => {
     if (booted) postToHost({
@@ -1130,7 +1132,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const rootClass = fullscreen
     ? 'fixed inset-0 flex flex-col'
     : embedded
-      ? `fixed bottom-3 ${onLeft ? 'left-3 items-start' : 'right-3 items-end'} z-50 flex flex-col`
+      ? `fixed bottom-3 ${onLeft ? 'left-3 items-start' : 'right-3 items-end'} z-50 flex flex-col${isOpen ? '' : ' w-max'}`
       : `fixed bottom-6 ${onLeft ? 'left-6 items-start' : 'right-6 items-end'} z-50 flex flex-col`;
   const panelSize = fullscreen
     ? 'w-full h-full rounded-none border-0 shadow-none'
