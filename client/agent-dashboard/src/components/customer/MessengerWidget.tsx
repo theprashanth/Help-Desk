@@ -86,6 +86,7 @@ type Availability = {
   name?: string; showAttribution?: boolean; attributionText?: string;
   onlineAgents?: { id: string; name: string; avatar?: string }[];
   messenger?: Partial<MessengerAppearance>;
+  inputs?: { files: boolean; mic: boolean }; // Settings › Security › Attachments
   chatFlow?: LiveChatFlow | null;   // Settings › Chat flow (published), null when off
 };
 
@@ -365,6 +366,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             onlineAgents: Array.isArray(data.onlineAgents) ? data.onlineAgents : [],
             messenger: data.messenger || undefined,
             chatFlow: data.chatFlow || null,
+            inputs: data.messengerInputs || undefined,
           });
         })
         .catch(() => {});
@@ -1074,12 +1076,14 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   // Paste a screenshot into the message box
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(e.clipboardData.files || []).filter(f => f.type.startsWith('image/'));
-    if (files.length) { e.preventDefault(); stageFiles(files); }
+    if (files.length && canAttach) { e.preventDefault(); stageFiles(files); }
   };
 
   // Mic: speech to text into the message box (the visitor can edit before sending), in their browser's language
   const dictation = useDictation(text => setInputText(prev => (prev && !/\s$/.test(prev) ? `${prev} ` : prev) + text));
   const [canDictate] = useState(dictationSupported);
+  // Settings › Security › Attachments can turn off the paperclip (and pasting files)
+  const canAttach = availability?.inputs?.files !== false;
   useEffect(() => { dictation.cancel(); dictation.clearError(); }, [activeConv?.id, activeTab, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Bubble style helpers ─────────────────────────────────────────────────
@@ -1612,6 +1616,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                         className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-[140px] overflow-y-auto"
                       />
                       <div className="flex items-center gap-0.5 px-2 pb-2">
+                        {canAttach && (
                         <button
                           onClick={() => fileInputRef.current?.click()}
                           disabled={uploading}
@@ -1620,7 +1625,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                         >
                           <Paperclip className="w-[18px] h-[18px]" />
                         </button>
-                        {canDictate && (
+                        )}
+                        {canDictate && availability?.inputs?.mic !== false && (
                           <button
                             onClick={() => dictation.toggle()}
                             title={dictation.listening ? t('listening') : t('speak')}

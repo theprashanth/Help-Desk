@@ -32,6 +32,13 @@ export default function TeammatesSettings({ onBack }: { onBack: () => void }) {
   const [rowError, setRowError] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<Teammate | null>(null);
+  // Settings › Security: a teammate lost their phone and backup codes
+  const resetTwoFactor = async (t: Teammate) => {
+    if (!window.confirm(`Reset two-factor authentication for ${t.name}? They’ll sign in with just their password and can set it up again (right away, if your workspace requires it).`)) return;
+    const res = await fetch(`${BACKEND_URL}/api/auth/agents/${t.id}/2fa/reset`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) setTeammates(prev => prev.map(x => (x.id === t.id ? { ...x, twoFactorEnabled: false } : x)));
+    else window.alert((await res.json().catch(() => ({}))).error || 'Couldn’t reset two-factor authentication');
+  };
   const [removing, setRemoving] = useState(false);
 
   // New teammate modal
@@ -300,6 +307,7 @@ export default function TeammatesSettings({ onBack }: { onBack: () => void }) {
                                 <p className="font-medium text-ink truncate flex items-center gap-2">
                                   {t.name}
                                   {isMe && <span className="ic-badge">You</span>}
+                                  {t.twoFactorEnabled && <span className="ic-badge inline-flex items-center gap-1" title="Signs in with two-factor authentication"><ShieldCheck className="w-3 h-3" /> 2FA</span>}
                                 </p>
                                 <p className="text-[13px] text-muted truncate">{t.email}</p>
                               </div>
@@ -345,7 +353,12 @@ export default function TeammatesSettings({ onBack }: { onBack: () => void }) {
                                   <MoreHorizontal className="w-4 h-4" />
                                 </button>
                                 {menuFor === t.id && (
-                                  <div className="ic-menu absolute right-0 top-9 z-20 w-44">
+                                  <div className="ic-menu absolute right-0 top-9 z-20 w-56">
+                                    {t.twoFactorEnabled && (
+                                      <button type="button" className="ic-menu-item w-full" onClick={() => { setMenuFor(null); resetTwoFactor(t); }}>
+                                        <ShieldCheck className="w-4 h-4" /> Reset two-factor
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       className="ic-menu-item w-full text-red-600"

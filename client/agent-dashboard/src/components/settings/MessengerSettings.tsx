@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Check, Copy, Eye, EyeOff, Globe, Inbox, MessageSquare, MoreHorizontal, Palette,
-  RefreshCw, ShieldCheck, Smartphone, Trash2, X, Plus,
+  AlertCircle, Check, Copy, Globe, Inbox, MessageSquare, MoreHorizontal, Palette,
+  ShieldCheck, Smartphone, Trash2, X, Plus,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { MessengerAppearance, MessengerInstallation } from '../../../../../shared/src/types';
 import Modal from '../ui/Modal';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection, relativeTime } from './shared';
+import IdentityKeys, { PlatformCards } from './IdentityKeys';
 
 export type MessengerTab = 'overview' | 'widget' | 'install' | 'mobile' | 'security';
 
@@ -15,13 +16,13 @@ const TABS: { id: MessengerTab; label: string }[] = [
   { id: 'widget', label: 'Widget' },
   { id: 'install', label: 'Install' },
   { id: 'mobile', label: 'Mobile SDKs' },
-  { id: 'security', label: 'Security' },
 ];
+// 'security' lives in Settings › Security › Messenger (this page renders it there with `embedded`)
 
 type MessengerSettingsData = {
   appId: string;
   appearance: MessengerAppearance;
-  identityVerification: { enforced: boolean; secretConfigured: boolean };
+  identityVerification: { enforced: boolean; secretConfigured: boolean; keys?: number };
   userDirectory?: { enabled: boolean; collection?: string; idField?: string; phoneField?: string; nameField?: string; emailField?: string };
   allowedDomains: string[];
   installations: MessengerInstallation[];
@@ -304,7 +305,7 @@ ChaiShots('hide');`;
 function serverSnippet(lang: ServerLang): string {
   if (lang === 'python') return `import hmac, hashlib, os
 
-# The identity secret from Settings > Messenger Live Chat > Security (server-side only)
+# The identity secret from Settings > Security > Messenger (server-side only)
 SECRET = os.environ["CHAI_SHOTS_IDENTITY_SECRET"]
 
 def chai_shots_user_hash(user_id: str) -> str:
@@ -313,7 +314,7 @@ def chai_shots_user_hash(user_id: str) -> str:
 # Pass it to the page that loads the Messenger:
 # user_hash = chai_shots_user_hash(current_user.id)`;
   if (lang === 'php') return `<?php
-// The identity secret from Settings > Messenger Live Chat > Security (server-side only)
+// The identity secret from Settings > Security > Messenger (server-side only)
 $secret = getenv('CHAI_SHOTS_IDENTITY_SECRET');
 
 $userHash = hash_hmac('sha256', (string) $user->id, $secret);
@@ -322,7 +323,7 @@ $userHash = hash_hmac('sha256', (string) $user->id, $secret);
 // user_hash: "<?= htmlspecialchars($userHash) ?>"`;
   if (lang === 'ruby') return `require 'openssl'
 
-# The identity secret from Settings > Messenger Live Chat > Security (server-side only)
+# The identity secret from Settings > Security > Messenger (server-side only)
 secret = ENV.fetch('CHAI_SHOTS_IDENTITY_SECRET')
 
 user_hash = OpenSSL::HMAC.hexdigest('sha256', secret, current_user.id.to_s)
@@ -331,7 +332,7 @@ user_hash = OpenSSL::HMAC.hexdigest('sha256', secret, current_user.id.to_s)
 # user_hash: <%= user_hash.to_json %>`;
   return `const crypto = require('crypto');
 
-// The identity secret from Settings > Messenger Live Chat > Security (server-side only)
+// The identity secret from Settings > Security > Messenger (server-side only)
 const SECRET = process.env.CHAI_SHOTS_IDENTITY_SECRET;
 
 function chaiShotsUserHash(userId) {
@@ -667,8 +668,10 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 
 // ─── Page ────────────────────────────────────────────────────────────────────
 
-export default function MessengerSettings({ onBack, tab, onTabChange }: {
+export default function MessengerSettings({ onBack, tab, onTabChange, embedded }: {
   onBack: () => void; tab: MessengerTab; onTabChange: (t: MessengerTab) => void;
+  /** Settings › Security › Messenger: only the security content, without this page's header and tabs */
+  embedded?: boolean;
 }) {
   const token = useStore(s => s.token);
   const me = useStore(s => s.agent);
@@ -705,10 +708,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
   // Security (changes here apply immediately)
-  const [secret, setSecret] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(false);
-  const [secretBusy, setSecretBusy] = useState(false);
-  const [secretCopied, setSecretCopied] = useState(false);
   const [securityError, setSecurityError] = useState<string | null>(null);
   const [domainInput, setDomainInput] = useState('');
   const [domainBusy, setDomainBusy] = useState(false);
@@ -848,64 +847,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
     });
   };
 
-  // ── Security actions ──
-  const revealSecret = async () => {
-    if (!isAdmin) return;
-    if (secret) { setRevealed(r => !r); return; }
-    setSecretBusy(true);
-    setSecurityError(null);
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/messenger/identity-secret`, { headers: authHeaders });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || 'Could not load the identity secret');
-      setSecret(d.secret);
-      setRevealed(true);
-      setData(prev => prev ? { ...prev, identityVerification: { ...prev.identityVerification, secretConfigured: true } } : prev);
-    } catch (err: any) {
-      setSecurityError(err.message);
-    } finally {
-      setSecretBusy(false);
-    }
-  };
-
-  const copySecret = async () => {
-    if (!isAdmin) return;
-    let s = secret;
-    if (!s) {
-      setSecretBusy(true);
-      try {
-        const res = await fetch(`${BACKEND_URL}/api/messenger/identity-secret`, { headers: authHeaders });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(d.error || 'Could not load the identity secret');
-        s = d.secret as string;
-        setSecret(s);
-        setData(prev => prev ? { ...prev, identityVerification: { ...prev.identityVerification, secretConfigured: true } } : prev);
-      } catch (err: any) {
-        setSecurityError(err.message);
-        return;
-      } finally {
-        setSecretBusy(false);
-      }
-    }
-    navigator.clipboard?.writeText(s!).then(() => { setSecretCopied(true); setTimeout(() => setSecretCopied(false), 1800); }).catch(() => {});
-  };
-
-  const rotateSecret = () => setConfirm({
-    title: 'Rotate identity secret?',
-    body: 'A new secret is created right away. Existing user_hash values stop working until your server uses the new secret.',
-    confirmLabel: 'Rotate secret',
-    danger: true,
-    action: async () => {
-      setSecurityError(null);
-      const res = await fetch(`${BACKEND_URL}/api/messenger/identity-secret/rotate`, { method: 'POST', headers: authHeaders });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { setSecurityError(d.error || 'Could not rotate the secret'); return; }
-      setSecret(d.secret);
-      setRevealed(true);
-      setData(prev => prev ? { ...prev, identityVerification: { ...prev.identityVerification, secretConfigured: true } } : prev);
-    },
-  });
-
+  // ── Security actions (secret keys: IdentityKeys.tsx) ──
   const setEnforced = async (on: boolean) => {
     const apply = async () => {
       setEnforceBusy(true);
@@ -1401,33 +1343,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
         title="Identity verification"
         description={<>Your server signs each logged-in user’s id with this secret to create their <code className="font-mono text-[13px]">user_hash</code>. Keep it on your server only. <button type="button" className="ic-link" onClick={goInstallIdentity}>See the code</button></>}
       >
-        <div>
-          <p className="ic-label">Identity secret</p>
-          {isAdmin ? (
-            <>
-              <div className="flex items-stretch gap-2">
-                <code className="flex-1 min-w-0 h-10 flex items-center text-[13px] font-mono bg-subtle border border-line rounded-lg px-3 overflow-x-auto whitespace-nowrap text-ink">
-                  {revealed && secret ? secret : (data.identityVerification.secretConfigured || secret ? '••••••••••••••••••••••••••••••••' : 'No secret yet')}
-                </code>
-                <button type="button" onClick={revealSecret} disabled={secretBusy} className="ic-btn-outline h-10 disabled:opacity-50">
-                  {revealed ? <><EyeOff className="w-4 h-4" /> Hide</> : <><Eye className="w-4 h-4" /> {data.identityVerification.secretConfigured || secret ? 'Reveal' : 'Create secret'}</>}
-                </button>
-                <button type="button" onClick={copySecret} disabled={secretBusy} className="ic-btn-outline h-10 disabled:opacity-50">
-                  {secretCopied ? <><Check className="w-4 h-4 text-emerald-600" /> Copied</> : <><Copy className="w-4 h-4" /> Copy</>}
-                </button>
-              </div>
-              {(data.identityVerification.secretConfigured || secret) && (
-                <button type="button" onClick={rotateSecret} disabled={secretBusy} className="ic-btn-ghost ic-btn-sm mt-2 text-red-600 dark:text-red-400">
-                  <RefreshCw className="w-3.5 h-3.5" /> Rotate secret
-                </button>
-              )}
-            </>
-          ) : (
-            <p className="text-[14px] text-muted">
-              {data.identityVerification.secretConfigured ? 'A secret is configured.' : 'No secret has been created yet.'} Only admins can view or rotate it.
-            </p>
-          )}
-        </div>
+        <PlatformCards enforced={data.identityVerification.enforced} installations={data.installations} />
         <div className="flex items-start gap-3 pt-1">
           <Toggle checked={data.identityVerification.enforced} disabled={!isAdmin || enforceBusy} onChange={setEnforced} />
           <div>
@@ -1435,6 +1351,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
             <p className="ic-help">Logged-in users without a valid user_hash can't start conversations. Anonymous visitors are not affected.</p>
           </div>
         </div>
+        <IdentityKeys isAdmin={isAdmin} />
       </SettingsFormSection>
 
       <SettingsFormSection
@@ -1499,6 +1416,30 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
     </div>
   );
 
+  if (embedded) {
+    return (
+      <>
+        {!isAdmin && <p className="ic-help mb-4">Only admins can change these settings. You’re viewing them read-only.</p>}
+        {loading && <p className="text-[14px] text-muted">Loading…</p>}
+        {loadError && <ErrorBox>{loadError}</ErrorBox>}
+        {data && renderSecurity()}
+        <Modal isOpen={!!confirm} onClose={() => !confirmBusy && setConfirm(null)} title={confirm?.title} size="sm">
+          {confirm && (
+            <div className="flex flex-col gap-5">
+              <div className="text-[14px] text-muted leading-relaxed">{confirm.body}</div>
+              <div className="flex justify-end gap-2">
+                <button type="button" className="ic-btn-secondary" disabled={confirmBusy} onClick={() => setConfirm(null)}>Cancel</button>
+                <button type="button" className={`${confirm.danger ? 'ic-btn-danger' : 'ic-btn-primary'} disabled:opacity-50`} disabled={confirmBusy} onClick={runConfirm}>
+                  {confirmBusy ? 'Working…' : confirm.confirmLabel}
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      </>
+    );
+  }
+
   return (
     <>
       <SettingsPageHeader title="Messenger Live Chat" onBack={onBack}>
@@ -1540,7 +1481,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange }: {
             {tab === 'widget' && renderWidget()}
             {tab === 'install' && renderInstall()}
             {tab === 'mobile' && renderMobile()}
-            {tab === 'security' && renderSecurity()}
           </>
         )}
       </div>

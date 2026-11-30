@@ -29,6 +29,7 @@ import AuditLogSettings from '../../components/settings/AuditLogSettings';
 import GeneralSettings from '../../components/settings/GeneralSettings';
 import IntegrationsSettings from '../../components/settings/IntegrationsSettings';
 import MessengerSettings, { MessengerTab } from '../../components/settings/MessengerSettings';
+import SecuritySettings, { SecurityTab } from '../../components/settings/SecuritySettings';
 import ChatFlowSettings from '../../components/settings/ChatFlowSettings';
 import AiSettings from '../../components/settings/AiSettings';
 import DataSettings from '../../components/settings/DataSettings';
@@ -37,7 +38,7 @@ import { API_URL } from '../../lib/config';
 
 const BACKEND_URL = API_URL;
 
-type Section = 'home' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'audit' | 'email' | 'help' | 'outbound';
+type Section = 'home' | 'security' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'audit' | 'email' | 'help' | 'outbound';
 
 // Pages that render their own header/tabs/scroll area (components/settings/*)
 const SELF_CONTAINED: Section[] = ['aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow'];
@@ -56,6 +57,7 @@ const SECTION_TITLES: Record<Section, string> = {
   teams: 'Teams',
   peopleData: 'People data',
   audit: 'Audit log',
+  security: 'Security',
   email: 'Email',
   help: 'Knowledge base',
   outbound: 'Proactive messages',
@@ -147,6 +149,8 @@ export const Settings: React.FC = () => {
   const section: Section = fromUrl in SECTION_TITLES ? fromUrl : 'home';
   const setSection = (next: Section) => { const path = settingsPath(next); if (path !== window.location.pathname) routeTo(path); };
   const [messengerTab, setMessengerTab] = useState<MessengerTab>('overview');
+  const [securityTab, setSecurityTab] = useState<SecurityTab>('workspace');
+  const openSecurity = (t: SecurityTab = 'workspace') => { setSecurityTab(t); setSection('security'); };
   const [importingMacros, setImportingMacros] = useState(false);
   const [agentSettings, setAgentSettings] = useState<AgentSettings | null>(null);
   const [loading, setLoading] = useState(false);
@@ -303,7 +307,7 @@ export const Settings: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {[
             { icon: SlidersHorizontal, label: 'General', desc: 'Workspace name, time zone and snooze options', target: 'general' as Section },
-            { icon: Shield, label: 'Security', desc: 'Identity verification and allowed domains for the Messenger', target: 'messenger' as Section, tab: 'security' },
+            { icon: Shield, label: 'Security', desc: 'Two-factor sign-in, IP allowlist, sessions, Messenger identity verification and attachments', target: 'security' as Section },
             { icon: Calendar, label: 'Office Hours', desc: 'Set your support availability', target: 'officeHours' as Section },
             { icon: Languages, label: 'Multilingual', desc: 'Show the Messenger in each visitor’s language', target: 'multilingual' as Section },
             { icon: Globe, label: 'Brands', desc: 'Manage your brand identity', target: 'home' as Section, soon: true },
@@ -907,7 +911,7 @@ export const Settings: React.FC = () => {
               <SettingsNavItem icon={Puzzle} label="Integrations" active={section === 'integrations'} onClick={() => setSection('integrations')} />
               <SettingsNavItem icon={Sparkles} label="AI assistant" active={section === 'ai'} onClick={() => setSection('ai')} />
               <SettingsNavItem icon={Bot} label="AI Agent" active={section === 'aiAgent'} onClick={() => setSection('aiAgent')} />
-              <SettingsNavItem icon={Shield} label="Security" active={false} onClick={() => { setMessengerTab('security'); setSection('messenger'); }} />
+              <SettingsNavItem icon={Shield} label="Security" active={section === 'security'} onClick={() => openSecurity('workspace')} />
               <SettingsNavItem icon={ScrollText} label="Audit log" active={section === 'audit'} onClick={() => setSection('audit')} />
               <SettingsNavItem icon={CreditCard} label="Billing" active={false} onClick={() => {}} soon />
             </SettingsNavGroup>
@@ -958,7 +962,11 @@ export const Settings: React.FC = () => {
         {section === 'integrations' && <IntegrationsSettings onBack={() => setSection('home')} />}
         {section === 'ai' && <AiSettings onBack={() => setSection('home')} />}
         {section === 'data' && <DataSettings onBack={() => setSection('home')} />}
-        {section === 'messenger' && <MessengerSettings onBack={() => setSection('home')} tab={messengerTab} onTabChange={setMessengerTab} />}
+        {section === 'messenger' && <MessengerSettings onBack={() => setSection('home')} tab={messengerTab} onTabChange={t => (t === 'security' ? openSecurity('messenger') : setMessengerTab(t))} />}
+        {section === 'security' && (
+          <SecuritySettings onBack={() => setSection('home')} tab={securityTab} onTabChange={setSecurityTab}
+            onOpenProfile={() => setSection('profile')} onOpenMessenger={t => { setMessengerTab(t); setSection('messenger'); }} />
+        )}
         {section === 'chatFlow' && <ChatFlowSettings onBack={() => setSection('home')} />}
         {section === 'profile' && <ProfileSettings onBack={() => setSection('home')} onOpenNotifications={() => setSection('notifications')} />}
         {!SELF_CONTAINED.includes(section) && (<>

@@ -6,6 +6,7 @@ import {
 import { useStore } from '../../store/useStore';
 import { Agent, Conversation } from '../../../../../shared/src/types';
 import Button from '../ui/Button';
+import TwoFactorCard from './TwoFactorCard';
 import { BACKEND_URL, SettingsPageHeader, PersonAvatar, relativeTime, timezoneOptions, tzLabel, browserTimeZone } from './shared';
 
 type ProfileForm = {
@@ -270,6 +271,12 @@ export default function ProfileSettings({ onBack, onOpenNotifications }: { onBac
           {/* Left column */}
           <div className="flex flex-col gap-4 min-w-0">
             <h3 className="ic-section-title">You</h3>
+
+            {/* Settings › Security: two-factor authentication for your own account */}
+            <div className="ic-card p-6 flex flex-col gap-3" id="two-factor">
+              <p className="text-[15px] font-semibold text-ink">Two-factor authentication</p>
+              <TwoFactorCard />
+            </div>
 
             <div className="ic-card p-6">
               <div className="flex items-center justify-between gap-3 mb-2">
