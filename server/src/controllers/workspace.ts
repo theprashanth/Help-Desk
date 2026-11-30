@@ -99,12 +99,19 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
     const ws = await RepositoryFactory.getWorkspaceRepository().findById(workspaceIdOf(req));
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
     let onlineAgents: { id: string; name: string; avatar?: string }[] = [];
+    // Settings › Widget › Appearance › Teammate avatars: online teammates (default), chosen ones, or none
+    let headerAvatars: { id: string; name: string; avatar?: string }[] = [];
     try {
       const agents = await RepositoryFactory.getUserRepository().findAll();
+      const card = (a: typeof agents[number]) => ({ id: a.id, name: a.name, ...(a.avatar ? { avatar: a.avatar } : {}) });
       onlineAgents = agents
         .filter(a => SocketService.onlineAgents.has(a.id) && !a.away)
         .slice(0, 3)
-        .map(a => ({ id: a.id, name: a.name, ...(a.avatar ? { avatar: a.avatar } : {}) }));
+        .map(card);
+      const mode = ws.messenger?.avatars?.mode || 'online';
+      headerAvatars = mode === 'none' ? []
+        : mode === 'chosen' ? (ws.messenger?.avatars?.ids || []).map(id => agents.find(a => a.id === id)).filter(Boolean).slice(0, 3).map(a => card(a!))
+        : onlineAgents;
     } catch {
       onlineAgents = [];
     }
@@ -123,6 +130,7 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
       ...openStatus(ws),
       timezone: ws.timezone || ws.officeHours?.timezone || null,
       onlineAgents,
+      headerAvatars,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

@@ -16,6 +16,7 @@ import { API_URL } from '../../lib/config';
 const CUSTOMER_SYSTEM_TYPES = ['customer_event', 'csat_request'];
 const customerVisible = (m: Message) => !m.isInternalNote && (m.sender?.type !== 'system' || CUSTOMER_SYSTEM_TYPES.includes(m.metadata?.type));
 import { motion, AnimatePresence } from 'framer-motion';
+import { CORNER_RADIUS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
 import { RichText } from '../../lib/richText';
 import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
 
@@ -85,6 +86,7 @@ type Availability = {
   replyTime: string | null; isOpenNow: boolean; nextOpenAt?: string;
   name?: string; showAttribution?: boolean; attributionText?: string;
   onlineAgents?: { id: string; name: string; avatar?: string }[];
+  headerAvatars?: { id: string; name: string; avatar?: string }[]; // Settings › Widget › Teammate avatars
   messenger?: Partial<MessengerAppearance>;
   inputs?: { files: boolean; mic: boolean }; // Settings › Security › Attachments
   chatFlow?: LiveChatFlow | null;   // Settings › Chat flow (published), null when off
@@ -364,6 +366,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             replyTime: data.replyTime, isOpenNow: data.isOpenNow !== false, nextOpenAt: data.nextOpenAt,
             name: data.name, showAttribution: data.showAttribution !== false, attributionText: data.attributionText,
             onlineAgents: Array.isArray(data.onlineAgents) ? data.onlineAgents : [],
+            headerAvatars: Array.isArray(data.headerAvatars) ? data.headerAvatars : undefined,
             messenger: data.messenger || undefined,
             chatFlow: data.chatFlow || null,
             inputs: data.messengerInputs || undefined,
@@ -386,7 +389,16 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     launcherPosition: (availability?.messenger?.launcherPosition || 'right') as 'left' | 'right',
     showLauncher: fullscreen ? false : availability?.messenger?.showLauncher !== false,
   };
-  const themeColor = look.themeColor;
+  // Settings › Widget › Appearance (every option unset = today's look)
+  const m = availability?.messenger || {};
+  const prefersDark = usePrefersDark();
+  const dark = m.colorScheme === 'dark' || (m.colorScheme === 'system' && prefersDark);
+  const themeColor = (dark && m.themeColorDark) || look.themeColor;
+  const radius = CORNER_RADIUS[m.corners || 'rounded'];
+  const LauncherIcon = launcherIcon(m.launcherIcon);
+  const launcherSmall = m.launcherSize === 'small';
+  const launcherLabel = (m.launcherLabel || '').trim();
+  useEffect(() => { loadFont(m.font); }, [m.font]);
   // Settings › Multilingual: the Messenger's text in the visitor's language (English until it loads)
   const strings = useMessengerStrings(api, !!availability?.messenger?.autoLanguage);
   const t = (key: MessengerStringKey, vars?: Record<string, string | number>) => fillString(strings?.[key] || MESSENGER_STRINGS[key], vars);
@@ -516,9 +528,23 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
 
   // Tell the host how big the iframe must be (closed = just the launcher, open = the panel)
   const showPreview = !!outboundChat && !isOpen;
+  // The launcher's size (it grows with a label), so the host page sizes the iframe to fit it
+  const [launcherBox, setLauncherBox] = useState<{ w: number; h: number } | null>(null);
+  const launcherObserver = useRef<ResizeObserver | null>(null);
+  const launcherRef = useCallback((el: HTMLButtonElement | null) => {
+    launcherObserver.current?.disconnect();
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setLauncherBox(b => (b && b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight }));
+    launcherObserver.current = new ResizeObserver(measure);
+    launcherObserver.current.observe(el);
+    measure();
+  }, []);
   useEffect(() => {
-    if (booted) postToHost({ type: 'resize', open: isOpen, preview: showPreview, position: look.launcherPosition, showLauncher: look.showLauncher, hidden: blocked });
-  }, [booted, isOpen, showPreview, look.launcherPosition, look.showLauncher, blocked, postToHost]);
+    if (booted) postToHost({
+      type: 'resize', open: isOpen, preview: showPreview, position: look.launcherPosition, showLauncher: look.showLauncher, hidden: blocked,
+      launcher: launcherBox, side: availability?.messenger?.launcherSide ?? 12, bottom: availability?.messenger?.launcherBottom ?? 12,
+    });
+  }, [booted, isOpen, showPreview, look.launcherPosition, look.showLauncher, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
 
   // ── Proactive messages ───────────────────────────────────────────────────
   const outboundEventRef = useRef<(id: string, event: 'opened' | 'dismissed') => void>(() => {});
@@ -636,6 +662,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     ? t('awayBack', { when: describeBack(availability?.nextOpenAt) })
     : (availability?.replyTime && REPLY_TIME_KEY[availability.replyTime] ? t(REPLY_TIME_KEY[availability.replyTime]) : greetingText);
   const chats = useMemo(() => sortedConversations.filter(c => c.kind !== 'ticket'), [sortedConversations]);
+  const unreadTotal = localConversations.reduce((n, c) => n + (c.unreadCountCustomer || 0), 0);
   // Customer tickets (open ones first), for the home screen and the Tickets screen
   const tickets = useMemo(() => sortedConversations.filter(c => c.kind === 'ticket')
     .sort((a, b) => Number(a.status === 'resolved' || a.status === 'closed') - Number(b.status === 'resolved' || b.status === 'closed')), [sortedConversations]);
@@ -1113,7 +1140,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
 
   return (
     <MessengerTextProvider strings={strings}>
-    <div className={rootClass}>
+    <div className={`${rootClass}${dark ? ' dark' : ''}`} style={{ fontFamily: fontFamily(m.font), colorScheme: dark ? 'dark' : undefined }}>
       {/* Messenger Screen Container */}
       <AnimatePresence>
         {isOpen && (
@@ -1123,11 +1150,12 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             exit={{ opacity: 0, y: 30, scale: 0.9 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
             className={`${panelSize} bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 flex flex-col overflow-hidden`}
+            style={fullscreen ? undefined : { borderRadius: radius }}
           >
             {/* Header — uses themeColor */}
             <div
               className="p-6 text-white flex flex-col gap-4 relative"
-              style={{ background: `linear-gradient(135deg, ${themeColor}ee, ${themeColor})` }}
+              style={{ background: headerBackground(themeColor, m.headerStyle) }}
             >
               {!fullscreen && (
                 <button
@@ -1153,7 +1181,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                 )}
-                <div>
+                {m.logoUrl && !(inFlowChat && liveFlow) && (
+                  <img src={m.logoUrl} alt="" className="h-9 max-w-[96px] object-contain shrink-0" />
+                )}
+                <div className="min-w-0">
                   <h3 className="font-bold text-lg tracking-wide">{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
                   <p className="text-xs text-white/80 flex items-center gap-1.5 mt-0.5">
                     <span className={`w-2 h-2 rounded-full ${isAway ? 'bg-slate-300' : 'bg-emerald-400 animate-pulse'}`} />
@@ -1163,27 +1194,32 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
               </div>
 
               {/* Teammates who are online right now (real data) */}
-              {!!availability?.onlineAgents?.length && (
+              {(() => {
+                const faces = (availability?.headerAvatars ?? availability?.onlineAgents ?? []).slice(0, 3);
+                const online = availability?.onlineAgents || [];
+                if (!faces.length && !online.length) return null;
+                return (
                 <div className="flex items-center gap-2 mt-1">
-                  <div className="flex -space-x-2">
-                    {availability.onlineAgents.slice(0, 3).map(a => a.avatar ? (
+                  {!!faces.length && <div className="flex -space-x-2">
+                    {faces.map(a => a.avatar ? (
                       <img key={a.id} src={a.avatar} className="w-8 h-8 rounded-full border-2 border-white/40 object-cover" alt={a.name} />
                     ) : (
                       <span key={a.id} className="w-8 h-8 rounded-full border-2 border-white/40 bg-white/25 text-white text-xs font-semibold flex items-center justify-center uppercase">
                         {a.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('')}
                       </span>
                     ))}
-                  </div>
-                  <span className="text-xs text-white/80 font-medium truncate">
+                  </div>}
+                  {!!online.length && <span className="text-xs text-white/80 font-medium truncate">
                     {(() => {
-                      const names = availability.onlineAgents!.map(a => a.name.split(/\s+/)[0]);
+                      const names = online.map(a => a.name.split(/\s+/)[0]);
                       if (names.length === 1) return t('oneOnline', { name: names[0] });
                       if (names.length === 2) return t('twoOnline', { a: names[0], b: names[1] });
                       return t('manyOnline', { names: names.slice(0, -1).join(', '), last: names[names.length - 1] });
                     })()}
-                  </span>
+                  </span>}
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             {/* Body */}
@@ -1709,13 +1745,23 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
       {/* Floating launcher bubble — uses themeColor (hidden in mobile apps or when turned off) */}
       {look.showLauncher && (
       <motion.button
+        ref={launcherRef}
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={() => setIsOpen(!isOpen)}
-        className="text-white p-4 rounded-full shadow-2xl transition-all flex items-center justify-center border-none"
+        aria-label={isOpen ? 'Close the Messenger' : launcherLabel || 'Open the Messenger'}
+        className={`relative text-white rounded-full shadow-2xl transition-all flex items-center justify-center gap-2 border-none ${launcherSmall ? 'h-12 min-w-12' : 'h-14 min-w-14'} ${launcherLabel && !isOpen ? (launcherSmall ? 'px-3.5' : 'px-4') : ''}`}
         style={{ background: themeColor }}
       >
-        {isOpen ? <X className="w-6 h-6 animate-fade-in" /> : <MessageSquare className="w-6 h-6 animate-fade-in" />}
+        {isOpen ? <X className={`${launcherSmall ? 'w-5 h-5' : 'w-6 h-6'} animate-fade-in`} />
+          : m.launcherLogoUrl ? <img src={m.launcherLogoUrl} alt="" className={`${launcherSmall ? 'w-6 h-6' : 'w-7 h-7'} object-contain animate-fade-in`} />
+          : <LauncherIcon className={`${launcherSmall ? 'w-5 h-5' : 'w-6 h-6'} animate-fade-in`} />}
+        {launcherLabel && !isOpen && <span className={`font-semibold whitespace-nowrap ${launcherSmall ? 'text-[13px]' : 'text-sm'}`}>{launcherLabel}</span>}
+        {m.unreadBadge && !isOpen && unreadTotal > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white">
+            {unreadTotal > 9 ? '9+' : unreadTotal}
+          </span>
+        )}
       </motion.button>
       )}
     </div>

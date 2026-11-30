@@ -1,3 +1,4 @@
+import { applyLook } from '../services/messengerLook';
 import { identityKeysOf } from '../services/securityPolicies';
 import { appIdOf } from '../services/appId';
 import { Response, NextFunction } from 'express';
@@ -80,6 +81,9 @@ export async function updateMessengerSettings(req: AuthenticatedRequest, res: Re
       if (typeof appearance.showLauncher !== 'boolean') return res.status(400).json({ error: 'showLauncher must be true or false' });
       next.showLauncher = appearance.showLauncher;
     }
+    // Appearance: colour scheme, logos, fonts, launcher, header, teammate avatars
+    const lookError = applyLook(appearance, next);
+    if (lookError) return res.status(400).json({ error: lookError });
     updates.messenger = next;
   }
   if (enforced !== undefined) {

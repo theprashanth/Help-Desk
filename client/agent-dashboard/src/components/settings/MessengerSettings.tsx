@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Check, Copy, Globe, Inbox, MessageSquare, MoreHorizontal, Palette,
-  ShieldCheck, Smartphone, Trash2, X, Plus,
+  AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
+  ShieldCheck, Smartphone, Trash2, X, Plus, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2,
 } from 'lucide-react';
+import { CORNER_RADIUS, LAUNCHER_ICONS, MESSENGER_FONTS, fontFamily, headerBackground, launcherIcon, loadFont } from '../../lib/messengerLook';
 import { useStore } from '../../store/useStore';
 import { MessengerAppearance, MessengerInstallation } from '../../../../../shared/src/types';
 import Modal from '../ui/Modal';
@@ -48,9 +49,23 @@ const PRESET_COLORS = [
 const LIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const isLive = (i: MessengerInstallation) => Date.now() - new Date(i.lastSeenAt).getTime() < LIVE_WINDOW_MS;
 
+/** Appearance options (Widget › Appearance); unset = today's look, so '' / undefined / the default compare equal. */
+const LOOK_DEFAULTS: Partial<MessengerAppearance> = {
+  colorScheme: 'light', themeColorDark: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
+  launcherSize: 'standard', launcherSide: 12, launcherBottom: 12, unreadBadge: false, font: 'system',
+  headerStyle: 'gradient', corners: 'rounded', avatars: { mode: 'online' },
+};
+const LOOK_KEYS = Object.keys(LOOK_DEFAULTS) as (keyof MessengerAppearance)[];
+const lookValue = (a: MessengerAppearance, k: keyof MessengerAppearance) => {
+  const v = a[k] ?? LOOK_DEFAULTS[k];
+  if (k === 'avatars') { const av = v as MessengerAppearance['avatars']; return JSON.stringify(av?.mode === 'chosen' ? av : { mode: av?.mode || 'online' }); }
+  return typeof v === 'string' ? v.toLowerCase() : v;
+};
+
 const sameAppearance = (a: MessengerAppearance, b: MessengerAppearance) =>
   a.brandName === b.brandName && a.themeColor.toLowerCase() === b.themeColor.toLowerCase() && a.greeting === b.greeting
-  && a.welcome === b.welcome && a.launcherPosition === b.launcherPosition && a.showLauncher === b.showLauncher;
+  && a.welcome === b.welcome && a.launcherPosition === b.launcherPosition && a.showLauncher === b.showLauncher
+  && LOOK_KEYS.every(k => lookValue(a, k) === lookValue(b, k));
 
 // ─── Small building blocks (module level so they never remount while typing) ──
 
@@ -138,17 +153,33 @@ function CustomerDataStatus({ inst }: { inst: MessengerInstallation }) {
   return <StatusDot tone="gray">Not connected</StatusDot>;
 }
 
-/** Static mock of the Messenger home screen, driven by the (unsaved) draft. */
-function WidgetPreview({ a, brandName }: { a: MessengerAppearance; brandName: string }) {
+export type PreviewScreen = 'home' | 'chat';
+export type PreviewAudience = 'visitors' | 'users';
+
+/** Static mock of the Messenger, driven by the (unsaved) draft. */
+function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
+  a: MessengerAppearance; brandName: string; screen: PreviewScreen; audience: PreviewAudience; dark: boolean;
+  faces: { id: string; name: string; avatar?: string }[];
+}) {
   const left = a.launcherPosition === 'left';
+  const color = (dark && a.themeColorDark) || a.themeColor;
+  const radius = CORNER_RADIUS[a.corners || 'rounded'];
+  const Icon = launcherIcon(a.launcherIcon);
+  const small = a.launcherSize === 'small';
+  const label = (a.launcherLabel || '').trim();
+  const shown = a.avatars?.mode === 'none' ? [] : faces.slice(0, 3);
+  const c = dark
+    ? { body: '#020617', card: '#0f172a', line: '#1e293b', text: '#f1f5f9', muted: '#94a3b8', bubble: '#1e293b' }
+    : { body: '#f8fafc', card: '#ffffff', line: '#e2e8f0', text: '#0f172a', muted: '#64748b', bubble: '#ffffff' };
   return (
-    <div className="flex flex-col gap-3" style={{ alignItems: left ? 'flex-start' : 'flex-end' }}>
-      <div className="w-72 rounded-3xl overflow-hidden shadow-card border border-line bg-[#f8fafc]">
-        <div className="p-5 text-white" style={{ background: a.themeColor }}>
+    <div className="flex flex-col gap-3" style={{ alignItems: left ? 'flex-start' : 'flex-end', fontFamily: fontFamily(a.font) }}>
+      <div className="w-72 h-[460px] overflow-hidden shadow-card border flex flex-col" style={{ borderRadius: radius, background: c.body, borderColor: c.line }}>
+        <div className="p-5 text-white shrink-0" style={{ background: headerBackground(color, a.headerStyle) }}>
           <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-full border-2 border-white/40 bg-white/20 flex items-center justify-center text-[12px] font-semibold uppercase">
-              {(brandName || '?').trim().charAt(0)}
-            </span>
+            {screen === 'chat' && <ArrowLeft className="w-4 h-4 text-white/90 shrink-0" />}
+            {a.logoUrl
+              ? <img src={a.logoUrl} alt="" className="h-7 max-w-[72px] object-contain shrink-0" />
+              : null}
             <div className="min-w-0">
               <p className="font-semibold text-sm truncate">{brandName}</p>
               <p className="text-[11px] text-white/80 flex items-center gap-1 truncate">
@@ -156,35 +187,157 @@ function WidgetPreview({ a, brandName }: { a: MessengerAppearance; brandName: st
               </p>
             </div>
           </div>
-          <p className="text-xs text-white/90 mt-3 leading-relaxed break-words">{a.welcome}</p>
-        </div>
-        <div className="p-4 flex flex-col gap-2.5">
-          <button type="button" tabIndex={-1} className="w-full py-2.5 text-xs font-semibold text-white rounded-xl" style={{ background: a.themeColor }}>
-            Start a new chat
-          </button>
-          <div className="text-[11px] font-semibold mt-1 text-[#64748b]">Recent conversations</div>
-          {[
-            { t: 'Order #1042', s: 'Thanks for your help!', unread: 1 },
-            { t: 'Billing question', s: 'I need help with billing.', unread: 0 },
-          ].map(c => (
-            <div key={c.t} className="flex items-center justify-between p-2.5 rounded-xl border border-[#e2e8f0] bg-white">
-              <div>
-                <p className="text-[11px] font-semibold text-[#64748b]">{c.t}</p>
-                <p className="text-xs text-[#0f172a]">{c.s}</p>
+          {!!shown.length && (
+            <div className="flex items-center gap-2 mt-3">
+              <div className="flex -space-x-2">
+                {shown.map(f => f.avatar
+                  ? <img key={f.id} src={f.avatar} alt="" className="w-7 h-7 rounded-full border-2 border-white/40 object-cover" />
+                  : <span key={f.id} className="w-7 h-7 rounded-full border-2 border-white/40 bg-white/25 text-[10px] font-semibold flex items-center justify-center uppercase">{f.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('')}</span>)}
               </div>
-              {c.unread > 0 && (
-                <span className="text-white text-[11px] font-semibold w-4 h-4 rounded-full flex items-center justify-center" style={{ background: a.themeColor }}>{c.unread}</span>
-              )}
+              <span className="text-[11px] text-white/80 truncate">{shown[0].name.split(/\s+/)[0]}{shown.length > 1 ? ` and ${shown.length - 1} more` : ''} {a.avatars?.mode === 'chosen' ? '' : 'online'}</span>
             </div>
-          ))}
+          )}
+          {screen === 'home' && (
+            <p className="text-xs text-white/90 mt-3 leading-relaxed break-words">
+              {audience === 'users' ? <><b>Hi Priya 👋</b><br /></> : null}{a.welcome}
+            </p>
+          )}
         </div>
+        {screen === 'home' ? (
+          <div className="p-4 flex flex-col gap-2.5 overflow-hidden">
+            <button type="button" tabIndex={-1} className="w-full py-2.5 text-xs font-semibold text-white rounded-xl" style={{ background: color }}>
+              Start a new chat
+            </button>
+            {audience === 'users' ? (
+              <>
+                <div className="text-[11px] font-semibold mt-1" style={{ color: c.muted }}>Recent conversations</div>
+                {[
+                  { t: 'Order #1042', s: 'Thanks for your help!', unread: 1 },
+                  { t: 'Billing question', s: 'I need help with billing.', unread: 0 },
+                ].map(x => (
+                  <div key={x.t} className="flex items-center justify-between p-2.5 rounded-xl border" style={{ borderColor: c.line, background: c.card }}>
+                    <div>
+                      <p className="text-[11px] font-semibold" style={{ color: c.muted }}>{x.t}</p>
+                      <p className="text-xs" style={{ color: c.text }}>{x.s}</p>
+                    </div>
+                    {x.unread > 0 && <span className="text-white text-[11px] font-semibold w-4 h-4 rounded-full flex items-center justify-center" style={{ background: color }}>{x.unread}</span>}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <div className="mt-1 p-3 rounded-xl border text-xs" style={{ borderColor: c.line, background: c.card, color: c.muted }}>
+                Search for help
+                <div className="mt-2 h-7 rounded-lg" style={{ background: c.body }} />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col min-h-0">
+            <div className="flex-1 p-3 flex flex-col gap-2 text-xs overflow-hidden">
+              <div className="self-start max-w-[80%] px-3 py-2 rounded-2xl rounded-tl-sm border" style={{ background: c.bubble, borderColor: c.line, color: c.text }}>Hi! How can we help today?</div>
+              <div className="self-end max-w-[80%] px-3 py-2 rounded-2xl rounded-tr-sm text-white" style={{ background: color }}>Where is my order #1042?</div>
+              <div className="self-start max-w-[80%] px-3 py-2 rounded-2xl rounded-tl-sm border" style={{ background: c.bubble, borderColor: c.line, color: c.text }}>It ships today — you'll get a tracking link by email.</div>
+            </div>
+            <div className="p-2.5 border-t" style={{ borderColor: c.line, background: c.card }}>
+              <div className="h-9 rounded-xl border flex items-center justify-between px-3 text-[11px]" style={{ borderColor: c.line, color: c.muted }}>
+                Message… <span className="w-6 h-6 rounded-lg flex items-center justify-center text-white" style={{ background: color }}><ArrowUp className="w-3.5 h-3.5" /></span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       {a.showLauncher ? (
-        <div className="w-12 h-12 rounded-full flex items-center justify-center shadow-card" style={{ background: a.themeColor }}>
-          <MessageSquare className="w-5 h-5 text-white" />
+        <div className={`relative rounded-full flex items-center justify-center gap-2 shadow-card text-white ${small ? 'h-10 min-w-10' : 'h-12 min-w-12'} ${label ? 'px-3.5' : ''}`} style={{ background: color }}>
+          {a.launcherLogoUrl ? <img src={a.launcherLogoUrl} alt="" className={small ? 'w-5 h-5 object-contain' : 'w-6 h-6 object-contain'} /> : <Icon className={small ? 'w-4 h-4' : 'w-5 h-5'} />}
+          {label && <span className="text-[13px] font-semibold whitespace-nowrap">{label}</span>}
+          {a.unreadBadge && <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[10px] font-bold flex items-center justify-center ring-2 ring-white">1</span>}
         </div>
       ) : (
         <p className="text-[12px] text-faint w-72" style={{ textAlign: left ? 'left' : 'right' }}>Launcher hidden — opened from your own button</p>
+      )}
+    </div>
+  );
+}
+
+function LogoField({ label, help, url, busy, disabled, onPick, onClear }: {
+  label: string; help: string; url?: string; busy: boolean; disabled?: boolean; onPick: (f: File | null) => void; onClear: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div>
+      <p className="ic-label">{label}</p>
+      <div className="flex items-center gap-3">
+        <div className="w-14 h-14 rounded-lg border border-line bg-subtle flex items-center justify-center overflow-hidden shrink-0">
+          {url ? <img src={url} alt="" className="max-w-full max-h-full object-contain" /> : <Upload className="w-4 h-4 text-faint" />}
+        </div>
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="hidden"
+          onChange={e => { onPick(e.target.files?.[0] || null); e.target.value = ''; }} />
+        <button type="button" disabled={disabled || busy} onClick={() => input.current?.click()} className="ic-btn-outline ic-btn-sm">
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} {url ? 'Replace' : 'Upload'}
+        </button>
+        {url && <button type="button" disabled={disabled} onClick={onClear} className="ic-btn-ghost ic-btn-sm">Remove</button>}
+      </div>
+      <p className="ic-help">{help}</p>
+    </div>
+  );
+}
+
+/** A collapsible card on the Appearance tab. */
+function LookCard({ title, description, open, onToggle, children }: {
+  title: string; description: string; open: boolean; onToggle: () => void; children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-line bg-surface">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="w-full flex items-center gap-3 px-5 py-4 text-left">
+        <div className="flex-1 min-w-0">
+          <p className="text-[14px] font-semibold text-ink">{title}</p>
+          <p className="text-[13px] text-muted">{description}</p>
+        </div>
+        <ChevronDown className={`w-4 h-4 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="px-5 pb-5 flex flex-col gap-4 border-t border-line pt-4">{children}</div>}
+    </div>
+  );
+}
+
+function ColorPicker({ value, onChange, disabled, allowEmpty }: { value: string; onChange: (v: string) => void; disabled?: boolean; allowEmpty?: string }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
+        {allowEmpty && (
+          <button type="button" disabled={disabled} onClick={() => onChange('')}
+            className={`h-8 px-3 rounded-full border text-[12px] font-medium disabled:cursor-not-allowed ${!value ? 'border-ink text-ink' : 'border-line text-muted hover:text-ink'}`}>
+            {allowEmpty}
+          </button>
+        )}
+        {PRESET_COLORS.map(color => (
+          <button
+            key={color}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(color)}
+            className={`w-8 h-8 rounded-full transition-shadow ring-offset-2 ring-offset-surface disabled:cursor-not-allowed ${value.toLowerCase() === color.toLowerCase() ? 'ring-2 ring-ink' : 'hover:ring-2 hover:ring-line'}`}
+            style={{ background: color }}
+            title={color}
+          />
+        ))}
+        <label className="flex items-center gap-2">
+          <input
+            type="color"
+            value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#8B5CF6'}
+            disabled={disabled}
+            onChange={e => onChange(e.target.value.toUpperCase())}
+            className="w-8 h-8 rounded-full border border-dashed border-line bg-surface cursor-pointer disabled:cursor-not-allowed"
+            title="Custom color"
+          />
+          <span className="text-[13px] text-muted">Custom</span>
+        </label>
+      </div>
+      {!!value && (
+        <div className="flex items-center gap-2 h-10 px-3 bg-subtle rounded-lg self-start min-w-[160px]">
+          <div className="w-5 h-5 rounded-full border border-line" style={{ background: value }} />
+          <code className="text-[13px] font-mono text-ink/80">{value}</code>
+        </div>
       )}
     </div>
   );
@@ -693,6 +846,17 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  // Widget › Content | Appearance, and the preview toolbar
+  const [widgetSub, setWidgetSub] = useState<'content' | 'appearance'>('content');
+  const [openCards, setOpenCards] = useState<Record<string, boolean>>({ import: true, theme: true });
+  const [previewScreen, setPreviewScreen] = useState<PreviewScreen>('home');
+  const [previewAudience, setPreviewAudience] = useState<PreviewAudience>('users');
+  const [previewDark, setPreviewDark] = useState<boolean | null>(null); // null = follow the colour scheme
+  const [teammates, setTeammates] = useState<{ id: string; name: string; avatar?: string }[]>([]);
+  const [importUrl, setImportUrl] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importNote, setImportNote] = useState<{ ok: boolean; text: string; colors?: string[] } | null>(null);
+  const [uploading, setUploading] = useState<'logoUrl' | 'launcherLogoUrl' | null>(null);
 
   // Install / Mobile
   const [framework, setFramework] = useState<WebFramework>('web');
@@ -781,9 +945,21 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
     return () => document.removeEventListener('mousedown', close);
   }, [menuFor, removeHelpOpen]);
 
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${BACKEND_URL}/api/auth/agents`, { headers: authHeaders })
+      .then(r => (r.ok ? r.json() : [])).then(d => Array.isArray(d) && setTeammates(d.map((a: any) => ({ id: a.id, name: a.name, avatar: a.avatar }))))
+      .catch(() => {});
+  }, [token, authHeaders]);
+  useEffect(() => { loadFont(draft.font); }, [draft.font]);
+
   const appearanceDirty = !!data && !sameAppearance(draft, data.appearance);
   const setA = <K extends keyof MessengerAppearance>(k: K, v: MessengerAppearance[K]) => setDraft(d => ({ ...d, [k]: v }));
   const previewName = draft.brandName.trim() || workspaceName || 'Your company';
+  const previewIsDark = previewDark ?? draft.colorScheme === 'dark';
+  const previewFaces = draft.avatars?.mode === 'chosen'
+    ? (draft.avatars.ids || []).map(id => teammates.find(t => t.id === id)).filter(Boolean) as typeof teammates
+    : draft.avatars?.mode === 'none' ? [] : (me ? [{ id: me.id, name: me.name, avatar: (me as any).avatar }] : []);
 
   const putSettings = async (body: Record<string, unknown>): Promise<MessengerSettingsData> => {
     const res = await fetch(`${BACKEND_URL}/api/messenger/settings`, {
@@ -800,6 +976,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const saveAppearance = async () => {
     if (!data || !appearanceDirty) return;
     if (!/^#[0-9a-f]{6}$/i.test(draft.themeColor)) { setSaveError('Theme color must be a hex color like #8B5CF6'); return; }
+    if (draft.avatars?.mode === 'chosen' && !draft.avatars.ids?.length) { setSaveError('Choose at least one teammate to show in the header'); setWidgetSub('appearance'); return; }
     setSaving(true);
     setSaveError(null);
     try {
@@ -820,6 +997,47 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
       onTabChange('widget');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const uploadLogo = async (k: 'logoUrl' | 'launcherLogoUrl', file?: File | null) => {
+    if (!file) return;
+    if (file.size > 1024 * 1024) { setSaveError('The logo must be at most 1 MB'); return; }
+    setUploading(k);
+    setSaveError(null);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const r = await fetch(`${BACKEND_URL}/api/messenger/logo`, { method: 'POST', headers: authHeaders, body });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not upload the logo');
+      setA(k, d.url);
+    } catch (err: any) {
+      setSaveError(err.message);
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const importStyle = async () => {
+    if (!importUrl.trim()) return;
+    setImportBusy(true);
+    setImportNote(null);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/messenger/import-style`, {
+        method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ url: importUrl.trim() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not read that website');
+      setDraft(x => ({ ...x, ...(d.themeColor ? { themeColor: d.themeColor } : {}), ...(d.logoUrl ? { logoUrl: d.logoUrl } : {}) }));
+      const found = [d.themeColor && 'brand colour', d.logoUrl && 'logo'].filter(Boolean).join(' and ');
+      setImportNote(found
+        ? { ok: true, text: `Applied the ${found} from ${d.site}. Check the preview, then Save and set live.`, colors: d.colors }
+        : { ok: false, text: `Couldn’t find a brand colour or logo on ${d.site}. Pick them below instead.` });
+    } catch (err: any) {
+      setImportNote({ ok: false, text: err.message });
+    } finally {
+      setImportBusy(false);
     }
   };
 
@@ -1057,6 +1275,12 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
         )}
         {saveError && <ErrorBox>{saveError}</ErrorBox>}
 
+        <Segmented
+          options={[{ id: 'content', label: 'Content' }, { id: 'appearance', label: 'Appearance' }]}
+          value={widgetSub}
+          onChange={setWidgetSub}
+        />
+        {widgetSub === 'content' && <>
         <SettingsFormSection title="Brand identity" description="The name, greeting and welcome message customers see when they open the Messenger.">
           <div>
             <label className="ic-label" htmlFor="msg-brand">Brand name</label>
@@ -1099,47 +1323,112 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           </div>
         </SettingsFormSection>
 
-        <SettingsFormSection title="Theme color" description="Used for the Messenger header, buttons and launcher.">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {PRESET_COLORS.map(color => (
-              <button
-                key={color}
-                type="button"
-                disabled={!isAdmin}
-                onClick={() => setA('themeColor', color)}
-                className={`w-8 h-8 rounded-full transition-shadow ring-offset-2 ring-offset-surface disabled:cursor-not-allowed ${draft.themeColor.toLowerCase() === color.toLowerCase() ? 'ring-2 ring-ink' : 'hover:ring-2 hover:ring-line'}`}
-                style={{ background: color }}
-                title={color}
-              />
-            ))}
-            <label className="flex items-center gap-2">
-              <input
-                type="color"
-                value={/^#[0-9a-f]{6}$/i.test(draft.themeColor) ? draft.themeColor : '#8B5CF6'}
-                disabled={!isAdmin}
-                onChange={e => setA('themeColor', e.target.value.toUpperCase())}
-                className="w-8 h-8 rounded-full border border-dashed border-line bg-surface cursor-pointer disabled:cursor-not-allowed"
-                title="Custom color"
-              />
-              <span className="text-[13px] text-muted">Custom</span>
-            </label>
-          </div>
-          <div className="flex items-center gap-2 h-10 px-3 bg-subtle rounded-lg">
-            <div className="w-5 h-5 rounded-full border border-line" style={{ background: draft.themeColor }} />
-            <code className="text-[13px] font-mono text-ink/80">{draft.themeColor}</code>
-          </div>
-        </SettingsFormSection>
-
-        <SettingsFormSection title="Launcher" description="The round button that opens the Messenger on your site.">
-          <div>
-            <p className="ic-label">Position</p>
-            <Segmented
-              options={[{ id: 'right', label: 'Right' }, { id: 'left', label: 'Left' }]}
-              value={draft.launcherPosition}
-              disabled={!isAdmin}
-              onChange={v => setA('launcherPosition', v)}
+        </>}
+        {widgetSub === 'appearance' && <>
+        <LookCard title="Import your style" description="Pull your brand colour and logo from your website." open={!!openCards.import} onToggle={() => setOpenCards(o => ({ ...o, import: !o.import }))}>
+          <div className="flex gap-2">
+            <input
+              value={importUrl}
+              onChange={e => setImportUrl(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') importStyle(); }}
+              disabled={!isAdmin || importBusy}
+              className="ic-input flex-1"
+              placeholder="https://yourcompany.com"
+              aria-label="Your website address"
             />
+            <button type="button" onClick={importStyle} disabled={!isAdmin || importBusy || !importUrl.trim()} className="ic-btn-outline shrink-0">
+              {importBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />} Import
+            </button>
           </div>
+          {importNote && (
+            <div className={`text-[13px] ${importNote.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
+              {importNote.text}
+              {importNote.ok && (importNote.colors?.length || 0) > 1 && (
+                <div className="flex items-center gap-2 mt-2 text-muted">Other colours from your site:
+                  {importNote.colors!.slice(1).map(col => (
+                    <button key={col} type="button" onClick={() => setA('themeColor', col)} title={col} className="w-6 h-6 rounded-full border border-line" style={{ background: col }} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </LookCard>
+
+        <LookCard title="Theme & branding" description="Colours, light or dark, header and logo." open={!!openCards.theme} onToggle={() => setOpenCards(o => ({ ...o, theme: !o.theme }))}>
+          <div>
+            <p className="ic-label">Colour scheme</p>
+            <Segmented
+              options={[{ id: 'system', label: 'Match system' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]}
+              value={draft.colorScheme || 'light'}
+              disabled={!isAdmin}
+              onChange={v => { setA('colorScheme', v); setPreviewDark(null); }}
+            />
+            <p className="ic-help">Match system follows each visitor’s device setting.</p>
+          </div>
+          <div>
+            <p className="ic-label">{draft.colorScheme === 'light' || !draft.colorScheme ? 'Primary colour' : 'Primary colour (light)'}</p>
+            <ColorPicker value={draft.themeColor} disabled={!isAdmin} onChange={v => setA('themeColor', v || draft.themeColor)} />
+          </div>
+          {draft.colorScheme && draft.colorScheme !== 'light' && (
+            <div>
+              <p className="ic-label">Primary colour (dark)</p>
+              <ColorPicker value={draft.themeColorDark || ''} allowEmpty="Same as light" disabled={!isAdmin} onChange={v => setA('themeColorDark', v)} />
+            </div>
+          )}
+          <div className="flex flex-wrap gap-6">
+            <div>
+              <p className="ic-label">Header</p>
+              <Segmented options={[{ id: 'gradient', label: 'Gradient' }, { id: 'solid', label: 'Solid' }]} value={draft.headerStyle || 'gradient'} disabled={!isAdmin} onChange={v => setA('headerStyle', v)} />
+            </div>
+            <div>
+              <p className="ic-label">Corners</p>
+              <Segmented options={[{ id: 'rounded', label: 'Rounded' }, { id: 'soft', label: 'Soft' }, { id: 'square', label: 'Square' }]} value={draft.corners || 'rounded'} disabled={!isAdmin} onChange={v => setA('corners', v)} />
+            </div>
+          </div>
+          <LogoField label="Header logo" help="Shown next to your brand name. PNG, JPG, GIF or WebP, up to 1 MB." url={draft.logoUrl} busy={uploading === 'logoUrl'} disabled={!isAdmin} onPick={f => uploadLogo('logoUrl', f)} onClear={() => setA('logoUrl', '')} />
+        </LookCard>
+
+        <LookCard title="Font" description="The typeface used inside the Messenger." open={!!openCards.font} onToggle={() => setOpenCards(o => ({ ...o, font: !o.font }))}>
+          <select value={draft.font || 'system'} disabled={!isAdmin} onChange={e => setA('font', e.target.value as any)} className="ic-input max-w-xs" aria-label="Font">
+            {MESSENGER_FONTS.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+          <p className="text-[15px] text-ink" style={{ fontFamily: fontFamily(draft.font) }}>The quick brown fox jumps over the lazy dog.</p>
+        </LookCard>
+
+        <LookCard title="Teammate avatars" description="The faces shown in the Messenger header." open={!!openCards.avatars} onToggle={() => setOpenCards(o => ({ ...o, avatars: !o.avatars }))}>
+          <Segmented
+            options={[{ id: 'online', label: 'Who’s online' }, { id: 'chosen', label: 'Choose teammates' }, { id: 'none', label: 'None' }]}
+            value={draft.avatars?.mode || 'online'}
+            disabled={!isAdmin}
+            onChange={v => setA('avatars', v === 'chosen' ? { mode: 'chosen', ids: draft.avatars?.ids?.length ? draft.avatars.ids : teammates.slice(0, 1).map(t => t.id) } : { mode: v })}
+          />
+          <p className="ic-help -mt-2">
+            {draft.avatars?.mode === 'none' ? 'No faces are shown. “Rishi is online” still shows when someone is available.'
+              : draft.avatars?.mode === 'chosen' ? 'Always shows these teammates (up to 3), online or not.'
+              : 'Shows up to 3 teammates who are online and not away (today’s behaviour).'}
+          </p>
+          {draft.avatars?.mode === 'chosen' && (
+            <div className="flex flex-wrap gap-2">
+              {teammates.map(t => {
+                const ids = draft.avatars?.ids || [];
+                const on = ids.includes(t.id);
+                const full = !on && ids.length >= 3;
+                return (
+                  <button key={t.id} type="button" disabled={!isAdmin || full}
+                    onClick={() => setA('avatars', { mode: 'chosen', ids: on ? ids.filter(i => i !== t.id) : [...ids, t.id] })}
+                    className={`h-8 pl-1 pr-3 rounded-full border text-[13px] flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'border-ink text-ink bg-subtle' : 'border-line text-muted hover:text-ink'}`}>
+                    {t.avatar ? <img src={t.avatar} alt="" className="w-6 h-6 rounded-full object-cover" />
+                      : <span className="w-6 h-6 rounded-full bg-subtle text-[10px] font-semibold flex items-center justify-center uppercase">{t.name.charAt(0)}</span>}
+                    {t.name} {on && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                );
+              })}
+              {!(draft.avatars?.ids || []).length && <p className="text-[13px] text-amber-700 dark:text-amber-300">Choose at least one teammate.</p>}
+            </div>
+          )}
+        </LookCard>
+
+        <LookCard title="Launcher" description="The button that opens the Messenger on your site." open={!!openCards.launcher} onToggle={() => setOpenCards(o => ({ ...o, launcher: !o.launcher }))}>
           <div className="flex items-start gap-3">
             <Toggle checked={draft.showLauncher} disabled={!isAdmin} onChange={v => setA('showLauncher', v)} />
             <div>
@@ -1147,7 +1436,56 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               <p className="ic-help">Turn off to open the Messenger from your own button with <code className="font-mono">ChaiShots('show')</code></p>
             </div>
           </div>
-        </SettingsFormSection>
+          {draft.showLauncher && <>
+          <div className="flex flex-wrap gap-6">
+            <div>
+              <p className="ic-label">Position</p>
+              <Segmented options={[{ id: 'right', label: 'Right' }, { id: 'left', label: 'Left' }]} value={draft.launcherPosition} disabled={!isAdmin} onChange={v => setA('launcherPosition', v)} />
+            </div>
+            <div>
+              <p className="ic-label">Size</p>
+              <Segmented options={[{ id: 'standard', label: 'Standard' }, { id: 'small', label: 'Small' }]} value={draft.launcherSize || 'standard'} disabled={!isAdmin} onChange={v => setA('launcherSize', v)} />
+            </div>
+          </div>
+          <div>
+            <p className="ic-label">Icon</p>
+            <div className="flex gap-2">
+              {LAUNCHER_ICONS.map(({ id, label, Icon }) => (
+                <button key={id} type="button" title={label} aria-label={label} disabled={!isAdmin || !!draft.launcherLogoUrl} onClick={() => setA('launcherIcon', id)}
+                  className={`w-11 h-11 rounded-full flex items-center justify-center border disabled:opacity-40 disabled:cursor-not-allowed ${(draft.launcherIcon || 'chat') === id ? 'border-ink ring-1 ring-ink' : 'border-line hover:border-ink/30'}`}>
+                  <Icon className="w-5 h-5 text-ink" />
+                </button>
+              ))}
+            </div>
+          </div>
+          <LogoField label="Custom launcher image" help="Replaces the icon. A square PNG with a transparent background works best." url={draft.launcherLogoUrl} busy={uploading === 'launcherLogoUrl'} disabled={!isAdmin} onPick={f => uploadLogo('launcherLogoUrl', f)} onClear={() => setA('launcherLogoUrl', '')} />
+          <div>
+            <label className="ic-label" htmlFor="msg-launcher-label">Label (optional)</label>
+            <input id="msg-launcher-label" value={draft.launcherLabel || ''} maxLength={30} disabled={!isAdmin} onChange={e => setA('launcherLabel', e.target.value)} className="ic-input max-w-xs" placeholder="e.g. Chat with us" />
+            <p className="ic-help">Shown next to the icon. Leave empty for a round button.</p>
+          </div>
+          <div className="flex flex-wrap gap-6">
+            {(['launcherSide', 'launcherBottom'] as const).map(k => (
+              <div key={k}>
+                <label className="ic-label" htmlFor={`msg-${k}`}>{k === 'launcherSide' ? 'Side spacing' : 'Bottom spacing'}</label>
+                <div className="flex items-center gap-2">
+                  <input id={`msg-${k}`} type="number" min={0} max={200} value={draft[k] ?? 12} disabled={!isAdmin}
+                    onChange={e => setA(k, Math.max(0, Math.min(200, Math.round(Number(e.target.value) || 0))))} className="ic-input w-24" />
+                  <span className="text-[13px] text-muted">px</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="ic-help -mt-2">Phones always use the standard bottom corner.</p>
+          <div className="flex items-start gap-3">
+            <Toggle checked={!!draft.unreadBadge} disabled={!isAdmin} onChange={v => setA('unreadBadge', v)} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Unread badge</p>
+              <p className="ic-help">A red count on the launcher when your team has replied and the customer hasn’t read it.</p>
+            </div>
+          </div>
+          </>}
+        </LookCard>
 
         <SettingsFormSection title="Chat bubble colors" description="How message bubbles look in your Inbox and in the Messenger preview. Saved in this browser only.">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1171,11 +1509,22 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             ))}
           </div>
         </SettingsFormSection>
+        </>}
       </div>
 
       <div className="hidden xl:flex flex-col gap-3 sticky top-0 self-start w-80">
         <p className="text-[13px] font-medium text-muted">Live preview{appearanceDirty ? ' · unsaved changes' : ''}</p>
-        <WidgetPreview a={draft} brandName={previewName} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented options={[{ id: 'home', label: 'Home' }, { id: 'chat', label: 'Conversation' }]} value={previewScreen} onChange={setPreviewScreen} />
+          <button type="button" title={previewIsDark ? 'Show light' : 'Show dark'} aria-label={previewIsDark ? 'Show light' : 'Show dark'}
+            onClick={() => setPreviewDark(!previewIsDark)} className="w-9 h-9 rounded-full bg-subtle flex items-center justify-center text-muted hover:text-ink">
+            {previewIsDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          {previewScreen === 'home' && (
+            <Segmented options={[{ id: 'users', label: 'Users' }, { id: 'visitors', label: 'Visitors' }]} value={previewAudience} onChange={setPreviewAudience} />
+          )}
+        </div>
+        <WidgetPreview a={draft} brandName={previewName} screen={previewScreen} audience={previewAudience} dark={previewIsDark} faces={previewFaces} />
       </div>
     </div>
   );
