@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { SocketService } from '../services/socket';
 import { recordEvent, getActor } from '../services/events';
 import { isValidTimeZone } from '../services/officeHours';
+import { isExpoPushToken, registerDevice, unregisterDevice } from '../services/push';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -507,4 +508,22 @@ export async function signup(req: AuthenticatedRequest, res: Response) {
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
+}
+
+/** POST /api/auth/push-token { token, platform } — the mobile app registers its Expo push token. */
+export async function registerPushToken(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { token, platform } = req.body || {};
+  if (!isExpoPushToken(token)) return res.status(400).json({ error: 'token must be an Expo push token' });
+  await registerDevice(req.user.id, token, platform);
+  return res.json({ success: true });
+}
+
+/** DELETE /api/auth/push-token { token } — sign-out on the phone: stop pushing to it. */
+export async function unregisterPushToken(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { token } = req.body || {};
+  if (typeof token !== 'string') return res.status(400).json({ error: 'token is required' });
+  const removed = await unregisterDevice(req.user.id, token);
+  return res.json({ success: true, removed });
 }

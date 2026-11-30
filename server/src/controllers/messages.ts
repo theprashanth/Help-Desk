@@ -10,6 +10,7 @@ import { recordEvent, getActor } from '../services/events';
 import { refreshSla } from '../services/sla';
 import { refreshConversationSnippets, plainText, toCustomerView } from '../services/conversationView';
 import { notifyIntegrations } from '../services/notifications';
+import { pushCustomerMessage } from '../services/push';
 import { deliverAgentReply, repliesByEmail } from '../services/email';
 import { inBackground, translateCustomerMessage, onCustomerTyped } from '../services/aiAssist';
 
@@ -186,6 +187,8 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     if (sender.type === 'customer') {
       // Slack / webhook integrations subscribed to "every new customer message"
       notifyIntegrations(req.workspaceId || 'default_workspace', 'message.customer', { conversation: updatedConv || conv, message: createdMsg });
+      // Teammates' phones (mobile app)
+      if (!isInternalNote) pushCustomerMessage(updatedConv || conv, createdMsg);
     }
     if (updatedConv) {
       SocketService.broadcastConversationUpdate(updatedConv);

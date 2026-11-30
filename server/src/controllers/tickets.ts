@@ -12,6 +12,7 @@ import { outboundForReply, markOutboundReplied } from './outbound';
 import { toCustomerView, isCustomerVisible, computeCustomerSnippet, plainText } from '../services/conversationView';
 import { sendReplyTimeNotice } from '../services/autoReply';
 import { notifyIntegrations } from '../services/notifications';
+import { pushCustomerMessage } from '../services/push';
 import { resolveCustomerId } from '../services/customerIdentity';
 import { verifyUserHash } from '../services/messenger';
 import { inBackground, translateCustomerMessage, triageConversation, draftIssueUpdate, aiFor, translateReply } from '../services/aiAssist';
@@ -235,6 +236,8 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
       }
       if (updatedConv) {
         SocketService.broadcastConversationNew(updatedConv);
+        // Teammates' phones (mobile app): after routing, so the assignee is known
+        if (!aiAgent) pushCustomerMessage((await convRepo.findById(newConv.id)) || updatedConv, firstMessage);
         return res.status(210).json(updatedConv);
       }
     }
