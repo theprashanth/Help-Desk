@@ -1339,11 +1339,19 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const renderSecurity = () => data && (
     <div className="flex flex-col gap-4 max-w-5xl">
       {securityError && <ErrorBox>{securityError}</ErrorBox>}
+      <div className="ic-card p-8 flex flex-col gap-5">
+        <div>
+          <h3 className="ic-section-title">Messenger security</h3>
+          <p className="text-[14px] text-muted mt-1 leading-relaxed">Stops others from pretending to be your signed-in users and reading their conversations. We strongly recommend enforcing it on every platform.</p>
+        </div>
+        <PlatformCards enforced={data.identityVerification.enforced} installations={data.installations} />
+        <IdentityKeys isAdmin={isAdmin} />
+      </div>
+
       <SettingsFormSection
         title="Identity verification"
         description={<>Your server signs each logged-in user’s id with this secret to create their <code className="font-mono text-[13px]">user_hash</code>. Keep it on your server only. <button type="button" className="ic-link" onClick={goInstallIdentity}>See the code</button></>}
       >
-        <PlatformCards enforced={data.identityVerification.enforced} installations={data.installations} />
         <div className="flex items-start gap-3 pt-1">
           <Toggle checked={data.identityVerification.enforced} disabled={!isAdmin || enforceBusy} onChange={setEnforced} />
           <div>
@@ -1351,7 +1359,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <p className="ic-help">Logged-in users without a valid user_hash can't start conversations. Anonymous visitors are not affected.</p>
           </div>
         </div>
-        <IdentityKeys isAdmin={isAdmin} />
       </SettingsFormSection>
 
       <SettingsFormSection

@@ -152,6 +152,13 @@ To bring conversations over from another tool (e.g. Intercom), export them there
 - [ ] `ALLOW_SIGNUP=false` if only your company uses this help desk (otherwise anyone can create a workspace).
 - [ ] `SEED_DEMO_ADMIN` and `ALLOW_TESTING_TOOLS` are **not** set.
 
+**Security (Settings › Security)**
+- [ ] Turn on two-factor authentication for your own account (Profile), then **Require 2FA** for teammates.
+- [ ] Add a **security contact** email (alerts need Settings › Channels › Email set up).
+- [ ] Optional: IP allowlist (office / VPN addresses), custom session length, Google sign-in (`GOOGLE_CLIENT_ID`).
+- [ ] Health check tab shows what's still off. 2FA secrets are encrypted with `JWT_SECRET`: changing that secret
+      later means every teammate sets up 2FA again (an admin can reset it per teammate in Settings › Teammates).
+
 **Your website / app**
 - [ ] Signed-in users: your server computes `user_hash` (Settings › Security). In production a `user_id` without a
       valid hash is treated as a guest, so without it signed-in users won't see their history. Keep identity

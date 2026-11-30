@@ -34,9 +34,12 @@ export function installAuthWatcher() {
   };
 }
 
-/** Reads (and clears) the note the sign-in page shows after a forced sign-out. */
+/** The note the sign-in page shows after a forced sign-out (kept until the next successful sign-in). */
 export function takeAuthNotice(): string {
-  try { const n = sessionStorage.getItem(AUTH_NOTICE_KEY) || ''; sessionStorage.removeItem(AUTH_NOTICE_KEY); return n; } catch { return ''; }
+  try { return sessionStorage.getItem(AUTH_NOTICE_KEY) || ''; } catch { return ''; }
+}
+export function clearAuthNotice() {
+  try { sessionStorage.removeItem(AUTH_NOTICE_KEY); } catch { /* storage blocked */ }
 }
 
 export function AuthGuard() {

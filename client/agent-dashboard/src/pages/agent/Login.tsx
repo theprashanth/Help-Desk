@@ -5,7 +5,7 @@ import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import { Globe, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { API_URL } from '../../lib/config';
-import { takeAuthNotice } from '../../lib/authGuard';
+import { takeAuthNotice, clearAuthNotice } from '../../lib/authGuard';
 
 const BACKEND_URL = API_URL;
 
@@ -32,6 +32,7 @@ export const Login: React.FC = () => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { setError(data.error || 'Sign-in failed. Check your details.'); return; }
     if (data.twoFactorRequired) { setTicket(data.ticket); setCode(''); setError(''); return; }
+    clearAuthNotice();
     setAuth(data.agent, data.token);
     if (data.twoFactorSetupRequired) window.dispatchEvent(new CustomEvent('auth:blocked', { detail: { code: 'twofa_setup_required' } }));
     navigate('/agent/inbox');
