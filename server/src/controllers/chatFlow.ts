@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
-import { SocketService } from '../services/socket';
+import { SocketService, messengerRoom } from '../services/socket';
 import { recordEvent } from '../services/events';
 import { refreshSla } from '../services/sla';
 import { notifyIntegrations } from '../services/notifications';
@@ -59,7 +59,8 @@ export async function publishChatFlow(req: AuthenticatedRequest, res: Response) 
   const now = new Date().toISOString();
   const next = { ...current, draft: live, published: live, version: (current.version || 0) + 1, publishedAt: now, updatedAt: now };
   await repo.update(ws.id, { chatFlow: next });
-  try { SocketService.getIO().emit('chatflow:updated', { workspaceId: ws.id, version: next.version }); } catch { /* sockets not ready */ }
+  // Only this workspace's Messengers (it used to go to every connected socket)
+  try { SocketService.getIO().to(messengerRoom(ws.id)).emit('chatflow:updated', { workspaceId: ws.id, version: next.version }); } catch { /* sockets not ready */ }
   await logAudit(req, 'settings.chat_flow', `Published chat flow version ${next.version}`);
   return res.json(next);
 }

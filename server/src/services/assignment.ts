@@ -131,6 +131,6 @@ export async function autoAwayOffline(): Promise<void> {
   for (const a of await RepositoryFactory.getUserRepository().findAll()) {
     if (a.away || SocketService.onlineAgents.has(a.id) || !a.lastSeen || Date.parse(a.lastSeen) > cutoff) continue;
     const updated = await RepositoryFactory.getUserRepository().update(a.id, { away: true, autoAway: true, awayReason: 'Inactive', awayReassign: settings.autoAway.reassign });
-    if (updated) SocketService.emitGlobal('agent:status', { agentId: a.id, away: true, awayReason: 'Inactive', awayReassign: settings.autoAway.reassign, autoAway: true });
+    if (updated) { SocketService.emitGlobal('agent:status', { agentId: a.id, away: true, awayReason: 'Inactive', awayReassign: settings.autoAway.reassign, autoAway: true }); SocketService.notifyMessengers(); }
   }
 }

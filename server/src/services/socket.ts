@@ -17,6 +17,9 @@ export const isAgentsRoom = (room: string) => room === AGENTS_ROOM || room.start
 /** Private room for one customer's Messenger (joined with their unguessable UUID User id). */
 export const customerRoom = (customerId: string) => `customer:${customerId}`;
 
+/** Every open Messenger of a workspace (joined on messenger:join): for workspace-wide news like who's online. */
+export const messengerRoom = (workspaceId?: string) => `messenger:${workspaceId || getActiveWorkspaceId()}`;
+
 /** Internal notes and conversation events must never reach customer sockets. */
 // Customer-facing state lines ("Ticket resolved") are system messages the customer may see
 export const CUSTOMER_SYSTEM_TYPES = ['customer_event', 'csat_request'];
@@ -105,9 +108,16 @@ export class SocketService {
 
   static broadcastAgentOnline(agentId: string, name: string) {
     this.emitGlobal('agent:online', { agentId, name });
+    this.notifyMessengers();
   }
 
   static broadcastAgentOffline(agentId: string) {
     this.emitGlobal('agent:offline', { agentId });
+    this.notifyMessengers();
+  }
+
+  /** Who's online changed (signed in/out, Away on/off): open Messengers re-read "Rishi is online". */
+  static notifyMessengers(workspaceId?: string) {
+    if (this.io) this.io.to(messengerRoom(workspaceId)).emit('availability:changed');
   }
 }

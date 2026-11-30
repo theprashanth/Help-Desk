@@ -469,6 +469,7 @@ export async function updateStatus(req: AuthenticatedRequest, res: Response) {
   if (!updated) return res.status(404).json({ error: 'Teammate not found' });
   // Only this workspace's teammates (not every connected socket)
   SocketService.emitGlobal('agent:status', { agentId: updated.id, away: !!updated.away, awayReason: updated.awayReason || undefined, awayReassign: !!updated.awayReassign, autoAway: !!updated.autoAway });
+  SocketService.notifyMessengers(); // customers' Messengers stop (or start) showing them as online
   return res.json(updated);
 }
 
