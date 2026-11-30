@@ -124,7 +124,9 @@ export const ProfileMenu: React.FC<{
       <div
         ref={menuRef}
         onMouseEnter={onPointerEnter}
-        onMouseLeave={onPointerLeave}
+        // In a sub-panel (Set as away, Theme…) you've clicked in: it may be shorter than the main menu, so the
+        // pointer can end up outside. Stay open then; a click elsewhere or Escape closes it.
+        onMouseLeave={() => { if (!sub) onPointerLeave?.(); }}
         className="ic-menu fixed w-[300px] p-1.5 animate-fade-in z-[61]"
         style={{ left: pos.left, bottom: pos.bottom }}
         role="menu"

@@ -16,7 +16,8 @@ export function useAutoAway() {
 
   useEffect(() => {
     const auto = settings?.autoAway;
-    if (!auto?.enabled) return;
+    // Even with automatic away turned off (later), someone it set away comes back when active
+    const timerOn = !!auto?.enabled;
 
     const setAway = async (away: boolean) => {
       const { token, agent, setAuth } = useStore.getState();
@@ -49,17 +50,28 @@ export function useAutoAway() {
     window.addEventListener('touchstart', active, { passive: true });
     document.addEventListener('visibilitychange', onVisible);
 
-    const timer = setInterval(() => {
+    const timer = timerOn ? setInterval(() => {
       const me = useStore.getState().agent;
       if (!me || me.away) return;
       // A hidden tab or a sleeping computer doesn't move lastActive, so this also covers those
-      if (Date.now() - lastActive.current >= auto.minutes * 60_000) setAway(true);
-    }, 30_000);
-    // Just opened the dashboard after being set away automatically: you're back
-    active();
+      if (Date.now() - lastActive.current >= auto!.minutes * 60_000) setAway(true);
+    }, 30_000) : undefined;
+    // Just opened the dashboard: read your status fresh (the server may have set you away while it was
+    // closed), then you're back if it was automatic
+    const { token } = useStore.getState();
+    if (token) {
+      fetch(`${API_URL}/api/auth/profile`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(r => (r.ok ? r.json() : null))
+        .then(p => {
+          const st = useStore.getState();
+          if (p && st.agent && st.token) st.setAuth({ ...st.agent, away: !!p.away, awayReason: p.awayReason || undefined, awayReassign: !!p.awayReassign, autoAway: !!p.autoAway }, st.token);
+          active();
+        })
+        .catch(() => active());
+    }
 
     return () => {
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('keydown', active);
       window.removeEventListener('mousedown', active);

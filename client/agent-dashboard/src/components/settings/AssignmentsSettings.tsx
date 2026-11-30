@@ -90,9 +90,9 @@ export default function AssignmentsSettings({ onBack, onOpenAiAgent, onOpenTeams
                   <optgroup label="Teammates">{mates.filter(m => m.role !== 'light').map(m => <option key={m.id} value={`agent:${m.id}`}>{m.name}</option>)}</optgroup>
                   <option value="none">Unassigned</option>
                 </select>
-                <p className="ic-help mt-1.5 flex items-center gap-1.5">
-                  {draft.defaultAssignee.type === 'team' ? <><Users className="w-3.5 h-3.5" /> The team’s rule (balanced, round robin or manual) picks a teammate.</>
-                    : draft.defaultAssignee.type === 'agent' ? <><UserRound className="w-3.5 h-3.5" /> Every new conversation goes to this teammate, even when they’re away.</>
+                <p className="ic-help mt-1.5">
+                  {draft.defaultAssignee.type === 'team' ? <><Users className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />The team’s rule (balanced, round robin or manual) picks a teammate.</>
+                    : draft.defaultAssignee.type === 'agent' ? <><UserRound className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Every new conversation goes to this teammate, even when they’re away.</>
                     : draft.defaultAssignee.type === 'none' ? 'New conversations wait in the Unassigned inbox.'
                     : <>How it works today. Team inboxes and their rules are in <button type="button" className="ic-link" onClick={onOpenTeams}>Teams</button>.</>}
                 </p>
