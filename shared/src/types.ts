@@ -109,7 +109,24 @@ export interface MessengerAppearance {
   launcherPosition: 'right' | 'left';
   showLauncher: boolean; // false = open it from your own button via ChaiShots('show')
   autoLanguage?: boolean; // Settings › Multilingual: show the Messenger in each visitor's browser language
+  // ── Appearance (Settings › Messenger › Widget › Appearance). Unset = how the Messenger always looked ──
+  colorScheme?: 'light' | 'dark' | 'system'; // light (default) · dark · follow the customer's device
+  themeColorDark?: string;   // primary colour in the dark theme (default: themeColor)
+  logoUrl?: string;          // header logo, instead of the first letter
+  launcherLogoUrl?: string;  // image on the launcher, instead of the icon
+  launcherIcon?: 'chat' | 'question' | 'headset';
+  launcherLabel?: string;    // text pill next to the launcher, e.g. "Chat with us"
+  launcherSize?: 'standard' | 'small';
+  launcherSide?: number;     // px from the left/right edge on computers and tablets (default 12)
+  launcherBottom?: number;   // px from the bottom (default 12)
+  unreadBadge?: boolean;     // red count on the launcher when the team replied
+  font?: MessengerFont;
+  headerStyle?: 'gradient' | 'solid';
+  corners?: 'rounded' | 'soft' | 'square';
+  avatars?: { mode: 'online' | 'chosen' | 'none'; ids?: string[] }; // teammates in the header
 }
+
+export type MessengerFont = 'system' | 'inter' | 'roboto' | 'poppins' | 'lato' | 'open-sans' | 'nunito' | 'montserrat' | 'noto-sans';
 
 /** A website or app where the Messenger has loaded (detected automatically). */
 export interface MessengerInstallation {

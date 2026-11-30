@@ -1,5 +1,6 @@
 import { getChatFlow, saveChatFlowDraft, publishChatFlow, discardChatFlowDraft, startChatFlow, chatFlowAction, passToChatFlow } from '../controllers/chatFlow';
 import { searchGifs } from '../controllers/gifs';
+import { uploadMessengerLogo, importStyle } from '../controllers/messengerLook';
 import { getAssignment, updateAssignment } from '../controllers/assignment';
 import {
   loginSecondFactor, authMethods, googleSignIn, twoFactorStatus, twoFactorSetup, twoFactorEnable, twoFactorDisable,
@@ -163,6 +164,8 @@ router.post('/integrations/webhook/test', authenticateJWT, testWebhook);
 // Messenger Live Chat (Settings) + the public boot ping the embedded Messenger sends
 router.get('/messenger/settings', authenticateJWT, getMessengerSettings);
 router.put('/messenger/settings', authenticateJWT, updateMessengerSettings);
+router.post('/messenger/logo', authenticateJWT, uploadMessengerLogo);       // admins: Widget › Appearance logos
+router.post('/messenger/import-style', authenticateJWT, importStyle);        // admins: brand colour + logo from your website
 router.get('/messenger/identity-secret', authenticateJWT, getIdentitySecret);
 router.post('/messenger/identity-secret/rotate', authenticateJWT, rotateIdentitySecret);
 router.delete('/messenger/installations/:id', authenticateJWT, removeInstallation);

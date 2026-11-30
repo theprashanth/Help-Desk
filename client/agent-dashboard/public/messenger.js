@@ -31,7 +31,7 @@
   var frameReady = false;
   var pending = [];        // messages waiting for the iframe
   var open = false;
-  var layout = { position: 'right', showLauncher: true, hidden: false, preview: false };
+  var layout = { position: 'right', showLauncher: true, hidden: false, preview: false, launcher: null, side: 12, bottom: 12 };
   var bannerEl = null;     // proactive banner drawn across the top of the host page
 
   function send(type, extra) {
@@ -44,20 +44,27 @@
   function size() {
     if (!iframe) return;
     var s = iframe.style;
-    s[layout.position === 'left' ? 'left' : 'right'] = '0';
+    // Inside the frame the launcher sits 12px from its corner; the frame moves so the launcher ends up
+    // `side`/`bottom` px from the page edge. Phones always keep the standard spot.
+    var phone = window.innerWidth < 640;
+    var dx = phone ? 0 : layout.side - 12, dy = phone ? 0 : layout.bottom - 12;
+    s[layout.position === 'left' ? 'left' : 'right'] = dx + 'px';
     s[layout.position === 'left' ? 'right' : 'left'] = 'auto';
+    s.bottom = dy + 'px';
     if (layout.hidden || (!open && !layout.showLauncher)) { s.display = 'none'; return; }
     s.display = 'block';
+    var roomW = window.innerWidth - Math.max(0, dx), roomH = window.innerHeight - Math.max(0, dy);
     if (open) {
-      s.width = Math.min(window.innerWidth, 432) + 'px';
-      s.height = Math.min(window.innerHeight, 696) + 'px';
+      s.width = Math.min(roomW, 432) + 'px';
+      s.height = Math.min(roomH, 696) + 'px';
     } else if (layout.preview) {
       // A proactive message pops up above the launcher
-      s.width = Math.min(window.innerWidth, 340) + 'px';
+      s.width = Math.min(roomW, Math.max(340, (layout.launcher ? layout.launcher.w : 64) + 24)) + 'px';
       s.height = '300px';
     } else {
-      s.width = '88px';
-      s.height = '88px';
+      // Just the launcher (wider when it has a label)
+      s.width = Math.min(roomW, (layout.launcher ? layout.launcher.w : 64) + 24) + 'px';
+      s.height = ((layout.launcher ? layout.launcher.h : 64) + 24) + 'px';
     }
   }
 
@@ -88,6 +95,11 @@
       layout.showLauncher = d.showLauncher !== false;
       layout.hidden = !!d.hidden;
       layout.preview = !!d.preview;
+      var px = function (v) { v = Number(v); return isFinite(v) ? Math.max(0, Math.min(200, Math.round(v))) : 12; };
+      layout.side = d.side === undefined ? 12 : px(d.side);
+      layout.bottom = d.bottom === undefined ? 12 : px(d.bottom);
+      var l = d.launcher;
+      layout.launcher = l && isFinite(l.w) && isFinite(l.h) ? { w: Math.max(40, Math.min(360, l.w + 16)), h: Math.max(40, Math.min(80, l.h + 8)) } : null;
       size();
     } else if (d.type === 'banner') {
       showBanner(d.banner || null);
