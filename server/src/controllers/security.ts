@@ -285,8 +285,9 @@ export async function signOutEveryone(req: AuthenticatedRequest, res: Response) 
   if (!admin(req, res)) return;
   const ws = await loadWs(req);
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-  // A second ahead: a token issued during this same second (iat is in whole seconds) is signed out too
-  await saveWs(ws.id, { security: { ...(ws.security || {}), sessionsRevokedAt: new Date(Date.now() + 1000).toISOString() } });
+  // Rounded up to the next whole second: tokens issued during this second (iat is in whole seconds) are
+  // signed out too, and a sign-in right after works
+  await saveWs(ws.id, { security: { ...(ws.security || {}), sessionsRevokedAt: new Date(Math.ceil(Date.now() / 1000) * 1000).toISOString() } });
   await logAudit(req, 'security.sign_out_all', 'Signed everyone out');
   await securityAlert(ws, 'Everyone was signed out', `${req.user!.email} signed every teammate out.`);
   return res.json({ ok: true });
