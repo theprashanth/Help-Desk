@@ -9,6 +9,9 @@ export interface IWorkspaceDoc extends Document<string> {
   subdomain?: string;
   apiKey: string;
   officeHours?: any;
+  security?: any;
+  identitySecrets?: any[];
+  attachmentPolicy?: any;
   replyTime?: string;
   customerFacingName?: string;
   timezone?: string;
@@ -65,7 +68,10 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   customerAttributes: { type: Schema.Types.Mixed },
   sla: { type: Schema.Types.Mixed },
   ai: { type: Schema.Types.Mixed },
-  aiAgent: { type: Schema.Types.Mixed }
+  aiAgent: { type: Schema.Types.Mixed },
+  security: { type: Schema.Types.Mixed },
+  identitySecrets: { type: [Schema.Types.Mixed], default: undefined },
+  attachmentPolicy: { type: Schema.Types.Mixed }
 }, { timestamps: true });
 
 (WorkspaceSchema as any).__noTenant = true; // workspaces aren't inside a workspace
@@ -88,6 +94,7 @@ export interface IUserDoc extends Document {
   mentionsSeenAt?: string;
   away?: boolean;
   timezone?: string;
+  twoFactorEnabled?: boolean;
   status: 'online' | 'offline';
   lastSeen?: Date;
 }
@@ -109,7 +116,8 @@ export const UserSchema = new Schema<IUserDoc>({
   location: { type: String },
   mentionsSeenAt: { type: String },
   away: { type: Boolean, default: false },
-  timezone: { type: String }
+  timezone: { type: String },
+  twoFactorEnabled: { type: Boolean, default: false }
 }, { timestamps: true });
 
 export const UserModel = mongoose.model<IUserDoc>('User', UserSchema);

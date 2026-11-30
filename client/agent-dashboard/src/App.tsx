@@ -8,6 +8,7 @@ import Inbox from './pages/agent/Inbox';
 import MessengerWidget from './components/customer/MessengerWidget';
 import MessengerFrame from './pages/messenger/MessengerFrame';
 import { useStore } from './store/useStore';
+import { AuthGuard } from './lib/authGuard';
 
 export const App: React.FC = () => {
   const token = useStore((state) => state.token);
@@ -15,6 +16,7 @@ export const App: React.FC = () => {
   return (
     <SocketProvider>
       <BrowserRouter>
+        <AuthGuard />
         <Routes>
           {/* Mock SaaS Client homepage with integrated support widget */}
           <Route path="/" element={<DemoLandingPage />} />

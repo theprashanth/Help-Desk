@@ -1,3 +1,4 @@
+import { identityKeysOf } from './securityPolicies';
 import crypto from 'crypto';
 import { RepositoryFactory } from '../repositories/factory';
 import { MessengerAppearance, MessengerInstallation, Workspace } from '../../../shared/src/types';
@@ -25,9 +26,11 @@ export const newIdentitySecret = () => crypto.randomBytes(32).toString('hex');
 export async function ensureIdentitySecret(workspaceId: string): Promise<string> {
   const repo = RepositoryFactory.getWorkspaceRepository();
   const ws = await repo.findById(workspaceId);
-  if (ws?.identitySecret) return ws.identitySecret;
+  const keys = identityKeysOf(ws);
+  if (keys.length) return keys[0].secret;
   const secret = newIdentitySecret();
-  await repo.update(workspaceId, { identitySecret: secret });
+  const key = { id: `key_${crypto.randomBytes(6).toString('hex')}`, name: 'Default key', secret, createdAt: new Date().toISOString() };
+  await repo.update(workspaceId, { identitySecret: secret, identitySecrets: [key] });
   return secret;
 }
 

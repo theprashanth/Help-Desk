@@ -16,7 +16,7 @@ import { SocketService, agentsRoom, isAgentsRoom, customerRoom } from './service
 import { tenantStorage } from './context/tenant.context';
 
 const customerTypingTimers = new Map<string, ReturnType<typeof setTimeout>>();
-import { verifyAgentToken } from './middleware/auth';
+import { verifyAgentSocket } from './middleware/auth';
 import { uploadDir, uploadHeaders } from './middleware/upload';
 
 
@@ -266,10 +266,13 @@ async function startServer() {
     });
 
     // Broadcast Agent Login
-    socket.on('agent:login', (payload: { agentId: string; name: string; token?: string }) => {
-      // Only sockets with a valid agent token may receive internal notes and events
-      const verified = verifyAgentToken(payload.token);
-      if (!verified || verified.id !== payload.agentId) return; // only signed-in teammates
+    socket.on('agent:login', async (payload: { agentId: string; name: string; token?: string }) => {
+      // Only sockets with a valid agent token may receive internal notes and events, and only within the
+      // workspace's Settings › Security rules (IP allowlist, session length, required 2FA)
+      const fwd = String(socket.handshake.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+      const ip = fwd.length ? fwd[fwd.length - 1] : socket.handshake.address; // like Express with trust proxy 1
+      const verified = await verifyAgentSocket(payload?.token, ip);
+      if (!verified || verified.id !== payload.agentId) { socket.emit('agent:rejected'); return; } // only signed-in teammates
       const ws = verified.workspaceId || 'default_workspace';
       socket.data.workspaceId = ws;
       socket.join(agentsRoom(ws));

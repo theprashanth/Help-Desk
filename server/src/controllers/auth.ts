@@ -49,10 +49,9 @@ export async function login(req: AuthenticatedRequest, res: Response) {
     }
     });
 
-    return res.json({
-      agent: result.agent,
-      token: result.token
-    });
+    // Settings › Security: IP allowlist, then the two-factor step if the teammate has it on
+    const { finishSignIn } = await import('./security');
+    return finishSignIn(req, res, { ...result.agent, workspaceId: result.agent.workspaceId || 'default_workspace' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

@@ -1,5 +1,10 @@
 import { getChatFlow, saveChatFlowDraft, publishChatFlow, discardChatFlowDraft, startChatFlow, chatFlowAction, passToChatFlow } from '../controllers/chatFlow';
 import { searchGifs } from '../controllers/gifs';
+import {
+  loginSecondFactor, authMethods, googleSignIn, twoFactorStatus, twoFactorSetup, twoFactorEnable, twoFactorDisable,
+  twoFactorNewBackupCodes, resetTeammateTwoFactor, getSecurity, updateSecurity, signOutEveryone, listIdentityKeys,
+  createIdentityKey, revealIdentityKey, deleteIdentityKey, getAttachmentPolicy, updateAttachmentPolicy,
+} from '../controllers/security';
 import { Router, text as textBody } from 'express';
 import { authenticateJWT, optionalJWT, requireFullSeat, requireAdmin } from '../middleware/auth';
 import { getEmailSettings, saveEmailSettings, sendTestEmail, pollNow, inboundWebhook } from '../controllers/emailChannel';
@@ -76,6 +81,26 @@ router.get('/', (req, res) => {
 
 // --- Auth Routes ---
 router.post('/auth/login', loginPerIp, loginPerEmail, login);
+// Settings › Security: sign-in steps, two-factor authentication, Google sign-in
+const twoFactorTries = rateLimit({ windowMs: 15 * 60_000, max: 10, key: req => `${req.ip}|2fa|${String(req.body?.ticket || '').slice(-24)}`, message: 'Too many code attempts. Wait 15 minutes and try again.' });
+router.post('/auth/login/2fa', loginPerIp, twoFactorTries, loginSecondFactor);
+router.get('/auth/methods', authMethods);
+router.post('/auth/google', loginPerIp, googleSignIn);
+router.get('/auth/2fa', authenticateJWT, twoFactorStatus);
+router.post('/auth/2fa/setup', authenticateJWT, twoFactorSetup);
+router.post('/auth/2fa/enable', authenticateJWT, twoFactorTries, twoFactorEnable);
+router.post('/auth/2fa/disable', authenticateJWT, twoFactorTries, twoFactorDisable);
+router.post('/auth/2fa/backup-codes', authenticateJWT, twoFactorTries, twoFactorNewBackupCodes);
+router.post('/auth/agents/:id/2fa/reset', authenticateJWT, resetTeammateTwoFactor); // admins
+router.get('/security', authenticateJWT, getSecurity);                               // admins
+router.put('/security', authenticateJWT, updateSecurity);                            // admins
+router.post('/security/sign-out-everyone', authenticateJWT, signOutEveryone);        // admins
+router.get('/security/identity-keys', authenticateJWT, listIdentityKeys);            // admins
+router.post('/security/identity-keys', authenticateJWT, createIdentityKey);          // admins
+router.get('/security/identity-keys/:id/secret', authenticateJWT, revealIdentityKey); // admins
+router.delete('/security/identity-keys/:id', authenticateJWT, deleteIdentityKey);    // admins
+router.get('/security/attachments', authenticateJWT, getAttachmentPolicy);
+router.put('/security/attachments', authenticateJWT, updateAttachmentPolicy);         // admins
 router.post('/auth/signup', signup); // public: create a new workspace and its first admin
 router.get('/auth/profile', authenticateJWT, getProfile);
 router.put('/auth/profile', authenticateJWT, updateProfile);
