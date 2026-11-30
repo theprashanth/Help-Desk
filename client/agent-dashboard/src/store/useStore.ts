@@ -111,6 +111,7 @@ const fresh = (old: Conversation, next: Conversation): Conversation => ({
   ...next,
   reportCount: next.reportCount ?? old.reportCount,
   lastMessageFrom: next.lastMessageFrom ?? old.lastMessageFrom,
+  lastMessageAt: next.lastMessageAt ?? old.lastMessageAt,
 });
 
 export const useStore = create<AppState>((set) => ({

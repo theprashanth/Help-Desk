@@ -188,7 +188,8 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
         // Soonest due first (when "descending"); conversations without a clock go last
         case 'sla_due': { const st = slaState(c, now); return st ? -st.dueAt : -Number.MAX_SAFE_INTEGER; }
         case 'reports': return c.reportCount || 0;
-        default: return time(c.updatedAt || c.createdAt);
+        // Last activity = the latest message (a state change, assignment or note doesn't move a chat up)
+        default: return time(c.lastMessageAt || c.updatedAt || c.createdAt);
       }
     };
     return [...byView].sort((a, b) => {
@@ -883,7 +884,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
                           </span>
                         )}
                         <span className="text-[13px] text-faint tabular-nums pl-1 pr-1">
-                          {formatTime(c.updatedAt || c.createdAt)}
+                          {formatTime(c.lastMessageAt || c.updatedAt || c.createdAt)}
                         </span>
                       </div>
                     </div>
