@@ -1,3 +1,5 @@
+import { STANDARD_UPLOAD_EXTENSIONS, FORBIDDEN_UPLOAD_EXTENSIONS, attachmentPolicyOf } from '../services/securityPolicies';
+import { workspaceForChecks } from '../services/security';
 import crypto from 'crypto';
 import multer from 'multer';
 import path from 'path';
@@ -28,19 +30,20 @@ const storage = multer.diskStorage({
  * Files people may attach. Anything a browser would run when opened (HTML, SVG, JavaScript, XML) is
  * refused, because uploads are served from the API's own address.
  */
-export const ALLOWED_UPLOAD_EXTENSIONS = new Set([
-  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.heif', '.bmp',
-  '.pdf', '.txt', '.csv', '.rtf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.odp',
-  '.zip', '.mp4', '.mov', '.webm', '.mp3', '.m4a', '.wav', '.ogg', '.log', '.json',
-]);
+export const ALLOWED_UPLOAD_EXTENSIONS = new Set(STANDARD_UPLOAD_EXTENSIONS);
 
 export const upload = multer({
   storage,
   limits: { fileSize: 20 * 1024 * 1024, files: 1 }, // 20 MB, one file per request
-  fileFilter: (_req, file, cb) => {
+  fileFilter: (req: any, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
-    if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext)) return cb(new Error(`Files of type ${ext || '(none)'} can't be attached. Use an image, PDF, document, spreadsheet, ZIP, audio or video file.`));
-    cb(null, true);
+    // The standard list, plus the extra types an admin allowed (Settings › Security › Attachments)
+    workspaceForChecks(req.workspaceId || req.user?.workspaceId || 'default_workspace').then(ws => {
+      const policy = attachmentPolicyOf(ws);
+      if (!req.user && !policy.customerUploads) return cb(new Error('Sending files is turned off for this workspace.'));
+      if (ALLOWED_UPLOAD_EXTENSIONS.has(ext) || (policy.extraTypes.includes(ext) && !FORBIDDEN_UPLOAD_EXTENSIONS.includes(ext))) return cb(null, true);
+      return cb(new Error(`Files of type ${ext || '(none)'} can't be attached. Use an image, PDF, document, spreadsheet, ZIP, audio or video file.`));
+    }, () => cb(new Error('Upload failed. Please try again.')));
   },
 });
 

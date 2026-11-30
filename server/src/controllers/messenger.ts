@@ -1,3 +1,4 @@
+import { identityKeysOf } from '../services/securityPolicies';
 import { appIdOf } from '../services/appId';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
@@ -21,7 +22,7 @@ function settingsResponse(ws: Workspace) {
   return {
     appId: appIdOf(ws),
     appearance: appearanceOf(ws),
-    identityVerification: { enforced: identityRequired(ws), secretConfigured: !!ws.identitySecret },
+    identityVerification: { enforced: identityRequired(ws), secretConfigured: identityKeysOf(ws).length > 0, keys: identityKeysOf(ws).length },
     userDirectory: directoryStatus(appIdOf(ws)),
     allowedDomains: ws.allowedDomains || [],
     installations: ws.installations || [],
@@ -113,7 +114,8 @@ export async function getIdentitySecret(req: AuthenticatedRequest, res: Response
 export async function rotateIdentitySecret(req: AuthenticatedRequest, res: Response) {
   if (!requireAdmin(req, res)) return;
   const secret = newIdentitySecret();
-  await RepositoryFactory.getWorkspaceRepository().update(wsIdOf(req), { identitySecret: secret });
+  // Rotate = one new key replaces all the others (Settings › Security › Messenger manages several)
+  await RepositoryFactory.getWorkspaceRepository().update(wsIdOf(req), { identitySecret: secret, identitySecrets: [{ id: `key_${Date.now().toString(36)}`, name: 'Default key', secret, createdAt: new Date().toISOString() }] });
   await logAudit(req, 'security.secret_rotated', 'Rotated the identity verification secret');
   return res.json({ secret });
 }

@@ -1,3 +1,4 @@
+import { identityKeysOf } from './securityPolicies';
 import { randomUUID } from 'crypto';
 import { RepositoryFactory } from '../repositories/factory';
 import type { Customer, Workspace } from '../../../shared/src/types';
@@ -52,8 +53,21 @@ export type IdentityCheck = 'none' | 'verified' | 'unverified' | 'rejected';
 /** none: no user_id · verified: hash matches · unverified: no/wrong hash but not required · rejected: required and missing/wrong. */
 export function checkIdentity(ws: Workspace | null | undefined, userId: unknown, userHash: unknown): IdentityCheck {
   if (typeof userId !== 'string' || !userId.trim()) return 'none';
-  if (verifyUserHash(ws?.identitySecret, userId.trim(), userHash)) return 'verified';
+  // Any of the workspace's keys (Settings › Security › Messenger), so a key can be replaced without downtime
+  const key = identityKeysOf(ws).find(k => verifyUserHash(k.secret, userId.trim(), userHash));
+  if (key) { noteKeyUsed(ws!, key.id); return 'verified'; }
   return identityRequired(ws) ? 'rejected' : 'unverified';
+}
+
+/** "Last used" for a key, written at most once an hour per key (it's checked on every Messenger request). */
+const lastNoted = new Map<string, number>();
+function noteKeyUsed(ws: Workspace, keyId: string) {
+  const k = `${ws.id}:${keyId}`;
+  if (Date.now() - (lastNoted.get(k) || 0) < 3_600_000) return;
+  lastNoted.set(k, Date.now());
+  if (!Array.isArray(ws.identitySecrets)) return; // the older single secret has no "last used"
+  const keys = ws.identitySecrets.map(x => (x.id === keyId ? { ...x, lastUsedAt: new Date().toISOString() } : x));
+  RepositoryFactory.getWorkspaceRepository().update(ws.id, { identitySecrets: keys }).catch(() => {});
 }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);

@@ -1,3 +1,4 @@
+import { attachmentPolicyOf } from '../services/securityPolicies';
 import { appIdOf } from '../services/appId';
 import { liveChatFlow } from '../services/chatFlow';
 import { Response } from 'express';
@@ -116,6 +117,8 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
       chatFlow: (() => { const live = liveChatFlow(ws); return live ? { ...live.flow, version: live.version } : null; })(),
       replyTime: ws.replyTime || null,
       replyTimeNotice: ws.replyTimeNotice !== false,
+      // Settings › Security › Attachments: which Messenger buttons customers get
+      messengerInputs: (() => { const p = attachmentPolicyOf(ws); return { files: p.customerUploads && p.inputs.files, mic: p.inputs.mic }; })(),
       officeHours: ws.officeHours || null,
       ...openStatus(ws),
       timezone: ws.timezone || ws.officeHours?.timezone || null,
