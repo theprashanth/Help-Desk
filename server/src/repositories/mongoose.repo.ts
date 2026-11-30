@@ -77,6 +77,7 @@ const mapWorkspace = (doc: any): Workspace => ({
   security: doc.security || undefined,
   identitySecrets: doc.identitySecrets || undefined,
   attachmentPolicy: doc.attachmentPolicy || undefined,
+  assignment: doc.assignment || undefined,
   dataImports: doc.dataImports || undefined,
 });
 
@@ -139,6 +140,9 @@ const mapAgent = (doc: any): Agent => ({
   away: doc.away || undefined,
   mentionsSeenAt: doc.mentionsSeenAt || undefined,
   twoFactorEnabled: doc.twoFactorEnabled || undefined,
+  awayReason: doc.awayReason || undefined,
+  awayReassign: doc.awayReassign || undefined,
+  autoAway: doc.autoAway || undefined,
 });
 
 const mapCustomer = (doc: any): Customer => ({

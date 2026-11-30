@@ -27,6 +27,7 @@ import { PresenceIndicator, othersIn } from './Presence';
 import CloseConversationIcon from '../ui/CloseConversationIcon';
 import TimeHover, { TimeZoneContext } from '../ui/TimeHover';
 import DeviceHover from '../ui/DeviceHover';
+import { useAssignmentSettings } from '../../lib/assignmentSettings';
 import { ComposerToolbar, usePinnedTools, useDictation, ToolKey, MacroPanel, EmojiPanel, GifPanel, ArticlePanel, AiComposePanel, WorkflowPanel, TablePanel } from './ComposerTools';
 import { MergedBanner } from './mergeUi';
 import SlaChip from '../ui/SlaChip';
@@ -259,7 +260,10 @@ export const ChatWindow: React.FC = () => {
   const draftStartedAtRef = useRef<string | null>(null);
   // Double-reply guard: a teammate is typing, or replied after this draft started
   const [collision, setCollision] = useState<{ who: string; kind: 'typing' | 'replied'; at?: string; text?: string; files?: Attachment[] } | null>(null);
-  const presenceHere = useStore((state) => (activeConversationId ? state.presence[activeConversationId] : undefined));
+  // Settings › Inbox › Assignments › Teammate presence (on by default): off = nobody's shown viewing or typing
+  const showPresence = useAssignmentSettings()?.showPresence !== false;
+  const presenceAll = useStore((state) => (activeConversationId ? state.presence[activeConversationId] : undefined));
+  const presenceHere = showPresence ? presenceAll : undefined;
   // AI (Settings › AI assistant): suggested replies, translation in/out, originals shown on demand
   const aiStatus = useAiStatus();
   const [suggestions, setSuggestions] = useState<{ forId: string; replies: string[] } | null>(null);

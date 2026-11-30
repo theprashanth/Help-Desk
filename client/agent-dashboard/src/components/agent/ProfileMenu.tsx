@@ -4,6 +4,7 @@ import { Building2, Check, ChevronLeft, ChevronRight, HelpCircle, Contrast, Exte
 import { useStore } from '../../store/useStore';
 import { Agent } from '../../../../../shared/src/types';
 import { API_URL } from '../../lib/config';
+import { useAssignmentSettings } from '../../lib/assignmentSettings';
 
 const BACKEND_URL = API_URL;
 export type ThemePref = 'system' | 'light' | 'dark';
@@ -18,7 +19,7 @@ const HELP_LINKS = [
   { label: 'Report a problem', href: 'https://github.com/theprashanth/Help-Desk/issues/new' },
 ];
 
-type Sub = null | 'theme' | 'language' | 'help';
+type Sub = null | 'theme' | 'language' | 'help' | 'away';
 
 /** Menu under your avatar (bottom of the far-left rail): status, workspace, preferences, help, log out. */
 export const ProfileMenu: React.FC<{
@@ -81,20 +82,30 @@ export const ProfileMenu: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [sub, onClose]);
 
-  const toggleAway = async () => {
+  // Settings › Inbox › Assignments: away reasons and "Reassign replies"
+  const assignment = useAssignmentSettings();
+  const [reason, setReason] = useState('');
+  const [reassign, setReassign] = useState(false);
+  const setStatus = async (body: { away: boolean; reason?: string; reassign?: boolean }) => {
     if (!token || savingAway) return;
     setSavingAway(true); setError(null);
     try {
       const res = await fetch(`${BACKEND_URL}/api/auth/profile/status`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ away: !away }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Couldn’t change your status');
-      setAuth({ ...agent, away: !!data.away }, token);
+      setAuth({ ...agent, away: !!data.away, awayReason: data.awayReason || undefined, awayReassign: !!data.awayReassign, autoAway: !!data.autoAway }, token);
+      setSub(null);
     } catch (e: any) {
       setError(e.message);
     } finally { setSavingAway(false); }
+  };
+  // Going away opens the reasons; coming back is one click
+  const toggleAway = () => {
+    if (away) { setStatus({ away: false }); return; }
+    setReason(''); setReassign(false); setError(null); setSub('away');
   };
 
   const themeLabel = THEMES.find(t => t.id === themePref)?.label || 'System';
@@ -113,7 +124,9 @@ export const ProfileMenu: React.FC<{
       <div
         ref={menuRef}
         onMouseEnter={onPointerEnter}
-        onMouseLeave={onPointerLeave}
+        // In a sub-panel (Set as away, Theme…) you've clicked in: it may be shorter than the main menu, so the
+        // pointer can end up outside. Stay open then; a click elsewhere or Escape closes it.
+        onMouseLeave={() => { if (!sub) onPointerLeave?.(); }}
         className="ic-menu fixed w-[300px] p-1.5 animate-fade-in z-[61]"
         style={{ left: pos.left, bottom: pos.bottom }}
         role="menu"
@@ -138,6 +151,37 @@ export const ProfileMenu: React.FC<{
               <span className="flex-1">English (US)</span> <Check className="w-4 h-4 text-accent" />
             </button>
             <p className="px-3.5 py-2 text-[12.5px] text-muted">More languages are coming soon.</p>
+          </>
+        ) : sub === 'away' ? (
+          <>
+            {back('Set as away')}
+            <p className={sectionLabel}>Reason{assignment?.awayReasonRequired ? '' : ' (optional)'}</p>
+            <div className="max-h-[220px] overflow-y-auto">
+              {(assignment?.awayReasons || []).map(r => (
+                <button key={r} className={row} onClick={() => setReason(reason === r ? '' : r)} role="menuitemradio" aria-checked={reason === r}>
+                  <span className="flex-1 truncate">{r}</span>
+                  {reason === r && <Check className="w-4 h-4 text-accent" />}
+                </button>
+              ))}
+            </div>
+            <div className="my-1.5 border-t border-line" />
+            <button className={row} onClick={() => setReassign(v => !v)} role="menuitemcheckbox" aria-checked={reassign}>
+              <span className="flex-1">Reassign replies</span>
+              <span className={`relative w-9 h-5 rounded-full transition-colors ${reassign ? 'bg-ink' : 'bg-ink/15'}`}>
+                <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-surface shadow transition-all ${reassign ? 'left-[18px]' : 'left-0.5'}`} />
+              </span>
+            </button>
+            <p className="px-3.5 pb-1 text-[12px] text-faint leading-snug">
+              {reassign ? 'When a customer replies to one of your conversations, it goes to a teammate who’s available.' : 'Your conversations stay with you while you’re away.'}
+            </p>
+            {error && <p className="px-3.5 pb-1 text-[12.5px] text-red-600">{error}</p>}
+            <div className="px-2 pt-1 pb-1">
+              <button className="ic-btn-primary w-full justify-center disabled:opacity-40"
+                disabled={savingAway || (!!assignment?.awayReasonRequired && !reason)}
+                onClick={() => setStatus({ away: true, reason: reason || undefined, reassign })}>
+                {savingAway ? 'Saving…' : 'Set as away'}
+              </button>
+            </div>
           </>
         ) : sub === 'help' ? (
           <>
@@ -170,7 +214,9 @@ export const ProfileMenu: React.FC<{
               </span>
             </button>
             <p className="px-3.5 pb-1 text-[12px] text-faint leading-snug">
-              {away ? 'Customers don’t see you as online, and new chats aren’t auto-assigned to you.' : 'You’re shown as online and can be auto-assigned new chats.'}
+              {away
+                ? `${agent.awayReason ? `${agent.awayReason}${agent.autoAway ? ' (set automatically)' : ''}. ` : ''}${agent.awayReassign ? 'Customer replies go to available teammates.' : 'Customers don’t see you as online, and new chats aren’t auto-assigned to you.'}`
+                : 'You’re shown as online and can be auto-assigned new chats.'}
             </p>
             {error && <p className="px-3.5 pb-1 text-[12.5px] text-red-600">{error}</p>}
 

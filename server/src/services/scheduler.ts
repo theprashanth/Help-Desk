@@ -3,6 +3,7 @@ import { tenantStorage } from '../context/tenant.context';
 import { SocketService, AGENTS_ROOM } from './socket';
 import { recordUpdateEvents } from './events';
 import { checkSlas } from './sla';
+import { reassignOnUnsnooze, autoAwayOffline } from './assignment';
 import { checkEmail } from './email';
 
 /**
@@ -24,8 +25,17 @@ async function wakeSnoozed() {
         await recordUpdateEvents(before, after); // "System unsnoozed this conversation"
         SocketService.broadcastConversationUpdate(after);
         try { SocketService.emitToRoom(AGENTS_ROOM, 'conversation:unsnoozed', after); } catch { /* sockets not ready */ }
+        await reassignOnUnsnooze(after); // Settings › Inbox › Assignments › Reassignment
       }
     });
+  }
+}
+
+/** Settings › Inbox › Assignments › Automatic away: teammates whose dashboard has been closed too long. */
+async function autoAway() {
+  for (const ws of await RepositoryFactory.getWorkspaceRepository().findAll()) {
+    if (!ws.assignment?.autoAway?.enabled) continue;
+    await tenantStorage.run(ws.id, () => autoAwayOffline());
   }
 }
 
@@ -35,6 +45,7 @@ export function startScheduler() {
     if (running) return;
     running = true;
     try { await wakeSnoozed(); } catch (err: any) { console.error('[Scheduler] Snooze wake-up failed:', err.message); }
+    try { await autoAway(); } catch (err: any) { console.error('[Scheduler] Automatic away failed:', err.message); }
     try { await checkSlas(); } catch (err: any) { console.error('[Scheduler] SLA check failed:', err.message); }
     try { await checkEmail(); } catch (err: any) { console.error('[Scheduler] Email check failed:', err.message); }
     finally { running = false; }

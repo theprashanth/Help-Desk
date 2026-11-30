@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useAutoAway } from '../../lib/autoAway';
 import { useStore } from '../../store/useStore';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { tabFromPath, pathForTab, settingsPath } from '../../lib/agentRoutes';
@@ -37,6 +38,7 @@ const AgentAvatar: React.FC<{ agent: { name: string; avatar?: string }; classNam
       </span>;
 
 export const Inbox: React.FC = () => {
+  useAutoAway(); // Settings › Inbox › Assignments › Automatic away
   // The screen comes from the address (lib/agentRoutes): an inbox view id (yours, all, agent:<id>, kind:<kind>…),
   // 'search', or contacts | analytics | settings | testing. Changing it changes the address.
   const location = useLocation();

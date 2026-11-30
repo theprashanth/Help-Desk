@@ -12,6 +12,7 @@ export interface IWorkspaceDoc extends Document<string> {
   security?: any;
   identitySecrets?: any[];
   attachmentPolicy?: any;
+  assignment?: any;
   replyTime?: string;
   customerFacingName?: string;
   timezone?: string;
@@ -71,7 +72,8 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   aiAgent: { type: Schema.Types.Mixed },
   security: { type: Schema.Types.Mixed },
   identitySecrets: { type: [Schema.Types.Mixed], default: undefined },
-  attachmentPolicy: { type: Schema.Types.Mixed }
+  attachmentPolicy: { type: Schema.Types.Mixed },
+  assignment: { type: Schema.Types.Mixed }
 }, { timestamps: true });
 
 (WorkspaceSchema as any).__noTenant = true; // workspaces aren't inside a workspace
@@ -95,6 +97,9 @@ export interface IUserDoc extends Document {
   away?: boolean;
   timezone?: string;
   twoFactorEnabled?: boolean;
+  awayReason?: string;
+  awayReassign?: boolean;
+  autoAway?: boolean;
   status: 'online' | 'offline';
   lastSeen?: Date;
 }
@@ -117,7 +122,10 @@ export const UserSchema = new Schema<IUserDoc>({
   mentionsSeenAt: { type: String },
   away: { type: Boolean, default: false },
   timezone: { type: String },
-  twoFactorEnabled: { type: Boolean, default: false }
+  twoFactorEnabled: { type: Boolean, default: false },
+  awayReason: { type: String },
+  awayReassign: { type: Boolean },
+  autoAway: { type: Boolean }
 }, { timestamps: true });
 
 export const UserModel = mongoose.model<IUserDoc>('User', UserSchema);
