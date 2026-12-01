@@ -206,17 +206,69 @@ function cleanCompany(body: any, current?: Company): { value?: Omit<Company, 'id
   return { value: { name, website, plan: str('plan', 60), notes: str('notes', 2000), ...(size !== undefined ? { size: Number(size) } : {}) } };
 }
 
+/** Per-company totals from its people and their conversations (Contacts › Companies). */
+async function companyStats() {
+  const customers = await RepositoryFactory.getCustomerRepository().findAll();
+  const convs = await RepositoryFactory.getConversationRepository().findAll();
+  const companyOf = new Map<string, string>();
+  const stats = new Map<string, { people: number; conversations: number; open: number; lastSeen?: string }>();
+  const get = (id: string) => { let v = stats.get(id); if (!v) { v = { people: 0, conversations: 0, open: 0 }; stats.set(id, v); } return v; };
+  for (const c of customers) {
+    if (!c.companyId) continue;
+    companyOf.set(c.id, c.companyId);
+    const v = get(c.companyId);
+    v.people++;
+    const seen = c.session?.lastSeen;
+    if (seen && (!v.lastSeen || seen > v.lastSeen)) v.lastSeen = seen;
+  }
+  for (const c of convs) {
+    const cid = companyOf.get(c.customer?.id);
+    if (!cid || c.mergedInto) continue;
+    const v = get(cid);
+    v.conversations++;
+    if (c.status === 'open' || c.status === 'waiting') v.open++;
+  }
+  return stats;
+}
+
+type CompanySort = 'name' | 'people' | 'conversations' | 'open' | 'lastSeen' | 'createdAt';
+
+/** GET /api/companies?search=&sort=&dir= — every company with its people, conversations and last activity. */
 export async function listCompanies(req: AuthenticatedRequest, res: Response) {
   try {
     const q = String(req.query.search || '').trim().toLowerCase();
-    const customers = await RepositoryFactory.getCustomerRepository().findAll();
-    const people = new Map<string, number>();
-    for (const c of customers) if (c.companyId) people.set(c.companyId, (people.get(c.companyId) || 0) + 1);
+    const stats = await companyStats();
+    const sort = (['name', 'people', 'conversations', 'open', 'lastSeen', 'createdAt'].includes(String(req.query.sort)) ? req.query.sort : 'name') as CompanySort;
+    const dir = req.query.dir === 'desc' ? -1 : req.query.dir === 'asc' ? 1 : sort === 'name' ? 1 : -1;
     const list = (await companiesRepo.list())
-      .filter(c => !q || c.name.toLowerCase().includes(q) || (c.website || '').toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(c => ({ ...c, people: people.get(c.id) || 0 }));
+      .filter(c => !q || c.name.toLowerCase().includes(q) || (c.website || '').toLowerCase().includes(q) || (c.plan || '').toLowerCase().includes(q))
+      .map(c => {
+        const s = stats.get(c.id);
+        return { ...c, people: s?.people || 0, conversations: s?.conversations || 0, openConversations: s?.open || 0, lastSeen: s?.lastSeen || null };
+      })
+      .sort((a, b) => {
+        const av = sort === 'open' ? a.openConversations : (a as any)[sort];
+        const bv = sort === 'open' ? b.openConversations : (b as any)[sort];
+        if (typeof av === 'number' || typeof bv === 'number') return ((av || 0) - (bv || 0)) * dir || a.name.localeCompare(b.name);
+        return String(av || '').localeCompare(String(bv || '')) * dir || a.name.localeCompare(b.name);
+      });
     return res.json(list);
+  } catch (err: any) { return res.status(500).json({ error: err.message }); }
+}
+
+/** GET /api/companies/export.csv */
+export async function exportCompanies(req: AuthenticatedRequest, res: Response) {
+  try {
+    const { toCsv } = await import('../services/csv');
+    const stats = await companyStats();
+    const rows = (await companiesRepo.list()).sort((a, b) => a.name.localeCompare(b.name)).map(c => {
+      const s = stats.get(c.id);
+      return [c.name, c.website || '', c.plan || '', c.size ?? '', s?.people || 0, s?.conversations || 0, s?.open || 0, s?.lastSeen || '', c.createdAt || '', c.notes || ''];
+    });
+    await logAudit(req, 'companies.exported', `Exported ${rows.length} companies`);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="companies-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send(toCsv(['Name', 'Website', 'Plan', 'Employees', 'People', 'Conversations', 'Open conversations', 'Last seen', 'Created', 'Notes'], rows));
   } catch (err: any) { return res.status(500).json({ error: err.message }); }
 }
 
@@ -231,7 +283,7 @@ export async function getCompany(req: AuthenticatedRequest, res: Response) {
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     return res.json({
       ...company,
-      people: people.map(p => ({ id: p.id, name: p.name, email: p.email })),
+      people: people.map(p => ({ id: p.id, name: p.name, email: p.email, externalId: p.externalId, lastSeen: p.session?.lastSeen })),
       conversations: conversations.slice(0, 50).map(c => ({ id: c.id, ticketNumber: c.ticketNumber, status: c.status, customerName: c.customer.name, title: c.title, snippet: c.lastMessageSnippet, updatedAt: c.updatedAt })),
       openConversations: conversations.filter(c => c.status === 'open' || c.status === 'waiting').length,
     });

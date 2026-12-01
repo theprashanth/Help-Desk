@@ -15,7 +15,7 @@ import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutb
 import { getBrands, saveBrands } from '../controllers/brands';
 import { listApiTokens, createApiToken, deleteApiToken } from '../controllers/developers';
 import { getTicketTypes, saveTicketTypes, messengerTicketTypes } from '../controllers/ticketTypes';
-import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttributeDefs, saveAttributeDefs, listCompanies, getCompany, createCompany, updateCompany, deleteCompany, getAuditLog } from '../controllers/org';
+import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttributeDefs, saveAttributeDefs, listCompanies, exportCompanies, getCompany, createCompany, updateCompany, deleteCompany, getAuditLog } from '../controllers/org';
 import { upload } from '../middleware/upload';
 import { rateLimit } from '../middleware/rateLimit';
 import { 
@@ -230,6 +230,7 @@ router.put('/ticket-types', authenticateJWT, requireAdmin, saveTicketTypes);
 router.get('/messenger/ticket-types', requireKnownWorkspace, messengerTicketTypes); // public: Messenger ticket forms
 router.put('/people-attributes', authenticateJWT, requireAdmin, saveAttributeDefs);
 router.get('/companies', authenticateJWT, listCompanies);
+router.get('/companies/export.csv', authenticateJWT, requireFullSeat, exportCompanies);
 router.get('/companies/:id', authenticateJWT, getCompany);
 router.post('/companies', authenticateJWT, requireFullSeat, createCompany);
 router.put('/companies/:id', authenticateJWT, requireFullSeat, updateCompany);

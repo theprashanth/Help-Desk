@@ -17,6 +17,7 @@ import { StatusPill } from '../../components/agent/mergeUi';
 import TimeHover from '../../components/ui/TimeHover';
 import { shortAgo } from '../../lib/timeAgo';
 import { API_URL } from '../../lib/config';
+import { CompanyList, CompanyPage } from '../../components/agent/Companies';
 
 const BACKEND_URL = API_URL;
 
@@ -58,6 +59,19 @@ export const Contacts: React.FC<{ onOpenConversation: (id: string) => void }> = 
   const openId = subOf(location.pathname) || null;
   const setOpenId = (id: string | null) => routeTo(id ? `/agent/contacts/${encodeURIComponent(id)}` : '/agent/contacts');
   const [reloadKey, setReloadKey] = useState(0);
+  // Contacts › Companies: /agent/contacts/companies[/<id>]
+  if (openId === 'companies') {
+    const companyId = decodeURIComponent(location.pathname.split('/').filter(Boolean)[3] || '') || null;
+    return (
+      <CompaniesArea
+        companyId={companyId}
+        onOpenCompany={id => routeTo(id ? `/agent/contacts/companies/${encodeURIComponent(id)}` : '/agent/contacts/companies')}
+        onPickSegment={id => routeTo('/agent/contacts', { state: { segment: id } })}
+        onOpenContact={setOpenId}
+        onOpenConversation={onOpenConversation}
+      />
+    );
+  }
   return openId ? (
     <ContactDetail
       id={openId}
@@ -66,7 +80,33 @@ export const Contacts: React.FC<{ onOpenConversation: (id: string) => void }> = 
       onOpenConversation={onOpenConversation}
     />
   ) : (
-    <ContactList key={reloadKey} onOpen={setOpenId} />
+    <ContactList key={reloadKey} onOpen={setOpenId} initialSegment={(location.state as { segment?: string } | null)?.segment} onCompanies={() => routeTo('/agent/contacts/companies')} />
+  );
+};
+
+// ── Companies (shares the People / Companies side panel) ──────────────────────
+
+const CompaniesArea: React.FC<{
+  companyId: string | null;
+  onOpenCompany: (id: string | null) => void;
+  onPickSegment: (id: string) => void;
+  onOpenContact: (id: string) => void;
+  onOpenConversation: (id: string) => void;
+}> = ({ companyId, onOpenCompany, onPickSegment, onOpenContact, onOpenConversation }) => {
+  const api = useApi();
+  const [segments, setSegments] = useState<SegmentList | null>(null);
+  const [count, setCount] = useState<number | undefined>();
+  useEffect(() => {
+    api('/api/contacts/segments').then(setSegments).catch(() => {});
+    api('/api/companies').then((l: unknown[]) => setCount(l.length)).catch(() => {});
+  }, [api, companyId]);
+  return (
+    <div className="ic-panel flex-1 min-w-0 h-full flex">
+      <SegmentsPanel segments={segments} active="companies" onPick={id => (id === 'companies' ? onOpenCompany(null) : onPickSegment(id))} companies={count} />
+      {companyId
+        ? <CompanyPage id={companyId} onBack={() => onOpenCompany(null)} onOpenContact={onOpenContact} onOpenConversation={onOpenConversation} />
+        : <CompanyList onOpen={onOpenCompany} />}
+    </div>
   );
 };
 
@@ -113,13 +153,13 @@ function cell(r: Row, id: ColumnId): React.ReactNode {
   }
 }
 
-const ContactList: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => {
+const ContactList: React.FC<{ onOpen: (id: string) => void; initialSegment?: string; onCompanies: () => void }> = ({ onOpen, initialSegment, onCompanies }) => {
   const api = useApi();
   const token = useStore(s => s.token);
   const storeTags = useStore(s => s.tags);
   const tagNames = useMemo(() => storeTags.map(t => t.name), [storeTags]);
   const isLight = useStore(s => s.agent?.role === 'light');
-  const [segment, setSegment] = useState('everyone');
+  const [segment, setSegment] = useState(initialSegment || 'everyone');
   const [filters, setFilters] = useState<ContactFilter[]>([]);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -220,7 +260,7 @@ const ContactList: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => 
 
   return (
     <div className="ic-panel flex-1 min-w-0 h-full flex">
-      <SegmentsPanel segments={segments} active={segment} onPick={pickSegment} onDelete={isLight ? undefined : deleteSegment} />
+      <SegmentsPanel segments={segments} active={segment} onPick={id => (id === 'companies' ? onCompanies() : pickSegment(id))} onDelete={isLight ? undefined : deleteSegment} companies={companies.length} />
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="ic-panel-header justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
