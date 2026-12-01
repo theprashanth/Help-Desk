@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   ArrowDown, ArrowLeft, ArrowUp, Ban, Building2, ChevronLeft, ChevronRight, Download, GitMerge, Globe, Mail,
-  MessageSquare, Pencil, Phone, Plus, Search, Ticket, Trash2, Users, Wrench, X,
+  MessageSquare, MessageSquarePlus, Pencil, Phone, Plus, Search, Tag as TagIcon, Ticket, Trash2, Users, Wrench, X,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { subOf } from '../../lib/agentRoutes';
-import { Company, Customer } from '../../../../../shared/src/types';
+import { Company, ContactFilter, Customer, CustomAttributeDef } from '../../../../../shared/src/types';
+import {
+  BulkMessageDialog, BulkTagDialog, COLUMN_CHOICES, ColumnId, ColumnPicker, ContactRow, DEFAULT_COLUMNS, FilterEditor,
+  SaveSegmentDialog, SegmentInfo, SegmentList, SegmentsPanel, describeFilter, fieldsWithAttributes,
+} from '../../components/agent/ContactsTools';
 import CustomerOrgFields from '../../components/agent/CustomerOrgFields';
 import { StatusPill } from '../../components/agent/mergeUi';
 import TimeHover from '../../components/ui/TimeHover';
@@ -22,13 +26,8 @@ const BACKEND_URL = API_URL;
  * person, and (admins) delete a contact with all their conversations.
  */
 
-type Row = {
-  id: string; name: string; email?: string; phone?: string; externalId?: string;
-  companyId?: string; companyName?: string; tags: string[]; country?: string;
-  firstSeen?: string; lastSeen?: string; lastContacted?: string;
-  conversations: number; openConversations: number; blocked?: boolean;
-};
-type Sort = 'name' | 'lastSeen' | 'firstSeen' | 'conversations' | 'lastContacted';
+type Row = ContactRow;
+type Sort = 'name' | 'lastSeen' | 'firstSeen' | 'conversations' | 'lastContacted' | 'sessions';
 type Detail = {
   customer: Customer;
   company: Company | null;
@@ -73,65 +72,128 @@ export const Contacts: React.FC<{ onOpenConversation: (id: string) => void }> = 
 
 // ── List ────────────────────────────────────────────────────────────────────
 
-const COLUMNS: { key: Sort | null; label: string; className: string }[] = [
-  { key: 'name', label: 'Name', className: 'min-w-[220px] flex-[2]' },
-  { key: null, label: 'Company', className: 'w-[160px] hidden lg:block' },
-  { key: null, label: 'Tags', className: 'w-[180px] hidden xl:block' },
-  { key: 'conversations', label: 'Conversations', className: 'w-[130px]' },
-  { key: 'lastContacted', label: 'Last contacted', className: 'w-[130px] hidden md:block' },
-  { key: 'lastSeen', label: 'Last seen', className: 'w-[110px]' },
-];
+const COLUMNS_KEY = 'contacts_columns';
+const loadColumns = (): ColumnId[] => {
+  try { const v = JSON.parse(localStorage.getItem(COLUMNS_KEY) || 'null'); if (Array.isArray(v)) return v.filter(x => typeof x === 'string'); } catch { /* storage blocked */ }
+  return DEFAULT_COLUMNS;
+};
+const COLUMN_WIDTH: Record<string, string> = { type: 'w-[90px]', tags: 'w-[180px]', email: 'w-[200px]', company: 'w-[160px]', conversations: 'w-[130px]', externalId: 'w-[160px]' };
+const ago = (iso?: string) => (iso ? <TimeHover iso={iso}>{shortAgo(iso)}</TimeHover> : <span className="text-faint">—</span>);
+
+function cell(r: Row, id: ColumnId): React.ReactNode {
+  const dash = <span className="text-faint">—</span>;
+  switch (id) {
+    case 'type': return <span className={`ic-badge text-[11.5px] ${r.type === 'user' ? '' : 'opacity-80'}`}>{r.type === 'user' ? 'User' : 'Lead'}</span>;
+    case 'company': return r.companyName || dash;
+    case 'tags': return r.tags.length ? (
+      <span className="flex gap-1 overflow-hidden">
+        {r.tags.slice(0, 2).map(t => <span key={t} className="ic-badge text-[11.5px] truncate max-w-[85px]">{t}</span>)}
+        {r.tags.length > 2 && <span className="text-[12px] text-muted">+{r.tags.length - 2}</span>}
+      </span>
+    ) : dash;
+    case 'conversations': return <span className="tabular-nums text-ink">{r.conversations}{r.openConversations > 0 && <span className="ml-1.5 text-[12px] text-accent">{r.openConversations} open</span>}</span>;
+    case 'lastContacted': return ago(r.lastContacted);
+    case 'lastSeen': return ago(r.lastSeen);
+    case 'firstSeen': return ago(r.firstSeen);
+    case 'sessions': return <span className="tabular-nums">{r.sessions || 0}</span>;
+    case 'email': return r.email || dash;
+    case 'phone': return r.phone || dash;
+    case 'country': return r.country || dash;
+    case 'browser': return r.browser || dash;
+    case 'os': return r.os || dash;
+    case 'platform': return r.platform || dash;
+    case 'externalId': return r.externalId || dash;
+    default: {
+      if (id.startsWith('attr.')) {
+        const v = r.attributes?.[id.slice(5)];
+        return v === undefined || v === '' ? dash : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+      }
+      return dash;
+    }
+  }
+}
 
 const ContactList: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => {
   const api = useApi();
   const token = useStore(s => s.token);
-  const tags = useStore(s => s.tags);
+  const storeTags = useStore(s => s.tags);
+  const tagNames = useMemo(() => storeTags.map(t => t.name), [storeTags]);
   const isLight = useStore(s => s.agent?.role === 'light');
+  const [segment, setSegment] = useState('everyone');
+  const [filters, setFilters] = useState<ContactFilter[]>([]);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [tag, setTag] = useState('');
-  const [companyId, setCompanyId] = useState('');
-  const [status, setStatus] = useState('');
   const [sort, setSort] = useState<Sort>('lastSeen');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
   const [data, setData] = useState<{ total: number; pageSize: number; rows: Row[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [attrDefs, setAttrDefs] = useState<CustomAttributeDef[]>([]);
+  const [segments, setSegments] = useState<SegmentList | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [allMatching, setAllMatching] = useState(false);
   const [merging, setMerging] = useState<Row[] | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [columns, setColumnsState] = useState<ColumnId[]>(loadColumns);
+  const [editing, setEditing] = useState<{ index: number | null; anchor: HTMLElement } | null>(null);
+  const [dialog, setDialog] = useState<'tag' | 'message' | 'save' | null>(null);
+  const addFilterBtn = useRef<HTMLButtonElement>(null);
+
+  const setColumns = (v: ColumnId[]) => { setColumnsState(v); try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ } };
+  const fields = useMemo(() => fieldsWithAttributes(attrDefs), [attrDefs]);
+  const columnLabel = (id: ColumnId) => COLUMN_CHOICES.find(c => c.id === id)?.label || attrDefs.find(a => `attr.${a.key}` === id)?.label || id;
+  const visibleColumns = columns.filter(id => COLUMN_CHOICES.some(c => c.id === id) || attrDefs.some(a => `attr.${a.key}` === id && !a.archived));
 
   // Search as you type, a beat after the last key
   useEffect(() => { const t = setTimeout(() => { setQuery(search.trim()); setPage(0); }, 250); return () => clearTimeout(t); }, [search]);
-  useEffect(() => { api('/api/companies').then(setCompanies).catch(() => {}); }, [api]);
+  useEffect(() => {
+    api('/api/companies').then(setCompanies).catch(() => {});
+    api('/api/people-attributes').then(setAttrDefs).catch(() => {});
+  }, [api]);
+  const loadSegments = useCallback(() => { api('/api/contacts/segments').then(setSegments).catch(() => {}); }, [api]);
+  useEffect(() => { loadSegments(); }, [loadSegments]);
 
-  const params = useMemo(() => {
-    const p = new URLSearchParams({ sort, dir, page: String(page), pageSize: '50' });
-    if (query) p.set('search', query);
-    if (tag) p.set('tag', tag);
-    if (companyId) p.set('companyId', companyId);
-    if (status) p.set('status', status);
-    return p;
-  }, [query, tag, companyId, status, sort, dir, page]);
+  const currentSegment = segment === 'everyone' ? null : [...(segments?.builtin || []), ...(segments?.saved || [])].find(s => s.id === segment) || null;
+
+  /** The same selection the list shows (for export and "all matching" bulk actions). */
+  const selection = useMemo(() => {
+    const q: Record<string, any> = {};
+    if (segment !== 'everyone') q.segment = segment;
+    if (filters.length) q.filters = JSON.stringify(filters);
+    if (query) q.search = query;
+    return q;
+  }, [segment, filters, query]);
+  const params = useMemo(() => new URLSearchParams({ ...selection, sort, dir, page: String(page), pageSize: '50' }), [selection, sort, dir, page]);
 
   const load = useCallback(() => {
     api(`/api/contacts?${params}`).then(d => { setData(d); setError(null); }).catch(e => setError(e.message));
   }, [api, params]);
   useEffect(() => { load(); }, [load]);
+  // A new selection clears ticked rows
+  useEffect(() => { setSelected([]); setAllMatching(false); }, [selection]);
 
+  const pickSegment = (id: string) => { setSegment(id); setFilters([]); setPage(0); };
   const sortBy = (k: Sort) => {
     if (sort === k) setDir(d => (d === 'asc' ? 'desc' : 'asc'));
     else { setSort(k); setDir(k === 'name' ? 'asc' : 'desc'); }
     setPage(0);
   };
-  const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id].slice(-2)));
+  const rows = data?.rows || [];
+  const toggle = (id: string) => { setAllMatching(false); setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id])); };
+  const pageIds = rows.map(r => r.id);
+  const pageAllTicked = pageIds.length > 0 && pageIds.every(id => selected.includes(id));
+  const togglePage = () => { setAllMatching(false); setSelected(s => (pageAllTicked ? s.filter(id => !pageIds.includes(id)) : Array.from(new Set([...s, ...pageIds])))); };
+  const chosenCount = allMatching ? data?.total || 0 : selected.length;
+
+  const bulk = async (body: Record<string, any>) => api('/api/contacts/bulk', {
+    method: 'POST', body: JSON.stringify({ ...body, ...(allMatching ? { query: selection } : { ids: selected }) }),
+  });
 
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const p = new URLSearchParams(params); p.delete('page'); p.delete('pageSize');
-      const res = await fetch(`${BACKEND_URL}/api/contacts/export.csv?${p}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${BACKEND_URL}/api/contacts/export.csv?${new URLSearchParams(selection)}`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Export failed');
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
@@ -141,122 +203,186 @@ const ContactList: React.FC<{ onOpen: (id: string) => void }> = ({ onOpen }) => 
     setExporting(false);
   };
 
-  const rows = data?.rows || [];
+  const deleteSegment = async (s: SegmentInfo) => {
+    if (!confirm(`Delete the segment “${s.name}”? The contacts aren’t affected.`)) return;
+    try { await api(`/api/contacts/segments/${s.id}`, { method: 'DELETE' }); if (segment === s.id) pickSegment('everyone'); loadSegments(); }
+    catch (e: any) { setError(e.message); }
+  };
+  const saveSegment = async (name: string) => {
+    const seg = await api('/api/contacts/segments', { method: 'POST', body: JSON.stringify({
+      name, base: currentSegment?.base || 'everyone', filters: [...(currentSegment?.filters || []), ...filters],
+    }) });
+    setDialog(null); loadSegments(); pickSegment(seg.id);
+  };
+
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  const filtered = !!(query || tag || companyId || status);
+  const title = currentSegment?.name || 'Everyone';
 
   return (
-    <div className="ic-panel flex-1 min-w-0 h-full flex flex-col">
-      <div className="ic-panel-header justify-between">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Users className="w-5 h-5 text-muted shrink-0" />
-          <h1 className="ic-title">Contacts</h1>
-          {data && <span className="text-[14px] text-muted tabular-nums">{data.total.toLocaleString()}</span>}
+    <div className="ic-panel flex-1 min-w-0 h-full flex">
+      <SegmentsPanel segments={segments} active={segment} onPick={pickSegment} onDelete={isLight ? undefined : deleteSegment} />
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="ic-panel-header justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Users className="w-5 h-5 text-muted shrink-0" />
+            <h1 className="ic-title truncate">{title}</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            {!isLight && (
+              <button className="ic-btn-secondary h-8 text-[13px]" onClick={exportCsv} disabled={exporting || !data?.total}>
+                <Download className="w-4 h-4" /> {exporting ? 'Exporting…' : 'Export CSV'}
+              </button>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {selected.length === 2 && !isLight && (
-            <button className="ic-btn-secondary h-8 text-[13px]" onClick={() => setMerging(rows.filter(r => selected.includes(r.id)).length === 2 ? rows.filter(r => selected.includes(r.id)) : null)}>
-              <GitMerge className="w-4 h-4" /> Merge 2 contacts
-            </button>
-          )}
-          {!isLight && (
-            <button className="ic-btn-secondary h-8 text-[13px]" onClick={exportCsv} disabled={exporting || !data?.total}>
-              <Download className="w-4 h-4" /> {exporting ? 'Exporting…' : 'Export CSV'}
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Search and filters */}
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-line">
-        <label className="flex items-center gap-2 h-9 px-3 rounded-lg border border-line bg-surface flex-1 min-w-[220px] max-w-[420px]">
-          <Search className="w-4 h-4 text-muted shrink-0" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, phone, user ID or company" className="flex-1 min-w-0 bg-transparent text-[14px] focus:outline-none placeholder:text-faint" />
-          {search && <button onClick={() => setSearch('')} className="text-muted hover:text-ink"><X className="w-4 h-4" /></button>}
-        </label>
-        <select className="ic-select h-9 w-[150px] text-[13px]" value={tag} onChange={e => { setTag(e.target.value); setPage(0); }} aria-label="Tag">
-          <option value="">All tags</option>
-          {tags.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}
-        </select>
-        <select className="ic-select h-9 w-[170px] text-[13px]" value={companyId} onChange={e => { setCompanyId(e.target.value); setPage(0); }} aria-label="Company">
-          <option value="">All companies</option>
-          <option value="none">No company</option>
-          {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <select className="ic-select h-9 w-[200px] text-[13px]" value={status} onChange={e => { setStatus(e.target.value); setPage(0); }} aria-label="Status">
-          <option value="">Everyone</option>
-          <option value="open">With an open conversation</option>
-          <option value="blocked">Blocked</option>
-        </select>
-        {filtered && (
-          <button className="text-[13px] text-muted hover:text-ink" onClick={() => { setSearch(''); setTag(''); setCompanyId(''); setStatus(''); }}>Clear</button>
-        )}
-      </div>
-
-      {/* Table */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="sticky top-0 z-10 bg-surface flex items-center gap-4 px-5 h-10 border-b border-line text-[12.5px] font-medium text-muted">
-          <span className="w-5 shrink-0" />
-          {COLUMNS.map(c => (
-            <div key={c.label} className={`${c.className} shrink-0`}>
-              {c.key ? (
-                <button onClick={() => sortBy(c.key!)} className={`inline-flex items-center gap-1 hover:text-ink ${sort === c.key ? 'text-ink' : ''}`}>
-                  {c.label}
-                  {sort === c.key && (dir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
-                </button>
-              ) : c.label}
-            </div>
-          ))}
-        </div>
-        {error && <p className="px-5 py-4 text-[14px] text-red-600">{error}</p>}
-        {!data && !error && <p className="px-5 py-10 text-center text-[14px] text-muted">Loading contacts…</p>}
-        {data && !rows.length && (
-          <p className="px-5 py-14 text-center text-[14px] text-muted">{filtered ? 'No contacts match these filters' : 'No contacts yet. People appear here once they write in.'}</p>
-        )}
-        {rows.map(r => (
-          <div key={r.id} onClick={() => onOpen(r.id)} className="group flex items-center gap-4 px-5 min-h-[56px] py-2 border-b border-line/70 hover:bg-subtle/60 cursor-pointer text-[13.5px]">
-            <span className="w-5 shrink-0 flex items-center" onClick={e => e.stopPropagation()}>
-              {!isLight && (
-                <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)}
-                  className={`w-4 h-4 ${selected.includes(r.id) ? '' : 'opacity-0 group-hover:opacity-100'}`} title="Select to merge" />
-              )}
-            </span>
-            <div className="min-w-[220px] flex-[2] shrink-0 flex items-center gap-3 min-w-0">
-              <span className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-200 flex items-center justify-center text-[13px] font-semibold shrink-0">{initial(r.name)}</span>
-              <span className="min-w-0 flex flex-col">
-                <span className="text-ink font-medium truncate flex items-center gap-1.5">
-                  {r.name}{r.blocked && <span className="ic-badge text-[11px] text-red-600">Blocked</span>}
-                </span>
-                <span className="text-muted truncate text-[12.5px]">{r.email || r.phone || r.externalId || 'No email'}</span>
+        {/* Search and filters */}
+        <div className="flex flex-col gap-2 px-5 py-3 border-b border-line">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 h-8 px-3 rounded-lg border border-line bg-surface flex-1 min-w-[220px] max-w-[380px]">
+              <Search className="w-4 h-4 text-muted shrink-0" />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, phone, user ID or company" className="flex-1 min-w-0 bg-transparent text-[13.5px] focus:outline-none placeholder:text-faint" />
+              {search && <button onClick={() => setSearch('')} className="text-muted hover:text-ink"><X className="w-4 h-4" /></button>}
+            </label>
+            {currentSegment?.filters.map((f, i) => (
+              <span key={`seg-${i}`} className="ic-badge h-8 px-3 text-[13px] text-muted" title="Part of this segment">{describeFilter(f, fields, companies)}</span>
+            ))}
+            {filters.map((f, i) => (
+              <span key={i} className="inline-flex items-center h-8 rounded-lg border border-line bg-surface text-[13px] text-ink">
+                <button className="px-3 h-full hover:bg-subtle rounded-l-lg" onClick={e => setEditing({ index: i, anchor: e.currentTarget })}>{describeFilter(f, fields, companies)}</button>
+                <button className="px-2 h-full text-muted hover:text-ink hover:bg-subtle rounded-r-lg" onClick={() => { setFilters(fs => fs.filter((_, j) => j !== i)); setPage(0); }} title="Remove filter"><X className="w-3.5 h-3.5" /></button>
               </span>
-            </div>
-            <div className="w-[160px] shrink-0 truncate text-muted hidden lg:block">{r.companyName || '—'}</div>
-            <div className="w-[180px] shrink-0 hidden xl:flex gap-1 overflow-hidden">
-              {r.tags.slice(0, 2).map(t => <span key={t} className="ic-badge text-[11.5px] truncate max-w-[85px]">{t}</span>)}
-              {r.tags.length > 2 && <span className="text-[12px] text-muted">+{r.tags.length - 2}</span>}
-              {!r.tags.length && <span className="text-faint">—</span>}
-            </div>
-            <div className="w-[130px] shrink-0 tabular-nums text-ink">
-              {r.conversations}
-              {r.openConversations > 0 && <span className="ml-1.5 text-[12px] text-accent">{r.openConversations} open</span>}
-            </div>
-            <div className="w-[130px] shrink-0 text-muted hidden md:block">{r.lastContacted ? <TimeHover iso={r.lastContacted}>{shortAgo(r.lastContacted)}</TimeHover> : '—'}</div>
-            <div className="w-[110px] shrink-0 text-muted">{r.lastSeen ? <TimeHover iso={r.lastSeen}>{shortAgo(r.lastSeen)}</TimeHover> : '—'}</div>
-          </div>
-        ))}
-      </div>
-
-      {data && data.total > data.pageSize && (
-        <div className="flex items-center justify-between px-5 h-12 border-t border-line text-[13px] text-muted shrink-0">
-          <span>{page * data.pageSize + 1}–{Math.min(data.total, (page + 1) * data.pageSize)} of {data.total.toLocaleString()}</span>
-          <div className="flex items-center gap-1">
-            <button className="ic-icon-btn-ghost" disabled={page === 0} onClick={() => setPage(p => p - 1)} title="Previous"><ChevronLeft className="w-4 h-4" /></button>
-            <span className="tabular-nums">{page + 1} / {pages}</span>
-            <button className="ic-icon-btn-ghost" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)} title="Next"><ChevronRight className="w-4 h-4" /></button>
+            ))}
+            <button ref={addFilterBtn} className="inline-flex items-center gap-1 h-8 px-2 text-[13px] font-medium text-accent hover:underline" onClick={() => addFilterBtn.current && setEditing({ index: null, anchor: addFilterBtn.current })}>
+              <Plus className="w-4 h-4" /> Add filter
+            </button>
+            {filters.length > 0 && !isLight && (
+              <button className="text-[13px] text-muted hover:text-ink" onClick={() => setDialog('save')}>Save as segment</button>
+            )}
+            {filters.length > 0 && <button className="text-[13px] text-muted hover:text-ink" onClick={() => { setFilters([]); setPage(0); }}>Clear</button>}
           </div>
         </div>
-      )}
 
+        {/* Count, bulk actions, columns */}
+        <div className="flex flex-wrap items-center gap-2 px-5 py-2.5 border-b border-line">
+          <span className="text-[14px] text-ink font-semibold tabular-nums">
+            {data ? `${data.total.toLocaleString()} ${data.total === 1 ? 'person matches' : 'people match'}` : 'Loading…'}
+            {data && segments && <span className="font-normal text-muted"> of {segments.everyone.toLocaleString()}</span>}
+          </span>
+          {chosenCount > 0 && !isLight && <>
+            <span className="text-[13px] text-muted ml-2">{chosenCount.toLocaleString()} selected</span>
+            {!allMatching && pageAllTicked && data && data.total > selected.length && (
+              <button className="text-[13px] text-accent hover:underline" onClick={() => setAllMatching(true)}>Select all {data.total.toLocaleString()}</button>
+            )}
+            <button className="ic-btn-secondary h-8 text-[13px]" onClick={() => setDialog('message')}><MessageSquarePlus className="w-4 h-4" /> New message</button>
+            <button className="ic-btn-secondary h-8 text-[13px]" onClick={() => setDialog('tag')}><TagIcon className="w-4 h-4" /> Add tag</button>
+            {!allMatching && selected.length === 2 && (
+              <button className="ic-btn-secondary h-8 text-[13px]" onClick={() => {
+                const two = rows.filter(r => selected.includes(r.id));
+                if (two.length === 2) setMerging(two); else setError('Both contacts must be on this page to merge them');
+              }}><GitMerge className="w-4 h-4" /> Merge</button>
+            )}
+            <button className="text-[13px] text-muted hover:text-ink" onClick={() => { setSelected([]); setAllMatching(false); }}>Clear selection</button>
+          </>}
+          <span className="ml-auto" />
+          <ColumnPicker value={visibleColumns} onChange={setColumns} attributes={attrDefs} />
+        </div>
+
+        {/* Table */}
+        <div className="flex-1 overflow-auto">
+          <div className="min-w-max">
+            <div className="sticky top-0 z-10 bg-surface flex items-center gap-4 px-5 h-10 border-b border-line text-[12.5px] font-medium text-muted">
+              <span className="w-5 shrink-0 flex items-center">
+                {!isLight && rows.length > 0 && <input type="checkbox" checked={pageAllTicked} onChange={togglePage} className="w-4 h-4" title="Select this page" />}
+              </span>
+              <div className="w-[260px] shrink-0">
+                <button onClick={() => sortBy('name')} className={`inline-flex items-center gap-1 hover:text-ink ${sort === 'name' ? 'text-ink' : ''}`}>
+                  Name{sort === 'name' && (dir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
+                </button>
+              </div>
+              {visibleColumns.map(id => {
+                const sk = COLUMN_CHOICES.find(c => c.id === id)?.sort as Sort | undefined;
+                return (
+                  <div key={id} className={`${COLUMN_WIDTH[id] || 'w-[130px]'} shrink-0 truncate`}>
+                    {sk ? (
+                      <button onClick={() => sortBy(sk)} className={`inline-flex items-center gap-1 hover:text-ink ${sort === sk ? 'text-ink' : ''}`}>
+                        {columnLabel(id)}{sort === sk && (dir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />)}
+                      </button>
+                    ) : columnLabel(id)}
+                  </div>
+                );
+              })}
+            </div>
+            {error && <p className="px-5 py-4 text-[14px] text-red-600">{error}</p>}
+            {!data && !error && <p className="px-5 py-10 text-center text-[14px] text-muted">Loading contacts…</p>}
+            {data && !rows.length && (
+              <p className="px-5 py-14 text-center text-[14px] text-muted">{filters.length || query || segment !== 'everyone' ? 'No contacts match' : 'No contacts yet. People appear here once they write in.'}</p>
+            )}
+            {rows.map(r => (
+              <div key={r.id} onClick={() => onOpen(r.id)} className="group flex items-center gap-4 px-5 min-h-[52px] py-2 border-b border-line/70 hover:bg-subtle/60 cursor-pointer text-[13.5px]">
+                <span className="w-5 shrink-0 flex items-center" onClick={e => e.stopPropagation()}>
+                  {!isLight && (
+                    <input type="checkbox" checked={allMatching || selected.includes(r.id)} onChange={() => toggle(r.id)}
+                      className={`w-4 h-4 ${allMatching || selected.includes(r.id) ? '' : 'opacity-0 group-hover:opacity-100'}`} title="Select" />
+                  )}
+                </span>
+                <div className="w-[260px] shrink-0 flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-200 flex items-center justify-center text-[13px] font-semibold shrink-0">{initial(r.name)}</span>
+                  <span className="min-w-0 flex flex-col">
+                    <span className="text-ink font-medium truncate flex items-center gap-1.5">
+                      {r.name}{r.blocked && <span className="ic-badge text-[11px] text-red-600">Blocked</span>}
+                    </span>
+                    <span className="text-muted truncate text-[12.5px]">{r.email || r.phone || r.externalId || 'No email'}</span>
+                  </span>
+                </div>
+                {visibleColumns.map(id => (
+                  <div key={id} className={`${COLUMN_WIDTH[id] || 'w-[130px]'} shrink-0 truncate text-muted`}>{cell(r, id)}</div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {data && data.total > data.pageSize && (
+          <div className="flex items-center justify-between px-5 h-12 border-t border-line text-[13px] text-muted shrink-0">
+            <span>{page * data.pageSize + 1}–{Math.min(data.total, (page + 1) * data.pageSize)} of {data.total.toLocaleString()}</span>
+            <div className="flex items-center gap-1">
+              <button className="ic-icon-btn-ghost" disabled={page === 0} onClick={() => setPage(p => p - 1)} title="Previous"><ChevronLeft className="w-4 h-4" /></button>
+              <span className="tabular-nums">{page + 1} / {pages}</span>
+              <button className="ic-icon-btn-ghost" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)} title="Next"><ChevronRight className="w-4 h-4" /></button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {editing && (
+        <FilterEditor
+          initial={editing.index !== null ? filters[editing.index] : undefined}
+          fields={fields} tags={tagNames} companies={companies} anchor={editing.anchor}
+          onClose={() => setEditing(null)}
+          onSave={f => {
+            setFilters(fs => (editing.index !== null ? fs.map((x, j) => (j === editing.index ? f : x)) : [...fs, f]));
+            setEditing(null); setPage(0);
+          }}
+        />
+      )}
+      {dialog === 'tag' && (
+        <BulkTagDialog count={chosenCount} tags={tagNames} onClose={() => setDialog(null)}
+          onRun={async (tag, remove) => {
+            const r = await bulk({ action: remove ? 'removeTag' : 'addTag', tag });
+            load(); loadSegments();
+            return `${remove ? 'Removed' : 'Added'} “${tag}” ${remove ? 'from' : 'to'} ${r.changed} contact${r.changed === 1 ? '' : 's'}${r.changed < r.matched ? ` (${r.matched - r.changed} already ${remove ? 'didn’t have it' : 'had it'})` : ''}.`;
+          }} />
+      )}
+      {dialog === 'message' && (
+        <BulkMessageDialog count={chosenCount} onClose={() => setDialog(null)}
+          onRun={async message => {
+            const r = await bulk({ action: 'message', message });
+            load();
+            return `Sent to ${r.sent} contact${r.sent === 1 ? '' : 's'}${r.skipped ? `; ${r.skipped} blocked contact${r.skipped === 1 ? ' was' : 's were'} skipped` : ''}.`;
+          }} />
+      )}
+      {dialog === 'save' && <SaveSegmentDialog onClose={() => setDialog(null)} onSave={saveSegment} />}
       {merging && (
         <MergeContactsDialog
           a={merging[0]}

@@ -31,7 +31,7 @@ import {
 } from '../controllers/tickets';
 import { setParticipants, getSideConversations, createSideConversation, replySide } from '../controllers/participants';
 import { getAiAgentSettings, saveAiAgentSettings, testAiAgent, aiAgentStats, takeOverFromAi, aiFeedback } from '../controllers/aiAgent';
-import { listContacts, exportContacts, getContact, deleteContact, mergeContacts } from '../controllers/contacts';
+import { listContacts, exportContacts, getContact, deleteContact, mergeContacts, listSegments, createSegment, updateSegment, deleteSegment, bulkContacts } from '../controllers/contacts';
 import { 
   getMessages, createMessage, rateConversation, addReaction, deleteMessage, uploadFiles, markSeen, updateMessageTags
 } from '../controllers/messages';
@@ -193,6 +193,11 @@ router.get('/inbox/counts', authenticateJWT, getInboxCounts);
 router.get('/customers', authenticateJWT, searchCustomers);
 router.get('/contacts', authenticateJWT, listContacts); // Contacts page: search, filter, sort, page
 router.get('/contacts/export.csv', authenticateJWT, requireFullSeat, exportContacts);
+router.get('/contacts/segments', authenticateJWT, listSegments);                       // side panel: segments + counts
+router.post('/contacts/segments', authenticateJWT, requireFullSeat, createSegment);    // save the current view
+router.put('/contacts/segments/:id', authenticateJWT, requireFullSeat, updateSegment);
+router.delete('/contacts/segments/:id', authenticateJWT, requireFullSeat, deleteSegment);
+router.post('/contacts/bulk', authenticateJWT, requireFullSeat, bulkContacts);         // add/remove tag, new message
 router.get('/contacts/:id', authenticateJWT, getContact); // one person: profile, conversations, pages
 router.delete('/contacts/:id', authenticateJWT, requireAdmin, deleteContact); // the person and all their conversations
 router.post('/contacts/merge', authenticateJWT, requireFullSeat, mergeContacts); // same person known twice

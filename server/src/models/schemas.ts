@@ -33,6 +33,7 @@ export interface IWorkspaceDoc extends Document<string> {
   defaultTeamId?: string;
   customerAttributes?: any[];
   ticketTypes?: any[];
+  contactSegments?: any[];
   email?: any;
   sla?: any;
   ai?: any;
@@ -69,6 +70,7 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   email: { type: Schema.Types.Mixed },
   customerAttributes: { type: Schema.Types.Mixed },
   ticketTypes: { type: Schema.Types.Mixed },
+  contactSegments: { type: Schema.Types.Mixed },
   sla: { type: Schema.Types.Mixed },
   ai: { type: Schema.Types.Mixed },
   aiAgent: { type: Schema.Types.Mixed },
@@ -183,7 +185,9 @@ export const CustomerSchema = new Schema<ICustomerDoc>({
     firstSeen: { type: Date, default: Date.now },
     lastSeen: { type: Date, default: Date.now },
     totalConversations: { type: Number, default: 0 },
-    timezone: { type: String }
+    timezone: { type: String },
+    sessions: { type: Number },
+    platform: { type: String }
   },
   tags: [{ type: String }],
   notes: [{ type: String }]
