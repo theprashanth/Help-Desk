@@ -1,0 +1,71 @@
+import Foundation
+
+/// The Messenger's fixed text in English. With Settings › Multilingual on, the server sends a translation
+/// for the device language (same keys as the web Messenger); anything missing stays English.
+enum Strings {
+    static let english: [String: String] = [
+        "hello": "Hello there!",
+        "hiUser": "Hi {name} 👋",
+        "startChat": "Send us a message",
+        "recentConversations": "Recent conversations",
+        "allConversations": "All conversations",
+        "yourTickets": "Your tickets",
+        "submitTicket": "Submit a ticket",
+        "ticketTitle": "Title",
+        "ticketTitleHint": "A short summary",
+        "ticketDetails": "Anything else we should know? (optional)",
+        "submit": "Submit",
+        "submitting": "Submitting…",
+        "choose": "Choose…",
+        "stateSubmitted": "Submitted",
+        "stateInProgress": "In progress",
+        "stateWaiting": "Waiting on you",
+        "stateResolved": "Resolved",
+        "message": "Message…",
+        "sendFailed": "Couldn’t send. Please try again.",
+        "searchHelp": "Search for help",
+        "help": "Help",
+        "home": "Home",
+        "messages": "Messages",
+        "tickets": "Tickets",
+        "noConversations": "No conversations yet",
+        "noTickets": "No tickets yet",
+        "noResults": "No articles found",
+        "wasHelpful": "Did this answer your question?",
+        "thanksFeedback": "Thanks for the feedback!",
+        "rateTitle": "How would you rate the help you received?",
+        "rateThanks": "Thanks for your rating!",
+        "rateComment": "Tell us more (optional)",
+        "replyAsap": "We’ll reply as soon as we can",
+        "replyMinutes": "We usually reply in a few minutes",
+        "replyHours": "We usually reply in a few hours",
+        "replyDay": "We usually reply in a day",
+        "away": "We’re away right now. We’ll reply when we’re back.",
+        "continue": "Continue",
+        "skip": "Skip",
+        "yes": "Yes",
+        "no": "No",
+    ]
+}
+
+/// Translated Messenger text, filled from GET /api/messenger/i18n.
+@MainActor
+final class Localizer: ObservableObject {
+    @Published private var strings: [String: String] = [:]
+
+    func t(_ key: String, _ vars: [String: String] = [:]) -> String {
+        var s = strings[key] ?? Strings.english[key] ?? key
+        for (k, v) in vars { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
+        return s
+    }
+
+    private struct Response: Decodable { let lang: String; let strings: [String: String]? }
+
+    func load(api: APIClient) async {
+        guard let lang = Locale.preferredLanguages.first?.split(separator: "-").first.map(String.init), lang != "en" else {
+            strings = [:]
+            return
+        }
+        if let r: Response = try? await api.get("/api/messenger/i18n?lang=\(lang)") { strings = r.strings ?? [:] }
+    }
+}

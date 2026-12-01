@@ -13,6 +13,7 @@ export interface IWorkspaceDoc extends Document<string> {
   identitySecrets?: any[];
   apiTokens?: any[];
   brands?: any[];
+  mobilePush?: any;
   attachmentPolicy?: any;
   assignment?: any;
   replyTime?: string;
@@ -80,6 +81,7 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   identitySecrets: { type: [Schema.Types.Mixed], default: undefined },
   apiTokens: { type: [Schema.Types.Mixed], default: undefined },
   brands: { type: [Schema.Types.Mixed], default: undefined },
+  mobilePush: { type: Schema.Types.Mixed },
   attachmentPolicy: { type: Schema.Types.Mixed },
   assignment: { type: Schema.Types.Mixed }
 }, { timestamps: true });

@@ -202,6 +202,9 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
       if (!isInternalNote) pushCustomerMessage(updatedConv || conv, createdMsg);
     }
     if (sender.type === 'agent' && !isInternalNote) {
+      // The customer's phones (native iOS SDK)
+      const { pushReplyToCustomer } = await import('../services/customerPush');
+      pushReplyToCustomer(updatedConv || conv, createdMsg);
       notifyIntegrations(req.workspaceId || 'default_workspace', 'message.agent', { conversation: updatedConv || conv, message: createdMsg });
     }
     if (updatedConv) {

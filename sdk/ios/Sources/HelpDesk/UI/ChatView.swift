@@ -13,7 +13,14 @@ struct ChatView: View {
     @State private var photo: PhotosPickerItem?
     @FocusState private var focused: Bool
 
-    private var theme: Theme { Theme(store.workspace) }
+    private var theme: Theme { Theme(store.workspace, store.localizer) }
+    private var l: Localizer { store.localizer }
+    @State private var flowBusy = false
+    /// The chat flow's buttons under the bot's latest message (nil = no bot, or it handed over).
+    private var flowButtons: [FlowButton] {
+        guard let bot = conversation?.bot, let flow = store.workspace?.liveFlow else { return [] }
+        return flow.buttons(for: bot)
+    }
     private var conversation: HDConversation? { store.conversations.first { $0.id == conversationId } }
     private var messages: [HDMessage] { conversationId.flatMap { store.messages[$0] } ?? [] }
 
@@ -23,7 +30,23 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         intro
-                        ForEach(messages) { m in MessageRow(message: m, accent: theme.accent, api: store.api).id(m.id) }
+                        ForEach(messages) { m in
+                            if m.metadataType == "csat_request", let conv = conversation {
+                                RatingCard(store: store, conversation: conv, accent: theme.accent).id(m.id)
+                            } else {
+                                MessageRow(message: m, accent: theme.accent, api: store.api).id(m.id)
+                            }
+                        }
+                        if !flowButtons.isEmpty, let id = conversationId {
+                            FlowButtonsView(buttons: flowButtons, accent: theme.accent, busy: flowBusy) { b in
+                                Task {
+                                    flowBusy = true
+                                    do { try await store.flowAction(b, in: id) } catch { self.error = error.localizedDescription }
+                                    flowBusy = false
+                                }
+                            }
+                            .id("flow")
+                        }
                         if let id = conversationId, let who = store.typing[id] {
                             TypingRow(name: who).id("typing")
                         }
@@ -33,6 +56,7 @@ struct ChatView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) { _ in scrollToBottom(proxy) }
                 .onChange(of: conversationId.flatMap { store.typing[$0] }) { _ in scrollToBottom(proxy) }
+                .onChange(of: flowButtons.count) { _ in scrollToBottom(proxy) }
                 .onAppear { scrollToBottom(proxy, animated: false) }
             }
             composer
@@ -40,7 +64,15 @@ struct ChatView: View {
         .navigationTitle(conversation?.title?.isEmpty == false ? conversation!.title! : theme.brandName)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: conversationId) {
-            guard let id = conversationId else { focused = true; return }
+            guard let id = conversationId else {
+                // Chat flow on and nothing to ask: the bot starts the conversation with its menu
+                if store.workspace?.liveFlow != nil {
+                    do { conversationId = try await store.startChatFlow(answers: [:]).id } catch { self.error = error.localizedDescription }
+                } else {
+                    focused = true
+                }
+                return
+            }
             await store.loadMessages(id)
             store.markSeen(id)
         }
@@ -81,13 +113,16 @@ struct ChatView: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
+                if store.workspace?.messengerInputs?.files != false {
                 PhotosPicker(selection: $photo, matching: .images) {
                     Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").font(.system(size: 20))
                         .frame(width: 36, height: 36)
                 }
-                .disabled(uploading)
+                .disabled(uploading || botWaiting)
                 .accessibilityLabel("Attach a photo")
-                TextField("Write a message…", text: $draft, axis: .vertical)
+                }
+                TextField(botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("message"), text: $draft, axis: .vertical)
+                    .disabled(botWaiting)
                     .lineLimit(1...5)
                     .focused($focused)
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -106,8 +141,11 @@ struct ChatView: View {
         .background(.bar)
     }
 
+    /// The bot is showing its buttons: customers pick one instead of typing.
+    private var botWaiting: Bool { conversation?.botActive == true }
+
     private var canSend: Bool {
-        !sending && !uploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
+        !botWaiting && !sending && !uploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
     }
 
     private func send() async {
@@ -144,8 +182,13 @@ struct ChatView: View {
         }
     }
 
+    /// Scroll after SwiftUI has laid out the new rows (scrolling right away can stop short of a new card).
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        let target: String? = (conversationId.flatMap { store.typing[$0] } != nil) ? "typing" : messages.last?.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { scrollNow(proxy, animated: animated) }
+    }
+
+    private func scrollNow(_ proxy: ScrollViewProxy, animated: Bool) {
+        let target: String? = (conversationId.flatMap { store.typing[$0] } != nil) ? "typing" : !flowButtons.isEmpty ? "flow" : messages.last?.id
         guard let target else { return }
         if animated { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(target, anchor: .bottom) } }
         else { proxy.scrollTo(target, anchor: .bottom) }
@@ -229,5 +272,92 @@ struct TypingRow: View {
         }
         .onAppear { withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = .pi * 2 } }
         .accessibilityLabel("\(name) is typing")
+    }
+}
+
+// MARK: - Chat flow buttons
+
+struct FlowButtonsView: View {
+    let buttons: [FlowButton]
+    let accent: Color
+    let busy: Bool
+    let onTap: (FlowButton) -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            ForEach(buttons.filter { !$0.isNav }) { b in
+                Button { onTap(b) } label: {
+                    Text(b.label).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent, lineWidth: 1.2))
+                        .foregroundStyle(accent)
+                }
+                .disabled(busy)
+            }
+            HStack(spacing: 16) {
+                ForEach(buttons.filter(\.isNav)) { b in
+                    Button(b.label) { onTap(b) }.font(.footnote).foregroundStyle(.secondary).disabled(busy)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .opacity(busy ? 0.5 : 1)
+    }
+}
+
+// MARK: - CSAT
+
+/// "How would you rate the help you received?" with five faces, then an optional comment.
+struct RatingCard: View {
+    @ObservedObject var store: MessengerStore
+    let conversation: HDConversation
+    let accent: Color
+    @State private var picked: Int?
+    @State private var comment = ""
+    @State private var busy = false
+    @State private var sent = false
+    @State private var error: String?
+
+    private static let faces = ["😞", "🙁", "😐", "🙂", "😍"]
+
+    var body: some View {
+        let l = store.localizer
+        let rated = conversation.rating?.score
+        VStack(spacing: 10) {
+            Text(rated != nil || sent ? l.t("rateThanks") : l.t("rateTitle")).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                ForEach(1...5, id: \.self) { score in
+                    let chosen = (rated ?? picked) == score
+                    Button { if rated == nil && !sent { picked = score } } label: {
+                        Text(Self.faces[score - 1]).font(.system(size: 28))
+                            .frame(width: 46, height: 46)
+                            .background(chosen ? accent.opacity(0.18) : Color.clear, in: Circle())
+                            .opacity(rated != nil && !chosen ? 0.35 : 1)
+                    }
+                    .disabled(rated != nil || sent)
+                    .accessibilityLabel("\(score) out of 5")
+                }
+            }
+            if rated == nil && !sent, let picked {
+                TextField(l.t("rateComment"), text: $comment, axis: .vertical).lineLimit(1...4)
+                    .padding(10).background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                Button {
+                    Task {
+                        busy = true
+                        do { try await store.rate(conversation.id, score: picked, comment: comment.isEmpty ? nil : comment); sent = true }
+                        catch { self.error = error.localizedDescription }
+                        busy = false
+                    }
+                } label: {
+                    Text(busy ? l.t("submitting") : l.t("submit")).bold().frame(maxWidth: .infinity).padding(.vertical, 9)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(.white)
+                }
+                .disabled(busy)
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, 4)
     }
 }
