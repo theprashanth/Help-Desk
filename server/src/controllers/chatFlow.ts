@@ -226,6 +226,7 @@ async function applyOptionActions(conv: Conversation, acts: ChatFlowOptionAction
   const by = `${botName} (chat flow)`;
   if (acts.createTicket && (conv.kind || 'conversation') === 'conversation' && !conv.mergedInto) {
     patch.kind = 'ticket';
+    patch.ticketSubmitted = true; // new tickets start as Submitted
     patch.title = path.join(' › ').slice(0, 200) || 'Ticket';
     patch.sharing = 'shared';
     await recordEvent(conv.id, 'tickets', `${by} turned this into a ticket: ${patch.title}`, undefined, { bot: true, field: 'kind', from: 'conversation', to: 'ticket' });

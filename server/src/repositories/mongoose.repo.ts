@@ -368,6 +368,7 @@ export class MongooseConversationRepository implements IConversationRepository {
       starred: doc.starred || false,
       snoozedUntil: doc.snoozedUntil ? new Date(doc.snoozedUntil).toISOString() : null,
       reopenedAt: doc.reopenedAt ? new Date(doc.reopenedAt).toISOString() : null,
+      ticketSubmitted: !!doc.ticketSubmitted,
       customerSnippet: doc.customerSnippet,
       tags: doc.tags || [],
       kind: (doc.kind as any) || 'conversation',
@@ -424,6 +425,7 @@ export class MongooseConversationRepository implements IConversationRepository {
       starred: conv.starred || false,
       snoozedUntil: conv.snoozedUntil || null,
       reopenedAt: conv.reopenedAt || null,
+      ticketSubmitted: !!conv.ticketSubmitted,
       customerSnippet: conv.customerSnippet,
       tags: conv.tags || [],
       kind: conv.kind || 'conversation',
@@ -450,6 +452,8 @@ export class MongooseConversationRepository implements IConversationRepository {
     }
     // Any state change ends "Reopened" (back in Open while the state stayed Resolved/Closed)
     if (updateData.status !== undefined && !('reopenedAt' in updateData)) cleanUpdates.reopenedAt = null;
+    // Leaving Open (waiting, resolved, closed…) ends "Submitted"
+    if (updateData.status !== undefined && updateData.status !== 'open' && !('ticketSubmitted' in updateData)) cleanUpdates.ticketSubmitted = false;
     // Keys explicitly set to undefined/null (e.g. unassigning) must be removed, not skipped
     const unset: Record<string, ''> = {};
     for (const k of Object.keys(cleanUpdates)) {

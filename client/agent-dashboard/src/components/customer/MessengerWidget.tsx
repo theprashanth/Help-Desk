@@ -76,6 +76,7 @@ const REPLY_TIME_KEY: Record<string, MessengerStringKey> = { asap: 'replyAsap', 
 
 /** What the customer sees for a ticket's state. */
 const TICKET_STATE: Record<string, { key: MessengerStringKey; cls: string }> = {
+  submitted: { key: 'stateSubmitted', cls: 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' },
   open: { key: 'stateInProgress', cls: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300' },
   waiting: { key: 'stateWaiting', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
   resolved: { key: 'stateResolved', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
@@ -452,7 +453,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   // "Updated 5m" — or "Just now" for anything this minute
   const updatedText = (iso?: string) => (shortAgo(iso) === 'Now' ? t('justNow') : t('updated', { time: shortAgo(iso) }));
   const ticketPill = (c: Conversation) => {
-    const st = TICKET_STATE[c.status] || TICKET_STATE.open;
+    const st = TICKET_STATE[c.ticketSubmitted && c.status === 'open' ? 'submitted' : c.status] || TICKET_STATE.open;
     return <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${st.cls}`}>{t(st.key)}</span>;
   };
   const renderTicketRow = (c: Conversation) => (

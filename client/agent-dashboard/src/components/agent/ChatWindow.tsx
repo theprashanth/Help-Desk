@@ -39,8 +39,9 @@ import { API_URL } from '../../lib/config';
 // Ticket states offered by the "Update ticket state" palette (values are the existing statuses)
 const TICKET_STATES: {
   status: string; label: string; hint?: string; kbd?: string[];
-  icon: React.ElementType; color: string;
+  icon: React.ElementType; color: string; ticketsOnly?: boolean;
 }[] = [
+  { status: 'submitted', label: 'Submitted', hint: 'Customer sees "Submitted"', icon: Ticket, color: 'text-sky-600 dark:text-sky-400', ticketsOnly: true },
   { status: 'open', label: 'In progress', hint: 'Customer sees "In progress"', icon: CircleDot, color: 'text-accent' },
   { status: 'waiting', label: 'Waiting on customer', hint: 'Customer sees "Waiting on you"', icon: Hourglass, color: 'text-red-500' },
   { status: 'resolved', label: 'Resolved', hint: 'Customer sees "Resolved"', icon: CheckCircle2, color: 'text-emerald-600 dark:text-emerald-400' },
@@ -60,8 +61,12 @@ const EVENT_CATEGORIES: { key: ConversationEventCategory; label: string; prefix:
 // v2: events are shown by default (Intercom shows every activity inline); older saved choices reset once
 const EVENT_FILTER_KEY = 'hd_conversation_event_filter_v2';
 
+/** The ticket state as the team and customer see it ("Submitted" is a new ticket's first state). */
+const stateOf = (c: { status: string; kind?: string; ticketSubmitted?: boolean }) =>
+  c.kind === 'ticket' && c.ticketSubmitted && c.status === 'open' ? 'submitted' : c.status;
+
 const STATE_LABELS: Record<string, string> = {
-  open: 'In progress', waiting: 'Waiting on customer', resolved: 'Resolved',
+  submitted: 'Submitted', open: 'In progress', waiting: 'Waiting on customer', resolved: 'Resolved',
   closed: 'Closed', archived: 'Archived', merged: 'Merged'
 };
 
@@ -954,24 +959,26 @@ export const ChatWindow: React.FC = () => {
   const [showStateMenu, setShowStateMenu] = useState(false);
   const [stateQuery, setStateQuery] = useState('');
   const [stateIndex, setStateIndex] = useState(0);
-  const filteredStates = TICKET_STATES.filter(st =>
+  const filteredStates = TICKET_STATES.filter(st => (!st.ticketsOnly || ticket?.kind === 'ticket') &&
     st.label.toLowerCase().includes(stateQuery.trim().toLowerCase())
   );
   const openStateMenu = () => {
     setStateQuery('');
-    const currentIdx = TICKET_STATES.findIndex(st => st.status === ticket?.status);
+    const currentIdx = TICKET_STATES.filter(st => !st.ticketsOnly || ticket?.kind === 'ticket').findIndex(st => ticket && st.status === stateOf(ticket));
     setStateIndex(currentIdx >= 0 ? currentIdx : 0);
     setShowStateMenu(true);
     setShowMoreMenu(false);
     setShowSnoozeMenu(false);
   };
   const [showCloseDialog, setShowCloseDialog] = useState(false);
+  // Plain conversations have no ticket states: Close + Convert to ticket instead of the state menu
+  const isPlainConversation = !!ticket && (ticket.kind || 'conversation') === 'conversation';
   const chooseState = (status: string) => {
     setShowStateMenu(false);
     // "Close" asks for a resolved state first (Resolved, or close without resolving)
     if (status === 'closed' && ticket && ticket.status !== 'closed') { setShowCloseDialog(true); return; }
     // A reopened one: picking its own state again (e.g. Resolved) takes it out of Open
-    if (ticket && (status !== ticket.status || isReopened(ticket))) handleStatusChange(status);
+    if (ticket && (status !== stateOf(ticket) || isReopened(ticket))) handleStatusChange(status);
   };
 
   // ⌘⇧Y closes the open conversation (shown as a hint in the palette)
@@ -1249,13 +1256,27 @@ export const ChatWindow: React.FC = () => {
             )}
 
             {/* Update ticket state */}
-            <button
-              onClick={openStateMenu}
-              className="ic-icon-btn bg-link/15 text-link hover:bg-link/25"
-              title={`Update ticket state (now: ${STATE_LABELS[ticket.status] || ticket.status})`}
-            >
-              <SendHorizontal className="w-4 h-4" />
-            </button>
+            {isPlainConversation ? (
+              <>
+                {/* Conversations (Intercom-style): Convert to ticket + a direct Close */}
+                <button onClick={() => setIssueDialog('convert')} className="ic-icon-btn" title="Convert to ticket">
+                  <Ticket className="w-4 h-4" />
+                </button>
+                {ticket.status !== 'closed' && (
+                  <button onClick={() => handleStatusChange('closed')} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close  ⌘⇧Y">
+                    <CloseConversationIcon className="w-4 h-4" />
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                onClick={openStateMenu}
+                className="ic-icon-btn bg-link/15 text-link hover:bg-link/25"
+                title={`Update ticket state (now: ${STATE_LABELS[stateOf(ticket)] || ticket.status})`}
+              >
+                <SendHorizontal className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -1273,19 +1294,22 @@ export const ChatWindow: React.FC = () => {
           <span className="inline-flex items-center h-7 px-2.5 rounded-full bg-subtle text-muted capitalize shrink-0">
             {ticket.category.replace('_', ' ')}
           </span>
+          {!(isPlainConversation && ticket.status === 'open') && (
           <button
             onClick={openStateMenu}
             className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-subtle text-ink hover:bg-ink/10 shrink-0"
             title="Update ticket state"
           >
             <span className={`w-2 h-2 rounded-full ${
-              ticket.status === 'open' ? 'bg-accent'
+              stateOf(ticket) === 'submitted' ? 'bg-sky-500'
+              : ticket.status === 'open' ? 'bg-accent'
               : ticket.status === 'waiting' ? 'bg-red-500'
               : ticket.status === 'resolved' ? 'bg-emerald-500'
               : 'bg-faint'
             }`} />
-            {STATE_LABELS[ticket.status] || ticket.status}
+            {STATE_LABELS[stateOf(ticket)] || ticket.status}
           </button>
+          )}
           {isReopened(ticket) && (
             <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full font-medium bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shrink-0"
               title="Back in Open. Pick a state (or Resolved again) to take it out of Open.">
@@ -1406,7 +1430,7 @@ export const ChatWindow: React.FC = () => {
                 <div className="px-3 py-6 text-center text-[14px] text-muted">No matching state</div>
               )}
               {filteredStates.map((st, i) => {
-                const isCurrent = st.status === ticket.status;
+                const isCurrent = st.status === stateOf(ticket);
                 return (
                   <button
                     key={st.status}

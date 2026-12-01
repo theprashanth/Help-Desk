@@ -536,7 +536,7 @@ export const CustomerProfilePanel: React.FC<{ conversationId?: string; embedded?
                     : 'bg-faint'
                   }`} />
                   <span className="truncate">{
-                    ({ open: 'In progress', waiting: 'Waiting on customer', resolved: 'Resolved', closed: 'Closed', archived: 'Archived', merged: 'Merged' } as Record<string, string>)[conv.status] || conv.status
+                    ({ submitted: 'Submitted', open: 'In progress', waiting: 'Waiting on customer', resolved: 'Resolved', closed: 'Closed', archived: 'Archived', merged: 'Merged' } as Record<string, string>)[conv.kind === 'ticket' && conv.ticketSubmitted && conv.status === 'open' ? 'submitted' : conv.status] || conv.status
                   }</span>
                 </div>
               </div>

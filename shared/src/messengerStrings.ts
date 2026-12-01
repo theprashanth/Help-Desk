@@ -17,6 +17,7 @@ export const MESSENGER_STRINGS = {
   yourTickets: 'Your tickets',
   allTickets: 'All tickets',
   ticket: 'Ticket',
+  stateSubmitted: 'Submitted',
   stateInProgress: 'In progress',
   stateWaiting: 'Waiting on you',
   stateResolved: 'Resolved',

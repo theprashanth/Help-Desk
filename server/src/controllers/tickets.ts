@@ -273,6 +273,10 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
       body.reopenedAt = new Date().toISOString();
       if (before.snoozedUntil) body.snoozedUntil = null;
     }
+    // Ticket states: "Submitted" is In progress's first step; picking any state ends it
+    if (body.status === 'submitted') { body.status = 'open'; body.ticketSubmitted = true; }
+    else if (body.status === 'open' && !('ticketSubmitted' in body)) body.ticketSubmitted = false;
+    if (body.ticketSubmitted === true && before && (before.kind || 'conversation') !== 'ticket') delete body.ticketSubmitted;
     // Moving to a team inbox: the team must exist; null/'' takes it out of any team
     let newTeam = null as Awaited<ReturnType<typeof teamsRepo.get>>;
     if ('teamId' in body) {
@@ -802,6 +806,7 @@ export async function createManualTicket(req: AuthenticatedRequest, res: Respons
       assignedAgentId: assignedAgentId || undefined,
       ...(team ? { teamId: team.id } : {}),
       kind,
+      ...(kind === 'ticket' ? { ticketSubmitted: true } : {}),
       title: title ? String(title).trim() : undefined,
       description: description || undefined,
       createdByAgentId: actor?.id,
@@ -951,7 +956,8 @@ export async function convertToTicket(req: AuthenticatedRequest, res: Response) 
     if ((conv.kind || 'conversation') !== 'conversation') return res.status(400).json({ error: 'Only conversations can be converted to a ticket' });
     if (conv.mergedInto) return res.status(400).json({ error: 'This conversation was merged into another one' });
     // Stays shared: the customer keeps seeing their thread
-    const updated = await convRepo.update(conv.id, { kind: 'ticket', title, description: description || undefined, sharing: 'shared' });
+    // A new ticket starts as Submitted (and back in Open), like Intercom
+    const updated = await convRepo.update(conv.id, { kind: 'ticket', title, description: description || undefined, sharing: 'shared', status: 'open', ticketSubmitted: true, snoozedUntil: null });
     if (!updated) return res.status(404).json({ error: 'Conversation not found' });
     SocketService.broadcastConversationUpdate(updated);
     const actor = await getActor(req);

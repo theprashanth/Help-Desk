@@ -354,6 +354,7 @@ export class JsonConversationRepository implements IConversationRepository {
         starred: conv.starred || false,
         snoozedUntil: conv.snoozedUntil || null,
         reopenedAt: conv.reopenedAt || null,
+        ticketSubmitted: !!conv.ticketSubmitted,
         customerSnippet: conv.customerSnippet,
         tags: conv.tags || [],
         kind: conv.kind || 'conversation',
@@ -399,6 +400,8 @@ export class JsonConversationRepository implements IConversationRepository {
       }
       // Any state change ends "Reopened" (back in Open while the state stayed Resolved/Closed)
       if (updateData.status !== undefined && !('reopenedAt' in updateData)) cleanUpdates.reopenedAt = null;
+      // Leaving Open (waiting, resolved, closed…) ends "Submitted"
+      if (updateData.status !== undefined && updateData.status !== 'open' && !('ticketSubmitted' in updateData)) cleanUpdates.ticketSubmitted = false;
     
       rawConversations[idx] = {
         ...current,
@@ -443,6 +446,7 @@ export class JsonConversationRepository implements IConversationRepository {
         starred: raw.starred || false,
         snoozedUntil: raw.snoozedUntil || null,
         reopenedAt: raw.reopenedAt || null,
+        ticketSubmitted: !!raw.ticketSubmitted,
         customerSnippet: raw.customerSnippet,
         tags: raw.tags || [],
         kind: raw.kind || 'conversation',
