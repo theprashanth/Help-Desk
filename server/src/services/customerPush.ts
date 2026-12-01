@@ -18,7 +18,7 @@ export interface CustomerDevice {
   workspaceId?: string;
   customerId: string;
   token: string;
-  platform: 'ios';
+  platform: 'ios' | 'android';
   bundleId?: string;
   sandbox?: boolean;
   createdAt?: string;
@@ -40,18 +40,22 @@ export const customerDevicesRepo = new RecordRepository<CustomerDevice>('custome
 
 const TOKEN_RE = /^[0-9a-f]{64,200}$/i;
 export const isApnsToken = (t: unknown): t is string => typeof t === 'string' && TOKEN_RE.test(t);
+/** FCM registration tokens: long, URL-safe characters plus ':' */
+const FCM_RE = /^[A-Za-z0-9_:\-]{100,4096}$/;
+export const isFcmToken = (t: unknown): t is string => typeof t === 'string' && FCM_RE.test(t);
 
 export const apnsOf = (ws?: Workspace | null): ApnsSettings | null => ws?.mobilePush?.apns || null;
 
 /** Save a device for this person. A token moves to whoever used the app on that phone last. */
-export async function registerCustomerDevice(customerId: string, token: string, opts: { bundleId?: string; sandbox?: boolean }) {
+export async function registerCustomerDevice(customerId: string, token: string, opts: { platform?: 'ios' | 'android'; bundleId?: string; sandbox?: boolean }) {
+  const platform = opts.platform || 'ios';
   const all = await customerDevicesRepo.list();
   const same = all.find(d => d.token === token);
   if (same) {
-    if (same.customerId === customerId && same.bundleId === opts.bundleId && !!same.sandbox === !!opts.sandbox) return same;
-    return customerDevicesRepo.update(same.id, { customerId, bundleId: opts.bundleId, sandbox: !!opts.sandbox });
+    if (same.customerId === customerId && same.bundleId === opts.bundleId && !!same.sandbox === !!opts.sandbox && (same.platform || 'ios') === platform) return same;
+    return customerDevicesRepo.update(same.id, { customerId, platform, bundleId: opts.bundleId, sandbox: !!opts.sandbox });
   }
-  return customerDevicesRepo.create({ customerId, token, platform: 'ios', bundleId: opts.bundleId, sandbox: !!opts.sandbox });
+  return customerDevicesRepo.create({ customerId, token, platform, bundleId: opts.bundleId, sandbox: !!opts.sandbox });
 }
 
 export async function removeCustomerDevice(customerId: string, token: string): Promise<boolean> {
@@ -113,36 +117,105 @@ function sendOne(s: ApnsSettings, device: CustomerDevice, payload: object): Prom
   });
 }
 
-async function recordResult(workspaceId: string, error: string | null) {
+async function recordResult(workspaceId: string, kind: 'apns' | 'fcm', error: string | null) {
   try {
     const repo = RepositoryFactory.getWorkspaceRepository();
     const ws = await repo.findById(workspaceId);
-    const apns = apnsOf(ws);
-    if (!ws || !apns) return;
-    const next = { ...apns, ...(error ? { lastError: error.slice(0, 300) } : { lastError: null, lastSentAt: new Date().toISOString() }) };
-    await repo.update(workspaceId, { mobilePush: { ...(ws.mobilePush || {}), apns: next } });
+    const cur = ws?.mobilePush?.[kind];
+    if (!ws || !cur) return;
+    const next = { ...cur, ...(error ? { lastError: error.slice(0, 300) } : { lastError: null, lastSentAt: new Date().toISOString() }) };
+    await repo.update(workspaceId, { mobilePush: { ...(ws.mobilePush || {}), [kind]: next } });
   } catch { /* best effort */ }
 }
 
-/** Send a notification to every device of this person. Returns how many were delivered. */
+// ── FCM (Android) ───────────────────────────────────────────────────────────
+
+export const fcmOf = (ws?: Workspace | null) => ws?.mobilePush?.fcm || null;
+type FcmSettings = NonNullable<ReturnType<typeof fcmOf>>;
+
+/** FCM_TOKEN_URL / FCM_HOST override Google's addresses (tests point them at a local receiver). */
+const fcmTokenUrl = () => process.env.FCM_TOKEN_URL || 'https://oauth2.googleapis.com/token';
+const fcmHost = () => process.env.FCM_HOST || 'https://fcm.googleapis.com';
+
+let cachedAccess: { key: string; token: string; until: number } | null = null;
+
+/** An OAuth access token for the service account (signed JWT exchanged at Google), cached ~50 minutes. */
+async function fcmAccessToken(s: FcmSettings): Promise<string> {
+  if (cachedAccess && cachedAccess.key === s.clientEmail && Date.now() < cachedAccess.until) return cachedAccess.token;
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = jwt.sign(
+    { iss: s.clientEmail, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: fcmTokenUrl(), iat: now, exp: now + 3600 },
+    s.privateKey, { algorithm: 'RS256' });
+  const res = await fetch(fcmTokenUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body: any = await res.json().catch(() => ({}));
+  if (!res.ok || !body.access_token) throw new Error(`Google sign-in failed: ${body.error_description || body.error || res.status}`);
+  cachedAccess = { key: s.clientEmail, token: body.access_token, until: Date.now() + 50 * 60_000 };
+  return body.access_token;
+}
+
+async function sendFcm(s: FcmSettings, device: CustomerDevice, alert: { title: string; body: string }, data: Record<string, string>): Promise<{ ok: boolean; status?: number; reason?: string }> {
+  try {
+    const access = await fcmAccessToken(s);
+    const res = await fetch(`${fcmHost()}/v1/projects/${encodeURIComponent(s.projectId)}/messages:send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: {
+        token: device.token,
+        notification: alert,
+        data: { helpdesk: '1', ...data },
+        android: { priority: 'high', notification: { tag: data.conversationId || 'helpdesk' } },
+      } }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) return { ok: true, status: res.status };
+    const body: any = await res.json().catch(() => ({}));
+    const code = body?.error?.details?.find((d: any) => d?.errorCode)?.errorCode || body?.error?.status;
+    return { ok: false, status: res.status, reason: code || body?.error?.message };
+  } catch (e: any) {
+    return { ok: false, reason: e?.message || 'Request failed' };
+  }
+}
+
+/** Send a notification to every device of this person (iPhones through APNs, Android through FCM). Returns how many were delivered. */
 export async function pushToCustomer(ws: Workspace, customerId: string, alert: { title: string; body: string }, data: Record<string, string>): Promise<number> {
-  const s = apnsOf(ws);
-  if (!s?.enabled || !s.key || !s.keyId || !s.teamId) return 0;
   const devices = (await customerDevicesRepo.list()).filter(d => d.customerId === customerId);
   let delivered = 0;
-  let lastError: string | null = null;
-  for (const d of devices) {
-    const r = await sendOne(s, d, { aps: { alert, sound: 'default', 'thread-id': data.conversationId || 'helpdesk' }, helpdesk: data });
-    if (r.ok) delivered++;
-    else {
-      lastError = `APNs ${r.status || ''} ${r.reason || ''}`.trim();
-      // The app was deleted or the token belongs to another environment: forget it
-      if (r.status === 410 || r.reason === 'BadDeviceToken' || r.reason === 'Unregistered' || r.reason === 'DeviceTokenNotForTopic') {
-        await customerDevicesRepo.delete(d.id).catch(() => {});
+  const apns = apnsOf(ws);
+  const iphones = devices.filter(d => (d.platform || 'ios') === 'ios');
+  if (iphones.length && apns?.enabled && apns.key && apns.keyId && apns.teamId) {
+    let lastError: string | null = null; let ok = 0;
+    for (const d of iphones) {
+      const r = await sendOne(apns, d, { aps: { alert, sound: 'default', 'thread-id': data.conversationId || 'helpdesk' }, helpdesk: data });
+      if (r.ok) ok++;
+      else {
+        lastError = `APNs ${r.status || ''} ${r.reason || ''}`.trim();
+        if (r.status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic'].includes(r.reason || '')) await customerDevicesRepo.delete(d.id).catch(() => {});
       }
     }
+    delivered += ok;
+    await recordResult(ws.id, 'apns', ok ? null : lastError);
   }
-  if (devices.length) await recordResult(ws.id, delivered ? null : lastError);
+  const fcm = fcmOf(ws);
+  const androids = devices.filter(d => d.platform === 'android');
+  if (androids.length && fcm?.enabled && fcm.privateKey && fcm.clientEmail && fcm.projectId) {
+    let lastError: string | null = null; let ok = 0;
+    for (const d of androids) {
+      const r = await sendFcm(fcm, d, alert, data);
+      if (r.ok) ok++;
+      else {
+        lastError = `FCM ${r.status || ''} ${r.reason || ''}`.trim();
+        // The app was uninstalled or the token is no longer valid: forget it
+        if (r.reason === 'UNREGISTERED' || (r.status === 400 && r.reason === 'INVALID_ARGUMENT') || r.status === 404) await customerDevicesRepo.delete(d.id).catch(() => {});
+      }
+    }
+    delivered += ok;
+    await recordResult(ws.id, 'fcm', ok ? null : lastError);
+  }
   return delivered;
 }
 

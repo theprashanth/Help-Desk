@@ -1,0 +1,112 @@
+package com.helpdesk.sdk
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.helpdesk.sdk.ui.MessengerActivity
+
+/**
+ * A signed-in user of your app. [userId] is your own id for them; [userHash] is the HMAC-SHA256 of [userId] made on
+ * your server with a key from Settings › Security › Messenger (required when identity verification is enforced).
+ */
+data class HelpDeskUser(
+    val userId: String,
+    val email: String? = null,
+    val name: String? = null,
+    val phone: String? = null,
+    val userHash: String? = null,
+)
+
+/**
+ * The help desk Messenger for Android.
+ *
+ * ```kotlin
+ * // Application.onCreate
+ * HelpDesk.setup(this, appId = "abc123", server = "https://help.example.com")
+ *
+ * // When someone signs in
+ * HelpDesk.loginUser(HelpDeskUser(userId = "42", email = "asha@example.com", name = "Asha", userHash = hash))
+ *
+ * // Open the Messenger
+ * HelpDesk.present(context)
+ *
+ * // When they sign out
+ * HelpDesk.logout()
+ * ```
+ */
+object HelpDesk {
+    const val sdkVersion = BuildConfig.SDK_VERSION
+
+    @Volatile internal var store: MessengerStore? = null
+
+    /** Call once (e.g. in Application.onCreate) with your App ID and your help desk's address. */
+    @JvmStatic
+    fun setup(context: Context, appId: String, server: String) {
+        store?.shutdown()
+        store = MessengerStore(context, appId, server).also { it.boot() }
+    }
+
+    /** Someone signed in to your app: their conversations follow them across devices. */
+    @JvmStatic
+    fun loginUser(user: HelpDeskUser) { requireSetup()?.login(user) }
+
+    /** Use the Messenger without a signed-in user (the default after [setup]). */
+    @JvmStatic
+    fun loginUnidentifiedUser() { requireSetup()?.login(null) }
+
+    /** Update the signed-in user's name, email or phone. */
+    @JvmStatic
+    fun updateUser(email: String? = null, name: String? = null, phone: String? = null) {
+        val s = requireSetup() ?: return
+        val u = s.user ?: return
+        s.login(u.copy(email = email ?: u.email, name = name ?: u.name, phone = phone ?: u.phone))
+    }
+
+    /** Someone signed out: forget them on this device and start over as a new visitor. */
+    @JvmStatic
+    fun logout() { requireSetup()?.logout() }
+
+    /** Open the Messenger. */
+    @JvmStatic
+    fun present(context: Context) {
+        if (requireSetup() == null) return
+        context.startActivity(Intent(context, MessengerActivity::class.java).apply {
+            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+
+    /** Unread replies across this person's conversations. */
+    @JvmStatic
+    val unreadCount: Int get() = store?.unreadCount?.value ?: 0
+
+    /** Called on the main thread whenever [unreadCount] changes. */
+    @JvmStatic
+    var onUnreadCountChange: ((Int) -> Unit)?
+        get() = store?.onUnreadCountChange
+        set(value) { store?.onUnreadCountChange = value }
+
+    // ── Push notifications (Firebase Cloud Messaging) ──
+
+    /** Pass the FCM registration token (FirebaseMessagingService.onNewToken, or FirebaseMessaging.getInstance().token). */
+    @JvmStatic
+    fun setPushToken(token: String) { requireSetup()?.setPushToken(token) }
+
+    /** Is this push from the help desk? (Check RemoteMessage.data before handling your own.) */
+    @JvmStatic
+    fun isHelpDeskPush(data: Map<String, String>): Boolean = data["helpdesk"] == "1"
+
+    /** Open the Messenger at the conversation a help desk push is about. Returns false for other pushes. */
+    @JvmStatic
+    fun handlePush(context: Context, data: Map<String, String>): Boolean {
+        if (!isHelpDeskPush(data)) return false
+        val s = requireSetup() ?: return false
+        s.openRequest.value = data["conversationId"]
+        present(context)
+        return true
+    }
+
+    private fun requireSetup(): MessengerStore? = store ?: run {
+        Log.w("HelpDesk", "Call HelpDesk.setup(context, appId, server) first.")
+        null
+    }
+}

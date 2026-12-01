@@ -4,7 +4,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { logAudit } from '../services/audit';
 import { workspaceIdOf } from './workspace';
-import { apnsOf, isApnsToken, registerCustomerDevice, removeCustomerDevice, pushToCustomer, customerDevicesRepo } from '../services/customerPush';
+import { apnsOf, fcmOf, isApnsToken, isFcmToken, registerCustomerDevice, removeCustomerDevice, pushToCustomer, customerDevicesRepo } from '../services/customerPush';
 
 /**
  * POST /api/messenger/push-token (public, from the iOS SDK) { customerId, token, bundleId, sandbox, remove? }
@@ -12,10 +12,13 @@ import { apnsOf, isApnsToken, registerCustomerDevice, removeCustomerDevice, push
  */
 export async function registerPushToken(req: AuthenticatedRequest, res: Response) {
   const { customerId, token, bundleId, sandbox, remove } = req.body || {};
+  const platform = req.body?.platform === 'android' ? 'android' : 'ios';
   if (typeof customerId !== 'string' || !customerId || req.headers['x-customer-id'] !== customerId) {
     return res.status(403).json({ error: 'Not allowed' });
   }
-  if (!isApnsToken(token)) return res.status(400).json({ error: 'token must be an APNs device token (hex)' });
+  if (platform === 'ios' ? !isApnsToken(token) : !isFcmToken(token)) {
+    return res.status(400).json({ error: platform === 'ios' ? 'token must be an APNs device token (hex)' : 'token must be an FCM registration token' });
+  }
   try {
     if (remove === true || remove === 'true') {
       await removeCustomerDevice(customerId, token);
@@ -24,7 +27,7 @@ export async function registerPushToken(req: AuthenticatedRequest, res: Response
     // Only real contacts get devices (a brand-new visitor registers again after their first message)
     if (!(await RepositoryFactory.getCustomerRepository().findById(customerId))) return res.json({ ok: true, pending: true });
     const bundle = typeof bundleId === 'string' ? bundleId.trim().slice(0, 200) : undefined;
-    await registerCustomerDevice(customerId, token, { bundleId: bundle, sandbox: sandbox === true });
+    await registerCustomerDevice(customerId, token, { platform, bundleId: bundle, sandbox: platform === 'ios' && sandbox === true });
     return res.json({ ok: true });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -100,4 +103,63 @@ export async function testMobilePush(req: AuthenticatedRequest, res: Response) {
   const delivered = await pushToCustomer(ws, customerId, { title: ws.name, body: 'Test notification from your help desk' }, { test: 'true' });
   const after = apnsOf(await RepositoryFactory.getWorkspaceRepository().findById(ws.id));
   return res.json({ delivered, error: delivered ? null : after?.lastError || 'This contact has no iOS devices registered' });
+}
+
+// ── Android (Firebase Cloud Messaging) ──
+
+const fcmView = (f: ReturnType<typeof fcmOf>, devices: number) => ({
+  configured: !!(f?.privateKey && f.clientEmail && f.projectId),
+  enabled: !!f?.enabled,
+  projectId: f?.projectId || '',
+  clientEmail: f?.clientEmail || '',
+  updatedAt: f?.updatedAt || null,
+  lastError: f?.lastError || null,
+  lastSentAt: f?.lastSentAt || null,
+  devices,
+});
+const androidDevices = async () => (await customerDevicesRepo.list()).filter(d => d.platform === 'android').length;
+
+/** GET /api/messenger/push/android — admins: the FCM settings (never the private key). */
+export async function getAndroidPush(req: AuthenticatedRequest, res: Response) {
+  const ws = await RepositoryFactory.getWorkspaceRepository().findById(workspaceIdOf(req));
+  return res.json(fcmView(fcmOf(ws), await androidDevices()));
+}
+
+/**
+ * PUT /api/messenger/push/android — admins: { serviceAccount?: <the JSON file's text>, enabled? }.
+ * The service account comes from Firebase console › Project settings › Service accounts › Generate new private key.
+ */
+export async function saveAndroidPush(req: AuthenticatedRequest, res: Response) {
+  const repo = RepositoryFactory.getWorkspaceRepository();
+  const ws = await repo.findById(workspaceIdOf(req));
+  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  const current = fcmOf(ws);
+  let next = current ? { ...current } : null;
+  const raw = req.body?.serviceAccount;
+  if (typeof raw === 'string' && raw.trim()) {
+    let sa: any;
+    try { sa = JSON.parse(raw); } catch { return res.status(400).json({ error: 'That isn’t a service account file. Upload the JSON file Firebase gave you.' }); }
+    if (sa?.type !== 'service_account' || typeof sa.project_id !== 'string' || typeof sa.client_email !== 'string' || typeof sa.private_key !== 'string') {
+      return res.status(400).json({ error: 'That JSON isn’t a Firebase service account (it needs project_id, client_email and private_key).' });
+    }
+    try { crypto.createPrivateKey(sa.private_key); } catch { return res.status(400).json({ error: 'The private key in that file isn’t valid.' }); }
+    next = { projectId: sa.project_id, clientEmail: sa.client_email, privateKey: sa.private_key, enabled: true };
+  }
+  if (!next) return res.status(400).json({ error: 'Upload your Firebase service account file' });
+  if (typeof req.body?.enabled === 'boolean') next.enabled = req.body.enabled;
+  const fcm = { ...next, updatedAt: new Date().toISOString(), lastError: null };
+  await repo.update(ws.id, { mobilePush: { ...(ws.mobilePush || {}), fcm } });
+  await logAudit(req, 'messenger.push_settings', `${current ? 'Changed' : 'Set up'} Android push notifications (${fcm.projectId})${typeof raw === 'string' && raw.trim() ? ', new service account' : ''}`);
+  return res.json(fcmView(fcm, await androidDevices()));
+}
+
+/** DELETE /api/messenger/push/android — admins: forget the service account. */
+export async function deleteAndroidPush(req: AuthenticatedRequest, res: Response) {
+  const repo = RepositoryFactory.getWorkspaceRepository();
+  const ws = await repo.findById(workspaceIdOf(req));
+  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  const { fcm: _gone, ...rest } = ws.mobilePush || {};
+  await repo.update(ws.id, { mobilePush: rest });
+  await logAudit(req, 'messenger.push_settings', 'Removed the Android push notification service account');
+  return res.json(fcmView(null, await androidDevices()));
 }

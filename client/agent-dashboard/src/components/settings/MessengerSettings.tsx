@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import MobilePushCard from './MobilePushCard';
+import MobilePushCard, { AndroidPushCard } from './MobilePushCard';
 import {
   AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
   ShieldCheck, Smartphone, Trash2, X, Plus, MessageSquare as MessageSquareIcon, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
@@ -1845,6 +1845,26 @@ if HelpDesk.isHelpDeskPush(userInfo) { HelpDesk.handlePush(userInfo) }
 // Sign out
 HelpDesk.logout()`;
 
+  const nativeAndroidSnippet = `import com.helpdesk.sdk.HelpDesk
+import com.helpdesk.sdk.HelpDeskUser
+
+// Application.onCreate
+HelpDesk.setup(this, appId = "${data?.appId || 'YOUR_APP_ID'}", server = "${BACKEND_URL}")
+
+// After your user signs in (userHash comes from your server)
+HelpDesk.loginUser(HelpDeskUser(userId = user.id, email = user.email, name = user.name, userHash = userHash))
+
+// Open the Messenger
+HelpDesk.present(context)
+
+// Push notifications (your FirebaseMessagingService)
+override fun onNewToken(token: String) = HelpDesk.setPushToken(token)
+// When a notification is tapped (intent extras from FCM)
+HelpDesk.handlePush(this, extrasAsMap)
+
+// Sign out
+HelpDesk.logout()`;
+
   const renderMobile = () => data && (
     <div className="flex flex-col gap-4 max-w-4xl">
       <div className="ic-card p-8 flex flex-col gap-4">
@@ -1860,11 +1880,24 @@ HelpDesk.logout()`;
 
       <MobilePushCard isAdmin={isAdmin} />
 
+      <div className="ic-card p-8 flex flex-col gap-4">
+        <div>
+          <h3 className="ic-section-title">Native Android SDK <span className="ic-badge ml-1 align-middle">Recommended</span></h3>
+          <p className="text-[14px] text-muted mt-1 leading-relaxed">
+            The same Messenger for Android 7+ (Kotlin, Jetpack Compose): home, conversations, chat flow, tickets, help center, ratings and push notifications.
+            Add the <code className="font-mono text-[13px]">helpdesk</code> library (sdk/android), then:
+          </p>
+        </div>
+        <CodeBox code={nativeAndroidSnippet} title="MyApplication.kt" />
+      </div>
+
+      <AndroidPushCard isAdmin={isAdmin} />
+
       <div className="ic-card p-8 flex flex-col gap-5">
         <div>
           <h3 className="ic-section-title">Or: the web Messenger in a WebView</h3>
           <p className="text-[14px] text-muted mt-1">
-            For Android and React Native (until their SDKs ship), open the hosted Messenger page in a WebView. Your app appears under Overview the first time it loads, named by its bundle id.
+            For React Native or a quick start, open the hosted Messenger page in a WebView. Your app appears under Overview the first time it loads, named by its bundle id.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-[180px_minmax(0,1fr)] gap-3">
