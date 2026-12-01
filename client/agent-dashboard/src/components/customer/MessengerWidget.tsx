@@ -151,12 +151,22 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   // returns a conversation to the customer it belongs to.
   const guestIdRef = useRef('');
   useEffect(() => { guestIdRef.current = guestId; }, [guestId]);
+  // Settings › Brands: which brand this Messenger is for, from boot's brand_id or the website it's on
+  // (a ?brand= link to the hosted Messenger works too). The server falls back to the default brand.
+  const brandRef = useRef<{ id: string; host: string }>({ id: new URLSearchParams(window.location.search).get('brand') || '', host: '' });
+  const [brandKey, setBrandKey] = useState('');
+  const setBrand = (next: { id?: string; host?: string }) => {
+    brandRef.current = { id: next.id ?? brandRef.current.id, host: next.host ?? brandRef.current.host };
+    setBrandKey(`${brandRef.current.id}|${brandRef.current.host}`);
+  };
   const api = useCallback((path: string, init: RequestInit = {}) => fetch(`${BACKEND_URL}${path}`, {
     ...init,
     headers: {
       ...((init.headers as Record<string, string>) || {}),
       'X-Workspace-Id': appId,
       ...(guestIdRef.current ? { 'X-Customer-Id': guestIdRef.current } : {}),
+      ...(brandRef.current.id ? { 'X-Brand-Id': brandRef.current.id } : {}),
+      ...(brandRef.current.host ? { 'X-Host': brandRef.current.host } : {}),
     },
   }), [appId]);
   const [guestName, setGuestName] = useState('');
@@ -383,7 +393,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     socket?.on('chatflow:updated', load); // an admin published a new version of the chat flow
     socket?.on('availability:changed', load); // a teammate went Away / came back / signed in or out
     return () => { cancelled = true; if (interval) clearInterval(interval); socket?.off('chatflow:updated', load); socket?.off('availability:changed', load); };
-  }, [isOpen, api, socket]);
+  }, [isOpen, api, socket, brandKey]);
 
   // Appearance from Settings > Messenger Live Chat (server); local dashboard settings only as a fallback
   const look = {
@@ -559,10 +569,12 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         parentOriginRef.current = e.origin; // the browser guarantees this is the real host site
         hostPageRef.current = { host: new URL(e.origin).host, url: typeof page?.url === 'string' ? page.url : e.origin };
         setHostUrl(hostPageRef.current.url);
+        setBrand({ host: hostPageRef.current.host, id: typeof settings?.brand_id === 'string' ? settings.brand_id.slice(0, 60) : '' });
         setIdentity(identityFromSettings(settings));
         setBooted(true);
       } else if (type === 'update') {
         if (settings) setIdentity(prev => ({ ...prev, ...identityFromSettings(settings) }));
+        if (typeof settings?.brand_id === 'string') setBrand({ id: settings.brand_id.slice(0, 60) });
         if (typeof page?.url === 'string') setHostUrl(page.url);
       } else if (type === 'page') {
         if (typeof page?.url === 'string') setHostUrl(page.url); // the host page navigated (single-page apps)

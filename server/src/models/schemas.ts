@@ -12,6 +12,7 @@ export interface IWorkspaceDoc extends Document<string> {
   security?: any;
   identitySecrets?: any[];
   apiTokens?: any[];
+  brands?: any[];
   attachmentPolicy?: any;
   assignment?: any;
   replyTime?: string;
@@ -78,6 +79,7 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   security: { type: Schema.Types.Mixed },
   identitySecrets: { type: [Schema.Types.Mixed], default: undefined },
   apiTokens: { type: [Schema.Types.Mixed], default: undefined },
+  brands: { type: [Schema.Types.Mixed], default: undefined },
   attachmentPolicy: { type: Schema.Types.Mixed },
   assignment: { type: Schema.Types.Mixed }
 }, { timestamps: true });
@@ -236,6 +238,7 @@ export interface IConversationDoc extends Document<string> {
   participantThreadIds?: string[];
   publicNotice?: string;
   ticketTypeId?: string;
+  brandId?: string;
   ticketFields?: any;
   aiAgent?: any;
 }
@@ -280,6 +283,7 @@ export const ConversationSchema = new Schema<IConversationDoc>({
   participantThreadIds: { type: [String], default: undefined },
   publicNotice: { type: String },
   ticketTypeId: { type: String },
+  brandId: { type: String },
   ticketFields: { type: Schema.Types.Mixed },
   aiAgent: { type: Schema.Types.Mixed }
 }, { timestamps: true });

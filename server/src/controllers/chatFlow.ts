@@ -1,3 +1,4 @@
+import { brandForRequest } from '../services/brands';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
@@ -190,6 +191,7 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     const conv = await convRepo.create({
       customer, status: 'resolved', priority: 'none', category: 'general',
       unreadCountAgent: 0, unreadCountCustomer: 0, bot,
+      ...(brandForRequest(ws, req) ? { brandId: brandForRequest(ws, req)!.id } : {}),
     });
 
     // Transcript: welcome, each question + answer, then the main menu

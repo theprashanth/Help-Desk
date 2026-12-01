@@ -1,3 +1,4 @@
+import { brandForRequest } from '../services/brands';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
@@ -54,6 +55,8 @@ export async function getTickets(req: AuthenticatedRequest, res: Response) {
     if (wanted) list = list.filter(c => wanted.includes(inboxStatus(c)));
     // Team inbox view
     if (typeof req.query.team === 'string' && req.query.team) list = list.filter(c => c.teamId === req.query.team);
+    // Settings › Brands: ?brand=<id>, or ?brand=default for conversations without one
+    if (typeof req.query.brand === 'string' && req.query.brand) list = list.filter(c => (req.query.brand === 'default' ? !c.brandId : c.brandId === req.query.brand));
     // Mentions view: conversations with a note that mentions you
     if (req.query.mentions === 'me' && req.user) {
       const ids = await mentionedConversationIds(req.user.id);
@@ -178,8 +181,10 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
     const route = aiAgent ? { assignedAgentId: undefined, teamId: undefined, reason: undefined } as Awaited<ReturnType<typeof routeNewConversation>> : await routeNewConversation();
     const assignedAgentId = route.assignedAgentId;
 
+    const brand = brandForRequest(await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace'), req);
     const newConv = await convRepo.create({
       customer,
+      ...(brand ? { brandId: brand.id } : {}),
       status: 'open',
       priority: priority || 'none',
       category: category || 'general',
@@ -923,9 +928,12 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
     const byAgent: Record<string, number> = {};
     const byKind: Record<string, number> = { conversation: 0, ticket: 0, issue: 0 };
     const byTeam: Record<string, number> = {};
+    const byBrand: Record<string, number> = {};
     for (const c of open) {
       if (c.assignedAgentId) byAgent[c.assignedAgentId] = (byAgent[c.assignedAgentId] || 0) + 1;
       if (c.teamId) byTeam[c.teamId] = (byTeam[c.teamId] || 0) + 1;
+      const b = c.brandId || 'default';
+      byBrand[b] = (byBrand[b] || 0) + 1;
       byKind[c.kind || 'conversation'] = (byKind[c.kind || 'conversation'] || 0) + 1;
     }
     // Mentions: conversations mentioning you, and how many mentions arrived since you last looked
@@ -949,6 +957,7 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
       byAgent,
       byKind,
       byTeam,
+      byBrand,
       // Chat-flow bot chats that never reached a person (they don't show in the views above)
       bot: {
         active: all.filter(c => c.bot && (c.bot.state === 'menu' || c.bot.state === 'confirm')).length,

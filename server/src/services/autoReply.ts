@@ -1,3 +1,4 @@
+import { brandedWorkspace } from './brands';
 import { RepositoryFactory } from '../repositories/factory';
 import { SocketService } from './socket';
 import { isOpenAt, nextOpening, isValidTimeZone } from './officeHours';
@@ -41,7 +42,7 @@ export function buildReplyNotice(ws: Workspace | null, now: Date = new Date()): 
  */
 export async function sendReplyTimeNotice(conv: Conversation, workspaceId: string): Promise<void> {
   try {
-    const ws = await RepositoryFactory.getWorkspaceRepository().findById(workspaceId);
+    const ws = brandedWorkspace(await RepositoryFactory.getWorkspaceRepository().findById(workspaceId), conv);
     if (ws && ws.replyTimeNotice === false) return;
     const msg = await RepositoryFactory.getMessageRepository().create({
       conversationId: conv.id,

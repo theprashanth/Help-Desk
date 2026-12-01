@@ -1,3 +1,4 @@
+import { brandForRequest, brandedLook } from '../services/brands';
 import { attachmentPolicyOf } from '../services/securityPolicies';
 import { appIdOf } from '../services/appId';
 import { liveChatFlow } from '../services/chatFlow';
@@ -115,13 +116,15 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
     } catch {
       onlineAgents = [];
     }
+    const brand = brandForRequest(ws, req);
     return res.json({
       id: ws.id,
-      name: (ws.customerFacingName || '').trim() || ws.name,
+      name: brand?.name || (ws.customerFacingName || '').trim() || ws.name,
+      ...(brand ? { brandId: brand.id } : {}),
       showAttribution: ws.showAttribution !== false,
       attributionText: (ws.attributionText || '').trim() || DEFAULT_ATTRIBUTION,
-      messenger: appearanceOf(ws),
-      chatFlow: (() => { const live = liveChatFlow(ws); return live ? { ...live.flow, version: live.version } : null; })(),
+      messenger: brandedLook(appearanceOf(ws), brand),
+      chatFlow: (() => { const live = liveChatFlow(ws); return live ? { ...live.flow, ...(brand ? { botName: brand.name } : {}), version: live.version } : null; })(),
       replyTime: ws.replyTime || null,
       replyTimeNotice: ws.replyTimeNotice !== false,
       // Settings › Security › Attachments: which Messenger buttons customers get

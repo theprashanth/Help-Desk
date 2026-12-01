@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAutoAway } from '../../lib/autoAway';
 import { useStore } from '../../store/useStore';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { brandNameOf } from '../../lib/brands';
 import { tabFromPath, pathForTab, settingsPath } from '../../lib/agentRoutes';
 import InboxList from '../../components/agent/InboxList';
 import ChatWindow from '../../components/agent/ChatWindow';
@@ -270,6 +271,8 @@ export const Inbox: React.FC = () => {
     if (activeTab === 'unassigned') return 'Unassigned';
     if (activeTab.startsWith('agent:')) return agents.find(a => a.id === activeTab.slice(6))?.name || 'Teammate';
     if (activeTab.startsWith('kind:')) return KIND_LABELS[activeTab.slice(5)] || 'Inbox';
+    if (activeTab === 'brand:default') return useStore.getState().workspaceName || 'Default brand';
+    if (activeTab.startsWith('brand:')) return brandNameOf(activeTab.slice(6)) || 'Brand';
     if (activeTab.startsWith('team:')) return useStore.getState().teams.find(t => t.id === activeTab.slice(5))?.name || 'Team inbox';
     if (activeTab === 'bot') return 'All bot chats';
     if (activeTab === 'ai') return 'AI Agent';
