@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { SocketService } from '../services/socket';
 import { Conversation, Customer, Tag, SavedReply, MacroActions } from '../../../shared/src/types';
-import { recordEvent, recordUpdateEvents, getActor } from '../services/events';
+import { recordEvent, recordUpdateEvents, getActor, postCustomerStateLine } from '../services/events';
 import { refreshSla } from '../services/sla';
 import { routeNewConversation, teamsRepo, pickFromTeam } from '../services/teams';
 import { companiesRepo, cleanAttributeValues } from './org';
@@ -963,6 +963,9 @@ export async function convertToTicket(req: AuthenticatedRequest, res: Response) 
     const actor = await getActor(req);
     await recordEvent(conv.id, 'tickets', `${actor?.name || 'A teammate'} converted this conversation into a ticket`, actor,
       { field: 'kind', from: 'conversation', to: 'ticket' });
+    // The ticket's first state, in the timeline and in the customer's chat
+    await recordEvent(conv.id, 'status', `${actor?.name || 'A teammate'} set state to Submitted`, actor, { field: 'status', from: conv.status, to: 'submitted' });
+    await postCustomerStateLine(updated, conv.status, 'submitted');
     import('../services/email').then(m => m.sendTicketUpdate(updated, 'created')).catch(() => {});
     return res.json(updated);
   } catch (err: any) {

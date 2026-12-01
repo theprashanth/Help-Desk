@@ -1507,7 +1507,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
                           : st === 'waiting'
                           ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
-                          : st === 'open'
+                          : st === 'open' || st === 'submitted'
                           ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300'
                           : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
                         return (

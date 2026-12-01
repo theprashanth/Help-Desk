@@ -47,6 +47,7 @@ export async function recordEvent(
 
 /** Customer-visible state lines, shown in the Messenger unless Settings › General turns them off. */
 const CUSTOMER_STATE_TEXT: Record<string, string> = {
+  submitted: 'Ticket submitted',
   open: 'Ticket in progress',
   waiting: 'Waiting on you',
   resolved: 'Ticket resolved',
@@ -105,6 +106,7 @@ export async function requestRating(conv: Conversation): Promise<void> {
 }
 
 const STATE_LABELS: Record<string, string> = {
+  submitted: 'Submitted',
   open: 'In progress',
   waiting: 'Waiting on customer',
   resolved: 'Resolved',
@@ -123,10 +125,19 @@ export async function recordUpdateEvents(before: Conversation, after: Conversati
   const who = actor?.name || 'System';
   const id = after.id;
 
+  // Ticket state as people see it: "Submitted" is stored as status open + ticketSubmitted
+  const stateOf = (c: Conversation) => (c.kind === 'ticket' && c.ticketSubmitted && c.status === 'open' ? 'submitted' : c.status);
+  const fromState = stateOf(before), toState = stateOf(after);
+  if (fromState !== toState && before.status === after.status) {
+    // Submitted ⇄ In progress: same stored status, still a state change
+    await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
+      { field: 'status', from: fromState, to: toState });
+    await postCustomerStateLine(after, fromState, toState);
+  }
   if (before.status !== after.status) {
-    await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[after.status] || after.status}`, actor,
-      { field: 'status', from: before.status, to: after.status });
-    await postCustomerStateLine(after, before.status, after.status);
+    await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
+      { field: 'status', from: fromState, to: toState });
+    await postCustomerStateLine(after, fromState, toState);
     if (after.status === 'resolved') await requestRating(after);
     // Settings › Email: customer tickets email their owner when they need a reply or are resolved
     if (after.status === 'waiting' || after.status === 'resolved') {
