@@ -2,8 +2,10 @@ import React, { useRef, useState } from 'react';
 import {
   Plus, Search, PenLine, Users, UserX, BarChart3, ChevronDown, ChevronRight,
   MessageSquare, Ticket, Wrench, Bot, CheckCircle2, MessagesSquare, AtSign, UsersRound
-, Sparkles } from 'lucide-react';
+, Sparkles, Store } from 'lucide-react';
 import { useTeams } from '../../lib/teams';
+import { useBrands } from '../../lib/brands';
+import { useStore } from '../../store/useStore';
 import { Agent } from '../../../../../shared/src/types';
 
 export interface InboxCounts {
@@ -15,6 +17,7 @@ export interface InboxCounts {
   byAgent: Record<string, number>;
   byKind: Record<string, number>;
   byTeam?: Record<string, number>;
+  byBrand?: Record<string, number>;
   bot?: { active: number; resolved: number };
   ai?: { active: number; resolved: number; handoff: number };
   mentions?: { unread: number; conversationIds: string[] };
@@ -57,6 +60,9 @@ export const InboxNavPanel: React.FC<Props> = ({
   const [viewsOpen, setViewsOpen] = useState(true);
   const [teamsOpen, setTeamsOpen] = useState(true);
   const teams = useTeams();
+  const brands = useBrands();
+  const workspaceName = useStore(s => s.workspaceName);
+  const [brandsOpen, setBrandsOpen] = useState(true);
   const [botOpen, setBotOpen] = useState(true);
 
   const closeMenus = () => { setCreateOpen(false); setTicketMenuOpen(false); setTypeQuery(''); };
@@ -192,6 +198,19 @@ export const InboxNavPanel: React.FC<Props> = ({
             {teamsOpen && teams.map(t => item(`team:${t.id}`, t.name,
               t.emoji ? <span className="text-[15px] leading-none">{t.emoji}</span> : <UsersRound className="w-[16px] h-[16px]" />,
               counts?.byTeam?.[t.id] ?? 0))}
+          </>
+        )}
+
+        {/* Brand inboxes (Settings › Brands): only once there's more than the default brand */}
+        {brands.length > 0 && (
+          <>
+            <button onClick={() => setBrandsOpen(o => !o)} className="ic-nav-group mt-3 hover:bg-ink/[0.03] rounded-lg">
+              <span>Brands</span>
+              {brandsOpen ? <ChevronDown className="w-4 h-4 text-muted" /> : <ChevronRight className="w-4 h-4 text-muted" />}
+            </button>
+            {brandsOpen && [{ id: 'default', name: workspaceName || 'Default brand', themeColor: undefined as string | undefined }, ...brands].map(b => item(`brand:${b.id}`, b.name,
+              b.themeColor ? <span className="w-[12px] h-[12px] rounded-full mx-[2px]" style={{ background: b.themeColor }} /> : <Store className="w-[16px] h-[16px]" />,
+              counts?.byBrand?.[b.id] ?? 0))}
           </>
         )}
 

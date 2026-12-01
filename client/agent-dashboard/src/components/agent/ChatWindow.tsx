@@ -36,6 +36,7 @@ import SlaChip from '../ui/SlaChip';
 import { useAiStatus } from '../../lib/aiFeatures';
 import { applyMacroActions, describeMacroActions, hasMacroActions } from '../../lib/macros';
 import { API_URL } from '../../lib/config';
+import { useBrands } from '../../lib/brands';
 
 // Ticket states offered by the "Update ticket state" palette (values are the existing statuses)
 const TICKET_STATES: {
@@ -276,6 +277,8 @@ export const ChatWindow: React.FC = () => {
   const [collision, setCollision] = useState<{ who: string; kind: 'typing' | 'replied'; at?: string; text?: string; files?: Attachment[] } | null>(null);
   // Settings › Inbox › Assignments › Teammate presence (on by default): off = nobody's shown viewing or typing
   const showPresence = useAssignmentSettings()?.showPresence !== false;
+  const brands = useBrands();
+  const brand = ticket?.brandId ? brands.find(b => b.id === ticket.brandId) : undefined;
   const presenceAll = useStore((state) => (activeConversationId ? state.presence[activeConversationId] : undefined));
   const presenceHere = showPresence ? presenceAll : undefined;
   // AI (Settings › AI assistant): suggested replies, translation in/out, originals shown on demand
@@ -1293,6 +1296,12 @@ export const ChatWindow: React.FC = () => {
           <span className="inline-flex items-center h-7 px-2.5 rounded-full bg-subtle font-medium text-ink tabular-nums shrink-0">
             {ticket.ticketNumber}
           </span>
+          {brand && (
+            <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-subtle text-ink shrink-0" title="Brand (Settings › Brands)">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: brand.themeColor || 'currentColor' }} />
+              {brand.name}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full bg-subtle text-ink min-w-0 max-w-[260px]">
             <span className="w-5 h-5 rounded-full bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-200 text-[11px] font-semibold flex items-center justify-center shrink-0 uppercase">
               {ticket.customer.name.charAt(0) || 'G'}

@@ -1,3 +1,4 @@
+import { brandedWorkspace } from './brands';
 import { publicApiUrl } from './publicUrl';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
@@ -128,7 +129,7 @@ export const repliesByEmail = (conv: Conversation) =>
  */
 export async function deliverAgentReply(conv: Conversation, msg: Message): Promise<void> {
   if (msg.isInternalNote || !repliesByEmail(conv)) return;
-  const ws = await RepositoryFactory.getWorkspaceRepository().findById(conv.workspaceId || tenantStorage.getStore() || 'default_workspace');
+  const ws = brandedWorkspace(await RepositoryFactory.getWorkspaceRepository().findById(conv.workspaceId || tenantStorage.getStore() || 'default_workspace'), conv);
   if (!ws) return;
   const viaEmail = conv.channel === 'email' && !!conv.email?.address;
   const participants = (conv.participants || []).filter(a => a !== conv.email?.address);
@@ -424,14 +425,15 @@ async function sendMissedReplyAlerts(ws: Workspace): Promise<void> {
     const to = conv?.customer.email;
     if (!conv || !to || conv.channel === 'email' || conv.mergedInto || conv.sharing === 'internal' || conv.kind === 'issue') continue;
     if (customerOnline(conv.customer.id)) continue;
-    const brand = ws.customerFacingName?.trim() || ws.name;
+    const bws = brandedWorkspace(ws, conv);
+    const brand = bws.customerFacingName?.trim() || bws.name;
     const subject = `New reply from ${brand} ${tagFor(conv)}`;
     const blocks = list.map(m => `<p style="margin:0 0 4px;font-size:13px;color:#777">${esc(m.sender.name)}</p><div style="font-size:15px;line-height:1.55;margin-bottom:14px">${textToHtml(m.content)}</div>`).join('');
     try {
       const id = await sendMail(ws, {
         to, subject,
         text: `${list.map(m => `${m.sender.name}:\n${plainText(m.content)}`).join('\n\n')}\n\nReply to this email to continue the conversation.`,
-        html: layout(ws, `<p style="margin:0 0 16px;font-size:15px">Hi ${esc(conv.customer.name.split(' ')[0] || 'there')}, you have a new reply:</p>${blocks}<p style="margin-top:20px;font-size:13px;color:#777">Reply to this email to continue the conversation.</p>`),
+        html: layout(bws, `<p style="margin:0 0 16px;font-size:15px">Hi ${esc(conv.customer.name.split(' ')[0] || 'there')}, you have a new reply:</p>${blocks}<p style="margin-top:20px;font-size:13px;color:#777">Reply to this email to continue the conversation.</p>`),
       });
       const at = new Date().toISOString();
       for (const m of list) await RepositoryFactory.getMessageRepository().update(m.id, { metadata: { ...(m.metadata || {}), emailAlertAt: at } });
@@ -444,7 +446,7 @@ async function sendMissedReplyAlerts(ws: Workspace): Promise<void> {
 /** Closing a Messenger conversation emails the customer its transcript (Settings › Email). */
 export async function sendTranscript(conv: Conversation): Promise<void> {
   try {
-    const ws = await RepositoryFactory.getWorkspaceRepository().findById(tenantStorage.getStore() || 'default_workspace');
+    const ws = brandedWorkspace(await RepositoryFactory.getWorkspaceRepository().findById(tenantStorage.getStore() || 'default_workspace'), conv);
     const e = emailSettingsOf(ws);
     const to = conv.customer.email;
     if (!ws || !canSend(e) || e.transcripts === false || !to || conv.channel === 'email' || conv.mergedInto || conv.kind === 'issue' || conv.sharing === 'internal') return;
@@ -495,7 +497,7 @@ const TICKET_EMAIL = {
  */
 export async function sendTicketUpdate(conv: Conversation, event: keyof typeof TICKET_EMAIL): Promise<void> {
   if (conv.kind !== 'ticket' || conv.sharing === 'internal' || conv.mergedInto) return;
-  const ws = await RepositoryFactory.getWorkspaceRepository().findById(conv.workspaceId || tenantStorage.getStore() || 'default_workspace');
+  const ws = brandedWorkspace(await RepositoryFactory.getWorkspaceRepository().findById(conv.workspaceId || tenantStorage.getStore() || 'default_workspace'), conv);
   if (!ws) return;
   const e = emailSettingsOf(ws);
   if (!canSend(e) || e.ticketUpdates === false) return;

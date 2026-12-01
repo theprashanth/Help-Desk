@@ -60,6 +60,7 @@ export interface Workspace {
   aiAgent?: Partial<AiAgentSettings>; // Settings › AI Agent (off by default)
   security?: WorkspaceSecurity;       // Settings › Security › Workspace
   identitySecrets?: IdentitySecretKey[]; // Settings › Security › Messenger (replaces identitySecret)
+  brands?: Brand[];                  // Settings › Brands (empty = one brand, the Messenger settings)
   apiTokens?: ApiToken[];            // Settings › Developers › REST API access tokens (hashes only)
   attachmentPolicy?: AttachmentPolicy;   // Settings › Security › Attachments
   assignment?: AssignmentSettings;       // Settings › Inbox › Assignments
@@ -173,6 +174,22 @@ export interface SnoozePreset {
 }
 
 export type IntegrationEvent = 'conversation.created' | 'message.customer' | 'message.agent' | 'conversation.state_changed';
+
+/**
+ * Settings › Brands: another brand served from this workspace. Its Messenger shows the brand's own name,
+ * colour, logo and texts (anything unset falls back to the Messenger settings). The Messenger picks a
+ * brand from ChaiShots('boot', { brand_id }) or, failing that, from the website's domain.
+ */
+export interface Brand {
+  id: string;
+  name: string;              // shown to customers and on conversations
+  themeColor?: string;
+  logoUrl?: string;
+  greeting?: string;
+  welcome?: string;
+  domains: string[];         // e.g. ["shop.example.com"]; subdomains match too
+  createdAt: string;
+}
 
 /** Settings › Developers: a REST API access token. Only a hash of the secret is stored. */
 export interface ApiToken {
@@ -454,6 +471,7 @@ export interface Conversation {
   createdByAgentId?: string;      // set when a teammate creates it manually
   attributes?: { platforms?: string[]; rootCause?: string };
   ticketTypeId?: string;           // tickets: Settings › Ticket types
+  brandId?: string;                // Settings › Brands: the brand the customer wrote to
   ticketFields?: TicketFieldValues; // tickets: values of that type's fields
   sharing?: 'shared' | 'internal'; // tickets: visible to the customer or internal only
   linkedIssueId?: string;          // conversations/tickets: the tracker issue this report belongs to

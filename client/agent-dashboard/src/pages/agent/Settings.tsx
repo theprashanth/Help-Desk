@@ -27,6 +27,7 @@ import OutboundSettings from '../../components/settings/OutboundSettings';
 import PeopleDataSettings from '../../components/settings/PeopleDataSettings';
 import TicketTypesSettings from '../../components/settings/TicketTypesSettings';
 import DevelopersSettings from '../../components/settings/DevelopersSettings';
+import BrandsSettings from '../../components/settings/BrandsSettings';
 import AuditLogSettings from '../../components/settings/AuditLogSettings';
 import GeneralSettings from '../../components/settings/GeneralSettings';
 import IntegrationsSettings from '../../components/settings/IntegrationsSettings';
@@ -41,10 +42,10 @@ import { API_URL } from '../../lib/config';
 
 const BACKEND_URL = API_URL;
 
-type Section = 'home' | 'security' | 'assignments' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'ticketTypes' | 'developers' | 'audit' | 'email' | 'help' | 'outbound';
+type Section = 'home' | 'security' | 'assignments' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'ticketTypes' | 'developers' | 'brands' | 'audit' | 'email' | 'help' | 'outbound';
 
 // Pages that render their own header/tabs/scroll area (components/settings/*)
-const SELF_CONTAINED: Section[] = ['ticketTypes', 'developers', 'aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security', 'assignments'];
+const SELF_CONTAINED: Section[] = ['ticketTypes', 'developers', 'brands', 'aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security', 'assignments'];
 
 const SECTION_TITLES: Record<Section, string> = {
   home: 'Home',
@@ -61,6 +62,7 @@ const SECTION_TITLES: Record<Section, string> = {
   peopleData: 'People data',
   ticketTypes: 'Ticket types',
   developers: 'Developers',
+  brands: 'Brands',
   audit: 'Audit log',
   security: 'Security',
   assignments: 'Assignments',
@@ -316,7 +318,7 @@ export const Settings: React.FC = () => {
             { icon: Shield, label: 'Security', desc: 'Two-factor sign-in, IP allowlist, sessions, Messenger identity verification and attachments', target: 'security' as Section },
             { icon: Calendar, label: 'Office Hours', desc: 'Set your support availability', target: 'officeHours' as Section },
             { icon: Languages, label: 'Multilingual', desc: 'Show the Messenger in each visitor’s language', target: 'multilingual' as Section },
-            { icon: Globe, label: 'Brands', desc: 'Manage your brand identity', target: 'home' as Section, soon: true },
+            { icon: Globe, label: 'Brands', desc: 'Several brands in one inbox, each with its own Messenger look', target: 'brands' as Section },
             { icon: Activity, label: 'Teammates', desc: 'Invite and manage agents', target: 'teammates' as Section },
           ].map((item: { icon: any; label: string; desc: string; target: Section; badge?: string; tab?: string; soon?: boolean }) => (
             <button
@@ -913,6 +915,7 @@ export const Settings: React.FC = () => {
               <SettingsNavItem icon={UsersRound} label="Teams" active={section === 'teams'} onClick={() => setSection('teams')} />
               <SettingsNavItem icon={Clock} label="Office hours" active={section === 'officeHours'} onClick={() => setSection('officeHours')} />
               <SettingsNavItem icon={Languages} label="Multilingual" active={section === 'multilingual'} onClick={() => setSection('multilingual')} />
+              <SettingsNavItem icon={Globe} label="Brands" active={section === 'brands'} onClick={() => setSection('brands')} />
               <SettingsNavItem icon={Timer} label="SLAs" active={section === 'sla'} onClick={() => setSection('sla')} />
               <SettingsNavItem icon={Puzzle} label="Integrations" active={section === 'integrations'} onClick={() => setSection('integrations')} />
               <SettingsNavItem icon={Code2} label="Developers" active={section === 'developers'} onClick={() => setSection('developers')} />
@@ -968,6 +971,7 @@ export const Settings: React.FC = () => {
         {section === 'peopleData' && <PeopleDataSettings onBack={() => setSection('home')} />}
         {section === 'ticketTypes' && <TicketTypesSettings onBack={() => setSection('home')} />}
         {section === 'developers' && <DevelopersSettings onBack={() => setSection('home')} />}
+        {section === 'brands' && <BrandsSettings onBack={() => setSection('home')} />}
         {section === 'audit' && <AuditLogSettings onBack={() => setSection('home')} />}
         {section === 'general' && <GeneralSettings onBack={() => setSection('home')} />}
         {section === 'integrations' && <IntegrationsSettings onBack={() => setSection('home')} />}
