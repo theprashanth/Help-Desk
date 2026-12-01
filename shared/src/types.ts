@@ -402,6 +402,8 @@ export interface Conversation {
   unreadCountCustomer: number;
   starred?: boolean;
   snoozedUntil?: string | null; // ISO time; conversation is snoozed while this is in the future
+  ticketSubmitted?: boolean;     // Tickets: "Submitted" (the first state) until a teammate picks one; status stays 'open'
+  reopenedAt?: string | null;   // Reopened: back in Open while its state stays Resolved/Closed (cleared by any state change)
   kind?: ConversationKind;        // defaults to 'conversation'
   title?: string;                 // tickets/issues
   description?: string;           // tickets/issues

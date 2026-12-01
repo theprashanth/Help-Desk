@@ -203,6 +203,8 @@ export interface IConversationDoc extends Document<string> {
   unreadCountCustomer: number;
   starred?: boolean;
   snoozedUntil?: Date | null;
+  reopenedAt?: Date | null;
+  ticketSubmitted?: boolean;
   customerSnippet?: string;
   tags?: string[];
   kind?: string;
@@ -243,6 +245,8 @@ export const ConversationSchema = new Schema<IConversationDoc>({
   unreadCountCustomer: { type: Number, default: 0 },
   starred: { type: Boolean, default: false },
   snoozedUntil: { type: Date, default: null },
+  reopenedAt: { type: Date, default: null },
+  ticketSubmitted: { type: Boolean, default: false },
   customerSnippet: { type: String },
   tags: { type: [String], default: [] },
   kind: { type: String, enum: ['conversation', 'ticket', 'issue'], default: 'conversation', index: true },

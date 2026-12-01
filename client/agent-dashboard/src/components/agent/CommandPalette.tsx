@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft, Search, CornerUpLeft, StickyNote, CheckCircle2, Hourglass, CircleDot, AlarmClock, UserCheck, UserPlus,
   UserX, ArrowUpDown, Zap, GitMerge, Inbox as InboxIcon, AtSign, PenLine, Users, BarChart3, Settings as SettingsIcon,
-  MessageSquare, Bot, Keyboard, Plus, Ticket, Sparkles,
+  MessageSquare, Bot, Keyboard, Plus, Ticket, Sparkles, RotateCcw,
 } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { Agent, Conversation, MacroActions, SavedReply } from '../../../../../shared/src/types';
@@ -14,6 +14,7 @@ import { computeSnoozeUntil } from '../../lib/snooze';
 import { API_URL } from '../../lib/config';
 
 const BACKEND_URL = API_URL;
+import { canReopen, reopenConversation } from '../../lib/reopen';
 
 type Page = 'root' | 'assign' | 'priority' | 'snooze' | 'macro';
 type Item = {
@@ -232,7 +233,8 @@ export const CommandPalette: React.FC<{
       if (conv.status !== 'closed') list.push({ id: 'close', group: g, label: 'Close…', icon: <CloseConversationIcon className={ic} />, kbd: ['E'], run: () => sendChat('close') });
       if (conv.status !== 'resolved') list.push({ id: 'resolve', group: g, label: 'Mark as resolved', icon: <CheckCircle2 className={ic} />, keywords: 'solve done', run: () => act({ status: 'resolved' }, 'Marked as resolved') });
       if (conv.status !== 'waiting') list.push({ id: 'waiting', group: g, label: 'Mark as waiting on customer', icon: <Hourglass className={ic} />, keywords: 'pending', run: () => act({ status: 'waiting' }, 'Waiting on customer') });
-      if (conv.status !== 'open') list.push({ id: 'reopen', group: g, label: 'Reopen', icon: <CircleDot className={ic} />, keywords: 'in progress open', run: () => act({ status: 'open' }, 'Reopened') });
+      if (canReopen(conv)) list.push({ id: 'reopen', group: g, label: 'Reopen', icon: <RotateCcw className={ic} />, keywords: 'open again unresolve', run: async () => { const r = await reopenConversation(conv.id, token || ''); setNotice(r.ok ? { text: 'Reopened' } : { text: r.error || 'Something went wrong', error: true }); } });
+      if (conv.status !== 'open') list.push({ id: 'in-progress', group: g, label: 'Mark as in progress', icon: <CircleDot className={ic} />, keywords: 'open reopen', run: () => act({ status: 'open' }, 'Moved to In progress') });
       list.push(
         { id: 'snooze', group: g, label: 'Snooze…', icon: <AlarmClock className={ic} />, kbd: ['Z'], run: () => { setPage('snooze'); }, keepOpen: true },
       );
