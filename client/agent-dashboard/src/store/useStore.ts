@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Agent, Conversation, Message, Tag, SavedReply, SnoozePreset, Team } from '../../../../shared/src/types';
 import { Socket } from 'socket.io-client';
 import { matchesView, matchesState, statusesFor, StateFilter } from '../lib/inboxViews';
+import { baseTitle } from '../lib/tabTitle';
 
 export type PresenceViewer = { agentId: string; name: string; typing: boolean };
 
@@ -247,7 +248,7 @@ export const useStore = create<AppState>((set) => ({
     set({ workspaceName });
     // Remembered so the browser tab shows it immediately on the next load (see index.html)
     try { localStorage.setItem('workspace_name', workspaceName); } catch { /* storage blocked */ }
-    if (typeof document !== 'undefined' && !document.title.startsWith('(')) document.title = workspaceName;
+    if (typeof document !== 'undefined' && !document.title.startsWith('(')) document.title = baseTitle(workspaceName);
   },
 
   // Messages
