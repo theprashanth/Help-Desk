@@ -11,6 +11,7 @@ export interface IWorkspaceDoc extends Document<string> {
   officeHours?: any;
   security?: any;
   identitySecrets?: any[];
+  apiTokens?: any[];
   attachmentPolicy?: any;
   assignment?: any;
   replyTime?: string;
@@ -76,6 +77,7 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   aiAgent: { type: Schema.Types.Mixed },
   security: { type: Schema.Types.Mixed },
   identitySecrets: { type: [Schema.Types.Mixed], default: undefined },
+  apiTokens: { type: [Schema.Types.Mixed], default: undefined },
   attachmentPolicy: { type: Schema.Types.Mixed },
   assignment: { type: Schema.Types.Mixed }
 }, { timestamps: true });

@@ -201,6 +201,9 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
       // Teammates' phones (mobile app)
       if (!isInternalNote) pushCustomerMessage(updatedConv || conv, createdMsg);
     }
+    if (sender.type === 'agent' && !isInternalNote) {
+      notifyIntegrations(req.workspaceId || 'default_workspace', 'message.agent', { conversation: updatedConv || conv, message: createdMsg });
+    }
     if (updatedConv) {
       SocketService.broadcastConversationUpdate(updatedConv);
     }

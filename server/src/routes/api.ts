@@ -12,6 +12,7 @@ import { authenticateJWT, optionalJWT, requireFullSeat, requireAdmin } from '../
 import { getEmailSettings, saveEmailSettings, sendTestEmail, pollNow, inboundWebhook } from '../controllers/emailChannel';
 import { listHelpAdmin, searchHelpAdmin, createCollection, updateCollection, deleteCollection, createArticle, updateArticle, deleteArticle, helpHome, helpSearch, helpCollection, helpArticle, helpFeedback, importArticles } from '../controllers/help';
 import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutbound, outboundEvent } from '../controllers/outbound';
+import { listApiTokens, createApiToken, deleteApiToken } from '../controllers/developers';
 import { getTicketTypes, saveTicketTypes, messengerTicketTypes } from '../controllers/ticketTypes';
 import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttributeDefs, saveAttributeDefs, listCompanies, getCompany, createCompany, updateCompany, deleteCompany, getAuditLog } from '../controllers/org';
 import { upload } from '../middleware/upload';
@@ -233,6 +234,9 @@ router.post('/companies', authenticateJWT, requireFullSeat, createCompany);
 router.put('/companies/:id', authenticateJWT, requireFullSeat, updateCompany);
 router.delete('/companies/:id', authenticateJWT, requireAdmin, deleteCompany);
 router.get('/audit-log', authenticateJWT, requireAdmin, getAuditLog);
+router.get('/developers/tokens', authenticateJWT, requireAdmin, listApiTokens);       // Settings › Developers
+router.post('/developers/tokens', authenticateJWT, requireAdmin, createApiToken);     // shown once
+router.delete('/developers/tokens/:id', authenticateJWT, requireAdmin, deleteApiToken);
 
 // --- Phase D: email channel, knowledge base, proactive messages ---
 router.get('/email/settings', authenticateJWT, getEmailSettings);
