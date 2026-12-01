@@ -1188,7 +1188,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             {/* Header — uses themeColor */}
             <div
               className="p-6 text-white flex flex-col gap-4 relative"
-              style={{ background: headerBackground(themeColor, m.headerStyle) }}
+              style={{ background: headerBackground(themeColor, m.headerStyle, m.headerGradient) }}
             >
               {!fullscreen && (
                 <button
