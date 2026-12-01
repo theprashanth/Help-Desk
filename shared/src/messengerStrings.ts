@@ -7,6 +7,9 @@
 export const MESSENGER_STRINGS = {
   hello: 'Hello there!',
   startChat: 'Start a New Chat',
+  continueChat: 'Continue the conversation',
+  hiUser: 'Hi {name} 👋',
+  quickLinks: 'Quick links',
   recentConversations: 'Recent conversations',
   seeAll: 'See all ({count})',
   allConversations: 'All conversations',

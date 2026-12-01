@@ -1,6 +1,9 @@
 import React from 'react';
 import { MessageSquare, HelpCircle, Headset } from 'lucide-react';
-import { MessengerAppearance, MessengerFont } from '../../../../shared/src/types';
+import { MessengerAppearance, MessengerFont, MessengerHomeCard } from '../../../../shared/src/types';
+
+/** Home screen cards shown when none are chosen (today's home screen), in order. */
+export const DEFAULT_HOME_CARDS: MessengerHomeCard[] = ['issues', 'start', 'tickets', 'help', 'recent'];
 
 /*
  * Settings › Messenger › Widget › Appearance: everything both the real Messenger and the settings preview

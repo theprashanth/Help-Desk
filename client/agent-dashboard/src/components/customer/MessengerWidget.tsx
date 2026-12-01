@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useSocket } from '../../context/SocketContext';
-import { Message, Conversation, Attachment, CustomerSession, MessengerAppearance } from '../../../../../shared/src/types';
-import { MessageSquare, X, Paperclip, Mic, ArrowLeft, ArrowUp, CheckCheck, ChevronRight, Ticket, AlertTriangle, BookOpen } from 'lucide-react';
+import { Message, Conversation, Attachment, CustomerSession, MessengerAppearance, MessengerHomeCard } from '../../../../../shared/src/types';
+import { MessageSquare, X, Paperclip, ExternalLink, Mic, ArrowLeft, ArrowUp, CheckCheck, ChevronRight, Ticket, AlertTriangle, BookOpen } from 'lucide-react';
 import { MessengerTextProvider, useMessengerStrings } from './messengerText';
 import { MESSENGER_STRINGS, MessengerStringKey, fillString } from '../../../../../shared/src/messengerStrings';
 import TimeHover from '../ui/TimeHover';
@@ -16,7 +16,7 @@ import { API_URL } from '../../lib/config';
 const CUSTOMER_SYSTEM_TYPES = ['customer_event', 'csat_request'];
 const customerVisible = (m: Message) => !m.isInternalNote && (m.sender?.type !== 'system' || CUSTOMER_SYSTEM_TYPES.includes(m.metadata?.type));
 import { motion, AnimatePresence } from 'framer-motion';
-import { CORNER_RADIUS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
+import { CORNER_RADIUS, DEFAULT_HOME_CARDS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
 import { RichText } from '../../lib/richText';
 import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
 
@@ -143,6 +143,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [pendingOutbound, setPendingOutbound] = useState<Outbound | null>(null); // opened: the reply starts a conversation
   const [banner, setBanner] = useState<Outbound | null>(null);
   const [hostUrl, setHostUrl] = useState('');
+  const [workspaceTried, setWorkspaceTried] = useState(false); // the public workspace answered (or failed) once
   const [guestId, setGuestId] = useState('');
   // Every request names the app (workspace) and, once known, this visitor's User id — the server only
   // returns a conversation to the customer it belongs to.
@@ -372,7 +373,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             inputs: data.messengerInputs || undefined,
           });
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => { if (!cancelled) setWorkspaceTried(true); });
     };
     load();
     const interval = isOpen ? setInterval(load, 5 * 60 * 1000) : undefined;
@@ -400,10 +402,35 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const launcherSmall = m.launcherSize === 'small';
   const launcherLabel = (m.launcherLabel || '').trim();
   useEffect(() => { loadFont(m.font); }, [m.font]);
+
+  // Widget › Content › Where and when (websites only; your mobile apps always show the Messenger)
+  const vis = m.visibility || {};
+  const hasOpenChat = localConversations.some(c => c.status !== 'resolved' && c.status !== 'closed');
+  const offHours = availability ? !availability.isOpenNow : false;
+  const ruleHidden = (() => {
+    if (!embedded) return false;
+    if (!workspaceTried) return true; // don't flash the launcher on a page where it shouldn't be
+    const url = (hostUrl || '').toLowerCase();
+    const patterns = (vis.patterns || []).map(p => p.toLowerCase());
+    if (vis.pages === 'only' && url && !patterns.some(p => url.includes(p))) return true;
+    if (vis.pages === 'except' && url && patterns.some(p => url.includes(p))) return true;
+    if (vis.audience === 'users' && !identity.userId) return true;
+    if (vis.audience === 'visitors' && identity.userId) return true;
+    const phone = typeof window !== 'undefined' && window.screen && window.screen.width < 768;
+    if (vis.devices === 'desktop' && phone) return true;
+    if (vis.devices === 'mobile' && !phone) return true;
+    if (vis.schedule === 'office' && offHours && !hasOpenChat && !isOpen) return true; // people mid-conversation can still get back
+    return false;
+  })();
+  const launcherShown = look.showLauncher && !(vis.schedule === 'office-launcher' && offHours && !hasOpenChat);
   // Settings › Multilingual: the Messenger's text in the visitor's language (English until it loads)
   const strings = useMessengerStrings(api, !!availability?.messenger?.autoLanguage);
   const t = (key: MessengerStringKey, vars?: Record<string, string | number>) => fillString(strings?.[key] || MESSENGER_STRINGS[key], vars);
   const welcomeText = strings?.welcome || look.welcome;
+  // Widget › Content › Home: which cards, in which order, and their wording
+  const homeCards: MessengerHomeCard[] = (m.home?.cards || DEFAULT_HOME_CARDS);
+  const firstName = (identity.name || '').trim().split(/\s+/)[0];
+  const homeHeading = m.home?.greetUser && identity.userId && firstName ? t('hiUser', { name: firstName }) : (m.home?.heading || t('hello'));
   const greetingText = strings?.greeting || look.greeting;
   // Open tracker issues with a public notice ("We're aware of…"), shown on the home screen
   const [knownIssues, setKnownIssues] = useState<{ id: string; notice: string; updatedAt: string }[]>([]);
@@ -544,10 +571,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   }, []);
   useEffect(() => {
     if (booted) postToHost({
-      type: 'resize', open: isOpen, preview: showPreview, position: look.launcherPosition, showLauncher: look.showLauncher, hidden: blocked,
+      type: 'resize', open: isOpen, preview: showPreview, position: look.launcherPosition, showLauncher: launcherShown, hidden: blocked || ruleHidden,
       launcher: launcherBox, side: availability?.messenger?.launcherSide ?? 12, bottom: availability?.messenger?.launcherBottom ?? 12,
     });
-  }, [booted, isOpen, showPreview, look.launcherPosition, look.showLauncher, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
+  }, [booted, isOpen, showPreview, look.launcherPosition, launcherShown, ruleHidden, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
 
   // ── Proactive messages ───────────────────────────────────────────────────
   const outboundEventRef = useRef<(id: string, event: 'opened' | 'dismissed') => void>(() => {});
@@ -663,8 +690,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const flowLocked = !!availability?.chatFlow && inFlowChat;
   const headerSubtitle = isAway
     ? t('awayBack', { when: describeBack(availability?.nextOpenAt) })
-    : (availability?.replyTime && REPLY_TIME_KEY[availability.replyTime] ? t(REPLY_TIME_KEY[availability.replyTime]) : greetingText);
+    : (m.conversation?.showReplyTime !== false && availability?.replyTime && REPLY_TIME_KEY[availability.replyTime] ? t(REPLY_TIME_KEY[availability.replyTime]) : greetingText);
   const chats = useMemo(() => sortedConversations.filter(c => c.kind !== 'ticket'), [sortedConversations]);
+  // Widget › Content › Conversation: "Allow a new conversation while one is open" off → the button continues the open one
+  const continueChat = m.conversation?.allowNewWhileOpen === false ? chats.find(c => c.status !== 'resolved' && c.status !== 'closed') || null : null;
   const unreadTotal = localConversations.reduce((n, c) => n + (c.unreadCountCustomer || 0), 0);
   // Customer tickets (open ones first), for the home screen and the Tickets screen
   const tickets = useMemo(() => sortedConversations.filter(c => c.kind === 'ticket')
@@ -955,6 +984,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     }
   };
 
+  const startOrContinue = () => { if (continueChat) { setActiveConv(continueChat); setActiveTab('chat'); } else startNewConversation(); };
   const startNewConversation = () => {
     setPendingOutbound(null);
     setActiveConv(null);
@@ -1238,12 +1268,15 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     >
                       <MessageSquare className="w-10 h-10" />
                     </div>
-                    <h4 className="font-bold text-slate-800 dark:text-slate-100 text-lg">{t('hello')}</h4>
+                    <h4 className="font-bold text-slate-800 dark:text-slate-100 text-lg">{homeHeading}</h4>
                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-[280px]">
                       {welcomeText}
                     </p>
                   </div>
 
+                  {homeCards.map(card => {
+                    if (card === 'issues') return (
+                      <React.Fragment key="issues">
                   {/* Known issues the team has posted ("We're aware of…") */}
                   {knownIssues.map(k => (
                     <div key={k.id} className="text-left rounded-2xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 flex gap-3">
@@ -1256,14 +1289,22 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     </div>
                   ))}
 
+                      </React.Fragment>
+                    );
+                    if (card === 'start') return (
+                      <React.Fragment key="start">
                   <button
-                    onClick={startNewConversation}
+                    onClick={startOrContinue}
                     className="w-full text-white font-semibold py-3 px-4 rounded-xl shadow-lg active:scale-[0.98] transition-all"
                     style={{ background: themeColor }}
                   >
-                    {t('startChat')}
+                    {continueChat ? t('continueChat') : (m.home?.startLabel || t('startChat'))}
                   </button>
 
+                      </React.Fragment>
+                    );
+                    if (card === 'tickets') return (
+                      <React.Fragment key="tickets">
                   {/* Their tickets: open ones first */}
                   {tickets.length > 0 && (
                     <div className="flex flex-col gap-2.5 text-left">
@@ -1281,9 +1322,17 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     </div>
                   )}
 
+                      </React.Fragment>
+                    );
+                    if (card === 'help') return (
+                      <React.Fragment key="help">
                   {/* Knowledge base: search + popular articles */}
                   <HelpHomeCard api={api} themeColor={themeColor} onOpen={openHelp} />
 
+                      </React.Fragment>
+                    );
+                    if (card === 'recent') return (
+                      <React.Fragment key="recent">
                   {/* Recent conversations: the latest two; the rest under "See all" */}
                   {chats.length > 0 && (
                     <div className="flex flex-col gap-2.5 text-left mt-2 border-t border-slate-100 dark:border-slate-800/80 pt-5">
@@ -1300,10 +1349,33 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       </div>
                     </div>
                   )}
+                      </React.Fragment>
+                    );
+                    if (card === 'links') return (
+                      <React.Fragment key="links">
+                  {/* Quick links (Widget › Content › Home) */}
+                  {!!m.home?.links?.length && (
+                    <div className="flex flex-col gap-2.5 text-left">
+                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('quickLinks')}</span>
+                      <div className="flex flex-col rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                        {m.home.links.map(l => (
+                          <a key={l.url + l.label} href={l.url} target="_blank" rel="noopener noreferrer"
+                            className="px-4 py-3 flex items-center gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                            <span className="flex-1 min-w-0 truncate">{l.label}</span>
+                            <ExternalLink className="w-4 h-4 shrink-0" style={{ color: themeColor }} />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                      </React.Fragment>
+                    );
+                    return null;
+                  })}
                 </div>
                 </div>
               ) : activeTab === 'help' ? (
-                <HelpCenter api={api} themeColor={themeColor} view={helpView} onNavigate={setHelpView} onAskTeam={startNewConversation} />
+                <HelpCenter api={api} themeColor={themeColor} view={helpView} onNavigate={setHelpView} onAskTeam={startOrContinue} />
               ) : activeTab === 'tickets' ? (
                 /* All tickets */
                 <div className="p-4 flex flex-col gap-3">
@@ -1320,7 +1392,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     {chats.map(c => renderConvRow(c))}
                   </div>
                   <button
-                    onClick={startNewConversation}
+                    onClick={startOrContinue}
                     className="mt-1 w-full text-white font-semibold py-2.5 px-4 rounded-xl active:scale-[0.98] transition-all text-sm"
                     style={{ background: themeColor }}
                   >
@@ -1746,7 +1818,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
       )}
 
       {/* Floating launcher bubble — uses themeColor (hidden in mobile apps or when turned off) */}
-      {look.showLauncher && (
+      {launcherShown && (
       <motion.button
         ref={launcherRef}
         whileHover={{ scale: 1.05 }}

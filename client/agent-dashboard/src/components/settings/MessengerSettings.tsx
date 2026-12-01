@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
-  ShieldCheck, Smartphone, Trash2, X, Plus, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2,
+  ShieldCheck, Smartphone, Trash2, X, Plus, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
 } from 'lucide-react';
-import { CORNER_RADIUS, LAUNCHER_ICONS, MESSENGER_FONTS, fontFamily, headerBackground, launcherIcon, loadFont } from '../../lib/messengerLook';
+import { CORNER_RADIUS, DEFAULT_HOME_CARDS, LAUNCHER_ICONS, MESSENGER_FONTS, fontFamily, headerBackground, launcherIcon, loadFont } from '../../lib/messengerLook';
 import { useStore } from '../../store/useStore';
-import { MessengerAppearance, MessengerInstallation } from '../../../../../shared/src/types';
+import { MessengerAppearance, MessengerInstallation, MessengerHomeCard } from '../../../../../shared/src/types';
 import Modal from '../ui/Modal';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection, relativeTime } from './shared';
 import IdentityKeys, { PlatformCards } from './IdentityKeys';
@@ -54,10 +54,12 @@ const LOOK_DEFAULTS: Partial<MessengerAppearance> = {
   colorScheme: 'light', themeColorDark: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
   launcherSize: 'standard', launcherSide: 12, launcherBottom: 12, unreadBadge: false, font: 'system',
   headerStyle: 'gradient', corners: 'rounded', avatars: { mode: 'online' },
+  home: {}, conversation: {}, visibility: {},
 };
 const LOOK_KEYS = Object.keys(LOOK_DEFAULTS) as (keyof MessengerAppearance)[];
 const lookValue = (a: MessengerAppearance, k: keyof MessengerAppearance) => {
   const v = a[k] ?? LOOK_DEFAULTS[k];
+  if (k === 'home' || k === 'conversation' || k === 'visibility') return JSON.stringify(v || {});
   if (k === 'avatars') { const av = v as MessengerAppearance['avatars']; return JSON.stringify(av?.mode === 'chosen' ? av : { mode: av?.mode || 'online' }); }
   return typeof v === 'string' ? v.toLowerCase() : v;
 };
@@ -199,15 +201,24 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
           )}
           {screen === 'home' && (
             <p className="text-xs text-white/90 mt-3 leading-relaxed break-words">
-              {audience === 'users' ? <><b>Hi Priya 👋</b><br /></> : null}{a.welcome}
+              <b>{audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!')}</b><br />{a.welcome}
             </p>
           )}
         </div>
         {screen === 'home' ? (
           <div className="p-4 flex flex-col gap-2.5 overflow-hidden">
             <button type="button" tabIndex={-1} className="w-full py-2.5 text-xs font-semibold text-white rounded-xl" style={{ background: color }}>
-              Start a new chat
+              {a.home?.startLabel?.trim() || 'Start a new chat'}
             </button>
+            {(a.home?.cards || DEFAULT_HOME_CARDS).includes('links') && !!a.home?.links?.filter(l => l.label.trim()).length && (
+              <div className="rounded-xl border overflow-hidden" style={{ borderColor: c.line, background: c.card }}>
+                {a.home.links.filter(l => l.label.trim()).map((l, i) => (
+                  <div key={i} className="px-3 py-2 text-xs font-medium flex items-center justify-between border-b last:border-b-0" style={{ color: c.text, borderColor: c.line }}>
+                    <span className="truncate">{l.label}</span><ArrowUp className="w-3 h-3 rotate-45 shrink-0" style={{ color }} />
+                  </div>
+                ))}
+              </div>
+            )}
             {audience === 'users' ? (
               <>
                 <div className="text-[11px] font-semibold mt-1" style={{ color: c.muted }}>Recent conversations</div>
@@ -856,6 +867,8 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const [importUrl, setImportUrl] = useState('');
   const [importBusy, setImportBusy] = useState(false);
   const [importNote, setImportNote] = useState<{ ok: boolean; text: string; colors?: string[] } | null>(null);
+  const [wsSwitches, setWsSwitches] = useState<{ csatEnabled: boolean; showAttribution: boolean } | null>(null);
+  const [wsSwitchBusy, setWsSwitchBusy] = useState(false);
   const [uploading, setUploading] = useState<'logoUrl' | 'launcherLogoUrl' | null>(null);
 
   // Install / Mobile
@@ -898,6 +911,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
         if (cancelled) return;
         setData(d);
         setWorkspaceName(ws?.customerFacingName || ws?.name || '');
+        if (ws) setWsSwitches({ csatEnabled: ws.csatEnabled !== false, showAttribution: ws.showAttribution !== false });
         // First visit after the move to server-side settings: suggest the look that was saved in this browser.
         const local = widgetSettings;
         const localCustomised = local && (['themeColor', 'brandName', 'greeting', 'welcome'] as const)
@@ -1039,6 +1053,32 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
     } finally {
       setImportBusy(false);
     }
+  };
+
+  // Widget › Content helpers
+  const home = draft.home || {};
+  const conv = draft.conversation || {};
+  const vis = draft.visibility || {};
+  const setHome = (patch: Partial<NonNullable<MessengerAppearance['home']>>) => setDraft(d => ({ ...d, home: { ...(d.home || {}), ...patch } }));
+  const setConv = (patch: Partial<NonNullable<MessengerAppearance['conversation']>>) => setDraft(d => ({ ...d, conversation: { ...(d.conversation || {}), ...patch } }));
+  const setVis = (patch: Partial<NonNullable<MessengerAppearance['visibility']>>) => setDraft(d => ({ ...d, visibility: { ...(d.visibility || {}), ...patch } }));
+  const cardsOn: MessengerHomeCard[] = home.cards || DEFAULT_HOME_CARDS;
+  const allCards: MessengerHomeCard[] = [...cardsOn, ...(['issues', 'start', 'tickets', 'help', 'recent', 'links'] as MessengerHomeCard[]).filter(c => !cardsOn.includes(c))];
+  const moveCard = (c: MessengerHomeCard, dir: -1 | 1) => {
+    const list = [...cardsOn]; const i = list.indexOf(c); const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]]; setHome({ cards: list });
+  };
+  const toggleCard = (c: MessengerHomeCard) => setHome({ cards: cardsOn.includes(c) ? cardsOn.filter(x => x !== c) : [...cardsOn, c] });
+  // Rating and "Powered by" live in General settings; these switches change them right away
+  const setWsSwitch = async (k: 'csatEnabled' | 'showAttribution', v: boolean) => {
+    setWsSwitchBusy(true); setSaveError(null);
+    try {
+      const r = await fetch(`${BACKEND_URL}/api/workspace`, { method: 'PUT', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ [k]: v }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not change that setting');
+      setWsSwitches(s => (s ? { ...s, [k]: v } : s));
+    } catch (err: any) { setSaveError(err.message); } finally { setWsSwitchBusy(false); }
   };
 
   const goInstallIdentity = () => { onTabChange('install'); setScrollToIdentity(true); };
@@ -1323,6 +1363,127 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           </div>
         </SettingsFormSection>
 
+        <LookCard title="Home screen" description="What customers see first, and in which order." open={!!openCards.home} onToggle={() => setOpenCards(o => ({ ...o, home: !o.home }))}>
+          <div>
+            <p className="ic-label">Cards</p>
+            <div className="flex flex-col rounded-lg border border-line divide-y divide-line">
+              {allCards.map(c => {
+                const on = cardsOn.includes(c);
+                const i = cardsOn.indexOf(c);
+                return (
+                  <div key={c} className="flex items-center gap-3 px-3 h-11">
+                    <Toggle checked={on} disabled={!isAdmin} onChange={() => toggleCard(c)} />
+                    <span className={`flex-1 text-[14px] ${on ? 'text-ink' : 'text-muted'}`}>{({ issues: 'Known issues', start: 'Start a conversation', tickets: 'Your tickets', help: 'Search for help', recent: 'Recent conversations', links: 'Quick links' } as Record<string, string>)[c]}</span>
+                    {on && <>
+                      <button type="button" aria-label="Move up" disabled={!isAdmin || i === 0} onClick={() => moveCard(c, -1)} className="p-1 rounded text-muted hover:text-ink disabled:opacity-30"><ChevronUp className="w-4 h-4" /></button>
+                      <button type="button" aria-label="Move down" disabled={!isAdmin || i === cardsOn.length - 1} onClick={() => moveCard(c, 1)} className="p-1 rounded text-muted hover:text-ink disabled:opacity-30"><ChevronDown className="w-4 h-4" /></button>
+                    </>}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="ic-help">Cards only show when they have something in them (e.g. Your tickets needs a ticket).</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="ic-label" htmlFor="msg-heading">Heading</label>
+              <input id="msg-heading" value={home.heading || ''} maxLength={60} disabled={!isAdmin} onChange={e => setHome({ heading: e.target.value })} className="ic-input" placeholder="Hello there!" />
+            </div>
+            <div>
+              <label className="ic-label" htmlFor="msg-start">Button text</label>
+              <input id="msg-start" value={home.startLabel || ''} maxLength={40} disabled={!isAdmin} onChange={e => setHome({ startLabel: e.target.value })} className="ic-input" placeholder="Start a New Chat" />
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Toggle checked={!!home.greetUser} disabled={!isAdmin} onChange={v => setHome({ greetUser: v })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Greet signed-in users by name</p>
+              <p className="ic-help">“Hi Priya 👋” instead of the heading, for users your app signs in.</p>
+            </div>
+          </div>
+          <div>
+            <p className="ic-label">Quick links</p>
+            <div className="flex flex-col gap-2">
+              {(home.links || []).map((l, i) => (
+                <div key={i} className="flex gap-2">
+                  <input value={l.label} maxLength={40} disabled={!isAdmin} aria-label="Link label" placeholder="Track my order" className="ic-input w-40"
+                    onChange={e => setHome({ links: (home.links || []).map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
+                  <input value={l.url} maxLength={500} disabled={!isAdmin} aria-label="Link address" placeholder="https://yourcompany.com/orders" className="ic-input flex-1"
+                    onChange={e => setHome({ links: (home.links || []).map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
+                  <button type="button" aria-label="Remove link" disabled={!isAdmin} onClick={() => setHome({ links: (home.links || []).filter((_, j) => j !== i) })} className="p-2 text-muted hover:text-ink"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              ))}
+              {(home.links || []).length < 5 && (
+                <button type="button" disabled={!isAdmin} className="ic-btn-outline ic-btn-sm self-start"
+                  onClick={() => setHome({ links: [...(home.links || []), { label: '', url: '' }], cards: cardsOn.includes('links') ? cardsOn : [...cardsOn, 'links'] })}>
+                  <Plus className="w-3.5 h-3.5" /> Add a link
+                </button>
+              )}
+            </div>
+            <p className="ic-help">Up to 5. They open in a new tab.</p>
+          </div>
+        </LookCard>
+
+        <LookCard title="Conversation" description="What customers can do inside a conversation." open={!!openCards.conv} onToggle={() => setOpenCards(o => ({ ...o, conv: !o.conv }))}>
+          <div className="flex items-start gap-3">
+            <Toggle checked={conv.showReplyTime !== false} disabled={!isAdmin} onChange={v => setConv({ showReplyTime: v })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Show the expected reply time</p>
+              <p className="ic-help">“We reply in a few minutes” from Office hours, under your name. Off shows the availability greeting instead.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Toggle checked={conv.allowNewWhileOpen !== false} disabled={!isAdmin} onChange={v => setConv({ allowNewWhileOpen: v })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Allow a new conversation while one is open</p>
+              <p className="ic-help">Off: the button becomes “Continue the conversation” until the open one is resolved.</p>
+            </div>
+          </div>
+          {wsSwitches && <>
+            <div className="flex items-start gap-3">
+              <Toggle checked={wsSwitches.csatEnabled} disabled={!isAdmin || wsSwitchBusy} onChange={v => setWsSwitch('csatEnabled', v)} />
+              <div>
+                <p className="text-[14px] font-medium text-ink">Ask for a rating when a conversation is resolved</p>
+                <p className="ic-help">Same switch as in General settings. Changes right away.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3">
+              <Toggle checked={wsSwitches.showAttribution} disabled={!isAdmin || wsSwitchBusy} onChange={v => setWsSwitch('showAttribution', v)} />
+              <div>
+                <p className="text-[14px] font-medium text-ink">Show “Powered by Chai Shots”</p>
+                <p className="ic-help">Same switch as in General settings. Changes right away.</p>
+              </div>
+            </div>
+          </>}
+          <p className="text-[13px] text-muted">File uploads and the mic button are set in <button type="button" className="ic-link" onClick={() => onTabChange('security')}>Security › Attachments</button>.</p>
+        </LookCard>
+
+        <LookCard title="Where and when it shows" description="Pages, people, hours and devices. Only on websites — your mobile apps always show it." open={!!openCards.vis} onToggle={() => setOpenCards(o => ({ ...o, vis: !o.vis }))}>
+          <div>
+            <p className="ic-label">Pages</p>
+            <Segmented options={[{ id: 'all', label: 'All pages' }, { id: 'only', label: 'Only on' }, { id: 'except', label: 'All except' }]} value={vis.pages || 'all'} disabled={!isAdmin} onChange={v => setVis({ pages: v })} />
+            {vis.pages && vis.pages !== 'all' && (
+              <>
+                <textarea rows={3} disabled={!isAdmin} className="ic-textarea mt-2" placeholder={'/help\ncheckout'}
+                  value={(vis.patterns || []).join('\n')} onChange={e => setVis({ patterns: e.target.value.split('\n') })} aria-label="Page addresses" />
+                <p className="ic-help">One per line. A page matches when its address contains the text, e.g. <code className="font-mono">/checkout</code>.</p>
+              </>
+            )}
+          </div>
+          <div>
+            <p className="ic-label">People</p>
+            <Segmented options={[{ id: 'everyone', label: 'Everyone' }, { id: 'users', label: 'Signed-in users' }, { id: 'visitors', label: 'Visitors only' }]} value={vis.audience || 'everyone'} disabled={!isAdmin} onChange={v => setVis({ audience: v })} />
+          </div>
+          <div>
+            <p className="ic-label">Hours</p>
+            <Segmented options={[{ id: 'always', label: 'Always' }, { id: 'office', label: 'Office hours only' }, { id: 'office-launcher', label: 'Hide launcher after hours' }]} value={vis.schedule || 'always'} disabled={!isAdmin} onChange={v => setVis({ schedule: v })} />
+            <p className="ic-help">Uses Office hours. Customers with an open conversation can always get back to it.</p>
+          </div>
+          <div>
+            <p className="ic-label">Devices</p>
+            <Segmented options={[{ id: 'all', label: 'All' }, { id: 'desktop', label: 'Desktop only' }, { id: 'mobile', label: 'Phones only' }]} value={vis.devices || 'all'} disabled={!isAdmin} onChange={v => setVis({ devices: v })} />
+          </div>
+        </LookCard>
         </>}
         {widgetSub === 'appearance' && <>
         <LookCard title="Import your style" description="Pull your brand colour and logo from your website." open={!!openCards.import} onToggle={() => setOpenCards(o => ({ ...o, import: !o.import }))}>
