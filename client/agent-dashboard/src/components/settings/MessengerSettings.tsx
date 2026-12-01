@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
-  ShieldCheck, Smartphone, Trash2, X, Plus, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
+  ShieldCheck, Smartphone, Trash2, X, Plus, MessageSquare as MessageSquareIcon, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
 } from 'lucide-react';
 import { CORNER_RADIUS, DEFAULT_HOME_CARDS, LAUNCHER_ICONS, MESSENGER_FONTS, fontFamily, headerBackground, launcherIcon, loadFont } from '../../lib/messengerLook';
 import { useStore } from '../../store/useStore';
@@ -199,14 +199,19 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
               <span className="text-[11px] text-white/80 truncate">{shown[0].name.split(/\s+/)[0]}{shown.length > 1 ? ` and ${shown.length - 1} more` : ''} {a.avatars?.mode === 'chosen' ? '' : 'online'}</span>
             </div>
           )}
-          {screen === 'home' && (
-            <p className="text-xs text-white/90 mt-3 leading-relaxed break-words">
-              <b>{audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!')}</b><br />{a.welcome}
-            </p>
-          )}
         </div>
         {screen === 'home' ? (
           <div className="p-4 flex flex-col gap-2.5 overflow-hidden">
+            {/* Same as the real home screen: icon, heading and welcome message above the cards */}
+            {(a.home?.showHeading !== false || !!a.welcome?.trim()) && (
+              <div className="flex flex-col items-center text-center gap-1.5 py-2">
+                {a.home?.showHeading !== false && <>
+                  <span className="p-2.5 rounded-full" style={{ background: `${color}18`, color }}><MessageSquareIcon className="w-6 h-6" /></span>
+                  <p className="text-sm font-bold" style={{ color: c.text }}>{audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!')}</p>
+                </>}
+                {!!a.welcome?.trim() && <p className="text-xs leading-relaxed" style={{ color: c.muted }}>{a.welcome}</p>}
+              </div>
+            )}
             <button type="button" tabIndex={-1} className="w-full py-2.5 text-xs font-semibold text-white rounded-xl" style={{ background: color }}>
               {a.home?.startLabel?.trim() || 'Start a new chat'}
             </button>
@@ -1384,10 +1389,17 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             </div>
             <p className="ic-help">Cards only show when they have something in them (e.g. Your tickets needs a ticket).</p>
           </div>
+          <div className="flex items-start gap-3">
+            <Toggle checked={home.showHeading !== false} disabled={!isAdmin} onChange={v => setHome({ showHeading: v })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Show the heading</p>
+              <p className="ic-help">The chat icon and “Hello there!” above the welcome message. The welcome message is set under Brand identity (leave it empty to hide it).</p>
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="ic-label" htmlFor="msg-heading">Heading</label>
-              <input id="msg-heading" value={home.heading || ''} maxLength={60} disabled={!isAdmin} onChange={e => setHome({ heading: e.target.value })} className="ic-input" placeholder="Hello there!" />
+              <input id="msg-heading" value={home.heading || ''} maxLength={60} disabled={!isAdmin || home.showHeading === false} onChange={e => setHome({ heading: e.target.value })} className="ic-input" placeholder="Hello there!" />
             </div>
             <div>
               <label className="ic-label" htmlFor="msg-start">Button text</label>
@@ -1395,7 +1407,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <Toggle checked={!!home.greetUser} disabled={!isAdmin} onChange={v => setHome({ greetUser: v })} />
+            <Toggle checked={!!home.greetUser} disabled={!isAdmin || home.showHeading === false} onChange={v => setHome({ greetUser: v })} />
             <div>
               <p className="text-[14px] font-medium text-ink">Greet signed-in users by name</p>
               <p className="ic-help">“Hi Priya 👋” instead of the heading, for users your app signs in.</p>
