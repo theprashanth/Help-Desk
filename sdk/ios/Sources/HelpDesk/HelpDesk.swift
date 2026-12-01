@@ -1,0 +1,128 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+/// A signed-in user of your app. `userId` is your own id for them; `userHash` is the HMAC-SHA256 of
+/// `userId` made on your server with a key from Settings › Security › Messenger (required when
+/// identity verification is enforced).
+public struct HelpDeskUser: Sendable, Equatable {
+    public var userId: String
+    public var email: String?
+    public var name: String?
+    public var phone: String?
+    public var userHash: String?
+
+    public init(userId: String, email: String? = nil, name: String? = nil, phone: String? = nil, userHash: String? = nil) {
+        self.userId = userId
+        self.email = email
+        self.name = name
+        self.phone = phone
+        self.userHash = userHash
+    }
+}
+
+/// The help desk Messenger for iOS.
+///
+/// ```swift
+/// // At launch (e.g. in your App's init or application(_:didFinishLaunchingWithOptions:))
+/// HelpDesk.setup(appId: "abc123", server: URL(string: "https://help.example.com")!)
+///
+/// // When someone signs in to your app
+/// HelpDesk.loginUser(HelpDeskUser(userId: "42", email: "asha@example.com", name: "Asha", userHash: hash))
+///
+/// // Open the Messenger
+/// HelpDesk.present()
+///
+/// // When they sign out
+/// HelpDesk.logout()
+/// ```
+@MainActor
+public enum HelpDesk {
+    nonisolated public static let sdkVersion = "0.1.0"
+
+    static var store: MessengerStore?
+
+    /// Call once at launch with your App ID (Settings › Messenger › Install) and your help desk's address.
+    public static func setup(appId: String, server: URL) {
+        store?.shutdown()
+        store = MessengerStore(appId: appId, server: server)
+        store?.boot()
+    }
+
+    /// Someone signed in to your app: their conversations follow them across devices.
+    public static func loginUser(_ user: HelpDeskUser) {
+        requireSetup()?.login(user)
+    }
+
+    /// Use the Messenger without a signed-in user (a lead, kept on this device). This is the default after `setup`.
+    public static func loginUnidentifiedUser() {
+        requireSetup()?.login(nil)
+    }
+
+    /// Update the signed-in user's name, email or phone.
+    public static func updateUser(email: String? = nil, name: String? = nil, phone: String? = nil) {
+        guard let store = requireSetup(), var user = store.user else { return }
+        if let email { user.email = email }
+        if let name { user.name = name }
+        if let phone { user.phone = phone }
+        store.login(user)
+    }
+
+    /// Someone signed out of your app: forget them on this device and start over as a new visitor.
+    public static func logout() {
+        requireSetup()?.logout()
+    }
+
+    /// Open the Messenger over whatever is on screen.
+    public static func present() {
+        guard let top = topViewController() else { return }
+        present(from: top)
+    }
+
+    /// Open the Messenger from a view controller.
+    public static func present(from viewController: UIViewController) {
+        guard requireSetup() != nil else { return }
+        viewController.present(messengerViewController(), animated: true)
+    }
+
+    /// The Messenger as a view controller, to present or embed yourself.
+    public static func messengerViewController() -> UIViewController {
+        let host = UIHostingController(rootView: HelpDeskMessenger())
+        host.modalPresentationStyle = .pageSheet
+        return host
+    }
+
+    /// Unread replies across this person's conversations (badge your help button with it).
+    public static var unreadCount: Int { store?.unreadCount ?? 0 }
+
+    /// Called on the main thread whenever `unreadCount` changes.
+    public static var onUnreadCountChange: ((Int) -> Void)? {
+        get { store?.onUnreadCountChange }
+        set { store?.onUnreadCountChange = newValue }
+    }
+
+    private static func requireSetup() -> MessengerStore? {
+        if store == nil { print("[HelpDesk] Call HelpDesk.setup(appId:server:) first.") }
+        return store
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+}
+
+/// The Messenger as a SwiftUI view (`.sheet { HelpDeskMessenger() }`). Requires `HelpDesk.setup` first.
+public struct HelpDeskMessenger: View {
+    public init() {}
+    public var body: some View {
+        if let store = HelpDesk.store {
+            MessengerRoot(store: store)
+        } else {
+            Text("Call HelpDesk.setup(appId:server:) first.").padding()
+        }
+    }
+}

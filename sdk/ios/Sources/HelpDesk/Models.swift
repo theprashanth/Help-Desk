@@ -1,0 +1,135 @@
+import Foundation
+
+/// A file attached to a message.
+public struct HDAttachment: Codable, Hashable, Sendable {
+    public let name: String
+    public let url: String
+    public let type: String   // "image", "pdf" or "file"
+    public let size: Int?
+
+    public var isImage: Bool { type == "image" }
+}
+
+/// Who wrote a message.
+public struct HDSender: Codable, Hashable, Sendable {
+    public let type: String   // "customer", "agent" or "system"
+    public let id: String
+    public let name: String
+    public let avatar: String?
+}
+
+/// One message in a conversation, as the customer sees it.
+public struct HDMessage: Codable, Identifiable, Hashable, Sendable {
+    public let id: String
+    public let conversationId: String
+    public let sender: HDSender
+    public let content: String
+    public let attachments: [HDAttachment]?
+    public let isInternalNote: Bool?
+    public let seen: Bool?
+    public let createdAt: String
+    public let metadata: JSONValue?
+
+    public var isFromCustomer: Bool { sender.type == "customer" }
+    /// Server-made lines such as "Ticket resolved" (shown centred, not as a bubble).
+    public var isSystemLine: Bool { sender.type == "system" }
+    var metadataType: String? { metadata?["type"]?.stringValue }
+    var date: Date { HDDate.parse(createdAt) ?? Date() }
+}
+
+/// A conversation or ticket the customer started.
+public struct HDConversation: Codable, Identifiable, Hashable, Sendable {
+    public let id: String
+    public let ticketNumber: String?
+    public let status: String
+    public let kind: String?
+    public let title: String?
+    public let customerSnippet: String?
+    public let lastMessageSnippet: String?
+    public let unreadCountCustomer: Int?
+    public let createdAt: String
+    public let updatedAt: String
+
+    public var unread: Int { unreadCountCustomer ?? 0 }
+    var preview: String { customerSnippet ?? lastMessageSnippet ?? title ?? "" }
+    var updated: Date { HDDate.parse(updatedAt) ?? Date() }
+    var isOpen: Bool { status == "open" || status == "waiting" }
+}
+
+/// A teammate shown in the Messenger header.
+public struct HDTeammate: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let avatar: String?
+}
+
+/// Settings › Messenger, as the server sends it to every Messenger (already branded).
+public struct HDLook: Codable, Hashable, Sendable {
+    public let brandName: String?
+    public let themeColor: String?
+    public let greeting: String?
+    public let welcome: String?
+    public let logoUrl: String?
+}
+
+/// GET /api/workspace/public
+public struct HDWorkspace: Codable, Hashable, Sendable {
+    public let name: String
+    public let messenger: HDLook?
+    public let replyTime: String?
+    public let isOpenNow: Bool?
+    public let headerAvatars: [HDTeammate]?
+    public let onlineAgents: [HDTeammate]?
+    public let showAttribution: Bool?
+    public let attributionText: String?
+}
+
+/// POST /api/messenger/ping
+struct HDPingResult: Decodable {
+    let allowed: Bool?
+    let identity: String?
+    let customerId: String?
+}
+
+/// Any JSON value (message metadata varies by message type).
+public enum JSONValue: Codable, Hashable, Sendable {
+    case string(String), number(Double), bool(Bool), object([String: JSONValue]), array([JSONValue]), null
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .number(let n): try c.encode(n)
+        case .bool(let b): try c.encode(b)
+        case .object(let o): try c.encode(o)
+        case .array(let a): try c.encode(a)
+        case .null: try c.encodeNil()
+        }
+    }
+
+    public subscript(key: String) -> JSONValue? {
+        if case .object(let o) = self { return o[key] }
+        return nil
+    }
+    public var stringValue: String? { if case .string(let s) = self { return s }; return nil }
+}
+
+enum HDDate {
+    private static let withFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let plain = ISO8601DateFormatter()
+    static func parse(_ s: String) -> Date? { withFraction.date(from: s) ?? plain.date(from: s) }
+}

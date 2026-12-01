@@ -144,6 +144,11 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
   const ws = await RepositoryFactory.getWorkspaceRepository().findById(wsIdOf(req));
   if (!ws) return res.status(404).json({ error: 'Unknown app id' });
   const { host, url, kind, platform, userId, userHash, customerId, name, email, phone } = req.body || {};
+  // Mobile SDKs report the device: { os: "iOS 18.1", model: "iPhone 16 Pro", appVersion: "2.4.1 (118)", sdkVersion: "ios 0.1.0" }
+  const rawDevice = req.body?.device && typeof req.body.device === 'object' ? req.body.device : {};
+  const devStr = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+  const device = { os: devStr(rawDevice.os, 60), device: devStr(rawDevice.model, 80), appVersion: devStr(rawDevice.appVersion, 40), sdkVersion: devStr(rawDevice.sdkVersion, 40) };
+  for (const k of Object.keys(device) as (keyof typeof device)[]) if (!device[k]) delete device[k];
   const h = typeof host === 'string' ? host.trim().toLowerCase().slice(0, 253) : '';
   if (!h) return res.status(400).json({ error: 'host is required' });
   if (!hostAllowed(ws, h)) return res.json({ allowed: false });
@@ -182,12 +187,14 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
         const now = new Date();
         const last = c.session?.lastSeen ? Date.parse(c.session.lastSeen) : 0;
         const newVisit = !last || now.getTime() - last > 30 * 60_000;
-        if (newVisit || now.getTime() - last > 60_000) {
+        const deviceChanged = (Object.keys(device) as (keyof typeof device)[]).some(k => (c.session as any)?.[k] !== device[k]);
+        if (newVisit || now.getTime() - last > 60_000 || deviceChanged) {
           await custRepo.update(c.id, { session: {
             ...c.session,
             lastSeen: now.toISOString(),
             sessions: (c.session?.sessions || 0) + (newVisit ? 1 : 0),
             ...(typeof platform === 'string' && platform ? { platform: platform.slice(0, 30) } : {}),
+            ...device,
           } });
         }
       }
