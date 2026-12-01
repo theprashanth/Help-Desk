@@ -315,6 +315,8 @@ export interface CustomerSession {
   timezone?: string; // IANA zone from the Messenger's geo lookup, for the customer's local time
   sessions?: number;  // Messenger loads at least 30 minutes apart
   platform?: string;  // where the Messenger last loaded: web, ios, android…
+  appVersion?: string; // mobile SDKs: the host app's version, e.g. "2.4.1 (118)"
+  sdkVersion?: string; // mobile SDKs: e.g. "ios 0.1.0"
 }
 
 export interface Customer {
