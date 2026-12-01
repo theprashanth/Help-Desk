@@ -1,0 +1,321 @@
+package com.helpdesk.sdk
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.util.UUID
+
+/** Everything the Messenger shows, kept up to date from the server and live events. */
+internal class MessengerStore(context: Context, val appId: String, server: String) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("helpdesk_sdk", Context.MODE_PRIVATE)
+    private val idKey = "customerId.$appId"
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val api = ApiClient(server, appId)
+    val localizer = Localizer()
+    val device = DeviceInfo.from(app)
+
+    val workspace = MutableStateFlow<HDWorkspace?>(null)
+    val conversations = MutableStateFlow<List<HDConversation>>(emptyList())
+    val messages = MutableStateFlow<Map<String, List<HDMessage>>>(emptyMap())
+    val typing = MutableStateFlow<Map<String, String>>(emptyMap())
+    val ticketTypes = MutableStateFlow<List<HDTicketType>>(emptyList())
+    val blocked = MutableStateFlow(false)
+    val unreadCount = MutableStateFlow(0)
+    /** Bumps when translations arrive, so screens redraw their text. */
+    val textVersion = MutableStateFlow(0)
+    /** A conversation to open (a tapped notification). */
+    val openRequest = MutableStateFlow<String?>(null)
+
+    var user: HelpDeskUser? = null
+        private set
+    var onUnreadCountChange: ((Int) -> Unit)? = null
+    private var pushToken: String? = null
+    private var customerId: String = prefs.getString(idKey, null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(idKey, it).apply() }
+        set(value) { field = value; api.customerId = value; prefs.edit().putString(idKey, value).apply() }
+    private val typingJobs = mutableMapOf<String, Job>()
+    private var lastTypingSent = 0L
+
+    private val realtime = Realtime(server, api.http,
+        onConnect = { scope.launch { joinRoom() } },
+        onEvent = { name, payload -> scope.launch { handle(name, payload) } })
+
+    init { api.customerId = customerId }
+
+    fun boot() {
+        realtime.start()
+        scope.launch { refresh(ping = true) }
+    }
+
+    fun shutdown() { realtime.stop() }
+
+    fun login(u: HelpDeskUser?) {
+        user = u
+        scope.launch { refresh(ping = true) }
+    }
+
+    fun logout() {
+        user = null
+        conversations.value = emptyList()
+        messages.value = emptyMap()
+        typing.value = emptyMap()
+        recountUnread()
+        scope.launch {
+            unregisterPush()            // the old person's device token, while their id is still in use
+            customerId = UUID.randomUUID().toString()
+            joinRoom()
+            refresh(ping = true)
+        }
+    }
+
+    suspend fun refresh(ping: Boolean = false) {
+        if (ping) sendPing()
+        val ws = scope.async { runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull() }
+        val convs = scope.async { runCatching { api.get<List<HDConversation>>("/api/messenger/conversations") }.getOrNull() }
+        val types = scope.async { runCatching { api.get<List<HDTicketType>>("/api/messenger/ticket-types") }.getOrNull() }
+        ws.await()?.let { w ->
+            val languageChanged = w.messenger?.autoLanguage != workspace.value?.messenger?.autoLanguage
+            workspace.value = w
+            if ((languageChanged || ping) && w.messenger?.autoLanguage == true) { localizer.load(api); textVersion.update { it + 1 } }
+        }
+        convs.await()?.let { conversations.value = it.sortedByDescending { c -> c.updated }; recountUnread() }
+        types.await()?.let { ticketTypes.value = it }
+        if (ping) registerPush()
+    }
+
+    private fun deviceJson() = buildJsonObject {
+        put("os", device.os); put("model", device.model); put("appVersion", device.appVersion); put("sdkVersion", device.sdkVersion)
+    }
+
+    private suspend fun sendPing() {
+        val body = buildJsonObject {
+            put("host", device.appHost); put("kind", "mobile"); put("platform", "android"); put("customerId", customerId)
+            user?.let { u ->
+                put("userId", u.userId); u.userHash?.let { put("userHash", it) }
+                u.name?.let { put("name", it) }; u.email?.let { put("email", it) }; u.phone?.let { put("phone", it) }
+            }
+            put("device", deviceJson())
+        }
+        val r = runCatching { api.post<PingResult>("/api/messenger/ping", body) }.getOrNull() ?: return
+        if (r.allowed == false) { blocked.value = true; return }
+        blocked.value = false
+        if (r.identity == "rejected") Log.w("HelpDesk", "Identity verification failed (missing or wrong userHash). Continuing as an anonymous visitor.")
+        val canonical = r.customerId
+        if (canonical != null && canonical != customerId) { customerId = canonical; joinRoom() }
+    }
+
+    private fun joinRoom() { realtime.emit("messenger:join", mapOf("customerId" to customerId, "appId" to appId)) }
+
+    // ── Conversations ──
+
+    suspend fun loadMessages(conversationId: String) {
+        val list = runCatching { api.get<List<HDMessage>>("/api/messages/$conversationId") }.getOrNull() ?: return
+        messages.update { it + (conversationId to list.filter(HDMessage::visible)) }
+    }
+
+    private fun session() = buildJsonObject {
+        put("os", device.os); put("device", device.model); put("currentPage", device.appName); put("timezone", java.util.TimeZone.getDefault().id)
+    }
+
+    private fun identityFields(b: kotlinx.serialization.json.JsonObjectBuilder) {
+        user?.let { u ->
+            b.put("externalUserId", u.userId); u.userHash?.let { b.put("userHash", it) }
+            u.name?.let { b.put("name", it) }; u.email?.let { b.put("email", it) }; u.phone?.let { b.put("phone", it) }
+        }
+    }
+
+    private fun attachmentsJson(list: List<HDAttachment>) = json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(HDAttachment.serializer()), list)
+
+    private fun messageMetadata() = buildJsonObject { put("platform", "android"); put("channel", "android"); put("os", device.os) }
+
+    suspend fun startConversation(text: String, attachments: List<HDAttachment> = emptyList()): HDConversation {
+        val body = buildJsonObject {
+            put("customerId", customerId); identityFields(this)
+            put("initialMessage", text)
+            if (attachments.isNotEmpty()) put("initialAttachments", attachmentsJson(attachments))
+            put("messageMetadata", messageMetadata()); put("session", session())
+        }
+        val conv = api.post<HDConversation>("/api/tickets", body)
+        upsert(conv); loadMessages(conv.id); sendPing()
+        return conv
+    }
+
+    suspend fun send(text: String, attachments: List<HDAttachment>, conversationId: String) {
+        val body = buildJsonObject {
+            put("conversationId", conversationId)
+            putJsonObject("sender") { put("id", customerId); put("name", user?.name ?: "Visitor"); put("type", "customer") }
+            put("content", text); put("attachments", attachmentsJson(attachments)); put("metadata", messageMetadata())
+        }
+        append(api.post<HDMessage>("/api/messages", body))
+    }
+
+    suspend fun upload(bytes: ByteArray, filename: String, mime: String) = api.upload(bytes, filename, mime)
+
+    fun markSeen(conversationId: String) {
+        val c = conversations.value.firstOrNull { it.id == conversationId } ?: return
+        if (c.unread == 0) return
+        scope.launch { runCatching { api.sendJson("/api/messages/seen/$conversationId", buildJsonObject { put("role", "customer") }, "PUT") } }
+    }
+
+    fun userIsTyping(conversationId: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastTypingSent < 2000) return
+        lastTypingSent = now
+        realtime.emit("customer:typing", mapOf("conversationId" to conversationId))
+    }
+
+    // ── Chat flow ──
+
+    val knownDetails: Map<String, String>
+        get() = buildMap { user?.name?.let { put("name", it) }; user?.email?.let { put("email", it) }; user?.phone?.let { put("phone", it) } }
+
+    /** The details form is done (or not needed): the bot greets and shows its menu. */
+    suspend fun startChatFlow(answers: Map<String, String>): HDConversation {
+        val body = buildJsonObject {
+            put("customerId", customerId)
+            user?.let { put("externalUserId", it.userId); it.userHash?.let { h -> put("userHash", h) } }
+            putJsonObject("answers") { answers.forEach { (k, v) -> put(k, v) } }
+            putJsonObject("known") { knownDetails.forEach { (k, v) -> put(k, v) } }
+            put("session", session())
+        }
+        val conv = api.post<HDConversation>("/api/chat-flow/start", body)
+        upsert(conv); loadMessages(conv.id); sendPing()
+        return conv
+    }
+
+    suspend fun flowAction(b: FlowButton, conversationId: String) {
+        val body = buildJsonObject { put("conversationId", conversationId); put("action", b.action); b.optionId?.let { put("optionId", it) } }
+        upsert(api.post<HDConversation>("/api/chat-flow/action", body))
+        loadMessages(conversationId)
+    }
+
+    // ── CSAT ──
+
+    suspend fun rate(conversationId: String, score: Int, comment: String?) {
+        api.sendJson("/api/conversations/$conversationId/rating", buildJsonObject { put("score", score); comment?.let { put("comment", it) } })
+        runCatching { api.get<List<HDConversation>>("/api/messenger/conversations") }.getOrNull()?.let { conversations.value = it; recountUnread() }
+    }
+
+    // ── Tickets ──
+
+    suspend fun submitTicket(type: HDTicketType, title: String, fields: Map<String, JsonElement>, details: String?): HDConversation {
+        val body = buildJsonObject {
+            put("customerId", customerId); identityFields(this)
+            put("ticketTypeId", type.id); put("title", title)
+            put("ticketFields", JsonObject(fields))
+            if (!details.isNullOrBlank()) put("initialMessage", details)
+            put("messageMetadata", messageMetadata())
+        }
+        val conv = api.post<HDConversation>("/api/tickets", body)
+        upsert(conv); sendPing()
+        return conv
+    }
+
+    // ── Help center ──
+
+    suspend fun helpHome() = api.get<HDHelpHome>("/api/help/home")
+    suspend fun helpCollection(id: String) = api.get<HDCollectionDetail>("/api/help/collections/$id")
+    suspend fun helpArticle(id: String) = api.get<HDArticle>("/api/help/articles/$id")
+    suspend fun helpSearch(q: String) = api.get<List<HDArticleSummary>>("/api/help/search?q=${java.net.URLEncoder.encode(q, "UTF-8")}")
+    fun helpFeedback(id: String, helpful: Boolean) {
+        scope.launch { runCatching { api.sendJson("/api/help/articles/$id/feedback", buildJsonObject { put("helpful", helpful) }) } }
+    }
+
+    // ── Push (Firebase Cloud Messaging) ──
+
+    fun setPushToken(token: String) {
+        pushToken = token
+        scope.launch { registerPush() }
+    }
+
+    private suspend fun registerPush() {
+        val token = pushToken ?: return
+        runCatching {
+            api.sendJson("/api/messenger/push-token", buildJsonObject {
+                put("customerId", customerId); put("token", token); put("platform", "android"); put("bundleId", device.appHost)
+            })
+        }
+    }
+
+    private suspend fun unregisterPush() {
+        val token = pushToken ?: return
+        runCatching {
+            api.sendJson("/api/messenger/push-token", buildJsonObject {
+                put("customerId", customerId); put("token", token); put("platform", "android"); put("remove", "true")
+            })
+        }
+    }
+
+    // ── Live events ──
+
+    private fun handle(event: String, payload: JsonElement) {
+        val obj = payload as? JsonObject
+        when (event) {
+            "message:new", "message:update" -> {
+                val msg = runCatching { json.decodeFromJsonElement(HDMessage.serializer(), payload) }.getOrNull() ?: return
+                if (event == "message:new") typing.update { it - msg.conversationId }
+                append(msg)
+            }
+            "message:deleted" -> {
+                val id = obj?.get("messageId")?.jsonPrimitive?.contentOrNull
+                val conv = obj?.get("conversationId")?.jsonPrimitive?.contentOrNull
+                if (id != null && conv != null) messages.update { m -> m + (conv to m[conv].orEmpty().filter { it.id != id }) }
+            }
+            "conversation:new", "conversation:update" ->
+                runCatching { json.decodeFromJsonElement(HDConversation.serializer(), payload) }.getOrNull()?.let(::upsert)
+            "conversation:deleted" -> {
+                val id = (payload as? JsonPrimitive)?.contentOrNull ?: return
+                conversations.update { list -> list.filter { it.id != id } }
+                messages.update { it - id }
+                recountUnread()
+            }
+            "agent:typing" -> {
+                val conv = obj?.get("conversationId")?.jsonPrimitive?.contentOrNull ?: return
+                if (obj["isTyping"]?.jsonPrimitive?.booleanOrNull == true) {
+                    typing.update { it + (conv to (obj["agentName"]?.jsonPrimitive?.contentOrNull ?: "Someone")) }
+                    typingJobs[conv]?.cancel()
+                    typingJobs[conv] = scope.launch { delay(6000); typing.update { it - conv } }
+                } else typing.update { it - conv }
+            }
+            "chatflow:updated", "availability:changed" -> scope.launch {
+                runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull()?.let { workspace.value = it }
+            }
+        }
+    }
+
+    private fun append(msg: HDMessage) {
+        if (!HDMessage.visible(msg)) return
+        messages.update { m ->
+            val list = m[msg.conversationId].orEmpty()
+            val next = if (list.any { it.id == msg.id }) list.map { if (it.id == msg.id) msg else it } else list + msg
+            m + (msg.conversationId to next)
+        }
+    }
+
+    private fun upsert(conv: HDConversation) {
+        conversations.update { list -> (listOf(conv) + list.filter { it.id != conv.id }).sortedByDescending { it.updated } }
+        recountUnread()
+    }
+
+    private fun recountUnread() {
+        val n = conversations.value.sumOf { it.unread }
+        if (n != unreadCount.value) { unreadCount.value = n; onUnreadCountChange?.invoke(n) }
+    }
+}

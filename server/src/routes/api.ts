@@ -13,7 +13,7 @@ import { getEmailSettings, saveEmailSettings, sendTestEmail, pollNow, inboundWeb
 import { listHelpAdmin, searchHelpAdmin, createCollection, updateCollection, deleteCollection, createArticle, updateArticle, deleteArticle, helpHome, helpSearch, helpCollection, helpArticle, helpFeedback, importArticles } from '../controllers/help';
 import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutbound, outboundEvent } from '../controllers/outbound';
 import { getBrands, saveBrands } from '../controllers/brands';
-import { registerPushToken as registerCustomerPushToken, getMobilePush, saveMobilePush, deleteMobilePush, testMobilePush } from '../controllers/mobilePush';
+import { registerPushToken as registerCustomerPushToken, getMobilePush, saveMobilePush, deleteMobilePush, testMobilePush, getAndroidPush, saveAndroidPush, deleteAndroidPush } from '../controllers/mobilePush';
 import { listApiTokens, createApiToken, deleteApiToken } from '../controllers/developers';
 import { getTicketTypes, saveTicketTypes, messengerTicketTypes } from '../controllers/ticketTypes';
 import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttributeDefs, saveAttributeDefs, listCompanies, exportCompanies, getCompany, createCompany, updateCompany, deleteCompany, getAuditLog } from '../controllers/org';
@@ -179,6 +179,9 @@ router.get('/messenger/push', authenticateJWT, requireAdmin, getMobilePush);    
 router.put('/messenger/push', authenticateJWT, requireAdmin, saveMobilePush);
 router.delete('/messenger/push', authenticateJWT, requireAdmin, deleteMobilePush);
 router.post('/messenger/push/test', authenticateJWT, requireAdmin, testMobilePush);
+router.get('/messenger/push/android', authenticateJWT, requireAdmin, getAndroidPush);   // Firebase Cloud Messaging
+router.put('/messenger/push/android', authenticateJWT, requireAdmin, saveAndroidPush);
+router.delete('/messenger/push/android', authenticateJWT, requireAdmin, deleteAndroidPush);
 router.get('/messenger/conversations', requireKnownWorkspace, myConversations); // public: the visitor's own (X-Customer-Id)
 router.get('/messenger/known-issues', requireKnownWorkspace, knownIssues);      // public: open issues' notices
 router.get('/messenger/i18n', requireKnownWorkspace, messengerI18n);            // public: Messenger text in a language

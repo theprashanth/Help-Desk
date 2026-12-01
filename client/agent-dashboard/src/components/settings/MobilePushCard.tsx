@@ -102,3 +102,79 @@ export default function MobilePushCard({ isAdmin }: { isAdmin: boolean }) {
     </div>
   );
 }
+
+type AndroidView = { configured: boolean; enabled: boolean; projectId: string; clientEmail: string; updatedAt: string | null; lastError: string | null; lastSentAt: string | null; devices: number };
+
+/** Settings › Messenger › Mobile: Firebase Cloud Messaging for the native Android SDK (admins). */
+export function AndroidPushCard({ isAdmin }: { isAdmin: boolean }) {
+  const token = useStore(s => s.token);
+  const [data, setData] = useState<AndroidView | null>(null);
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const api = async (init?: RequestInit) => {
+    const r = await fetch(`${BACKEND_URL}/api/messenger/push/android`, { ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong');
+    return d as AndroidView;
+  };
+  useEffect(() => { if (isAdmin) api().then(setData).catch(e => setError(e.message)); }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = async (enabled?: boolean) => {
+    setBusy(true); setError(null); setSaved(false);
+    try {
+      setData(await api({ method: 'PUT', body: JSON.stringify({ ...(file ? { serviceAccount: file.text } : {}), ...(enabled !== undefined ? { enabled } : {}) }) }));
+      setFile(null); setSaved(true); setTimeout(() => setSaved(false), 2000);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
+  const remove = async () => {
+    if (!confirm('Remove the Firebase service account? Customers stop getting notifications in your Android app.')) return;
+    setBusy(true); setError(null);
+    try { setData(await api({ method: 'DELETE' })); } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
+
+  if (!isAdmin) return null;
+  return (
+    <div className="ic-card p-8 flex flex-col gap-5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="ic-section-title flex items-center gap-2"><Bell className="w-5 h-5 text-muted" /> Push notifications (Android)</h3>
+          <p className="text-[14px] text-muted mt-1 leading-relaxed">
+            Sent with Firebase Cloud Messaging. In the Firebase console, open Project settings › Service accounts › Generate new private key, and upload that JSON file here.
+          </p>
+        </div>
+        {data?.configured && (
+          <span className={`ic-badge shrink-0 ${data.enabled ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : ''}`}>{data.enabled ? 'On' : 'Off'}</span>
+        )}
+      </div>
+      {data?.configured && (
+        <p className="text-[13.5px] text-muted">Project <code className="font-mono text-[13px] text-ink">{data.projectId}</code> · <code className="font-mono text-[12.5px]">{data.clientEmail}</code></p>
+      )}
+      <div className="flex items-center gap-2 flex-wrap">
+        <input ref={input} type="file" accept=".json,application/json" className="hidden"
+          onChange={e => { const f = e.target.files?.[0]; if (f) f.text().then(text => setFile({ name: f.name, text })).catch(() => setError('Could not read that file')); e.target.value = ''; }} />
+        <button type="button" className="ic-btn-outline ic-btn-sm" onClick={() => input.current?.click()}><Upload className="w-3.5 h-3.5" /> {data?.configured ? 'Replace service account' : 'Upload service account JSON'}</button>
+        {file ? <span className="text-[13px] text-emerald-700 dark:text-emerald-300">{file.name} ready to save</span>
+          : data?.configured ? <span className="text-[13px] text-muted">The private key never leaves the server</span> : null}
+      </div>
+      {error && <p className="text-[13px] text-red-600 dark:text-red-400 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> {error}</p>}
+      {data?.lastError && !error && <p className="text-[13px] text-amber-700 dark:text-amber-300">Last delivery failed: {data.lastError}</p>}
+      <div className="flex items-center gap-2 flex-wrap">
+        <button type="button" className="ic-btn-primary" disabled={busy || (!file && !data?.configured)} onClick={() => save()}>{busy ? 'Saving…' : 'Save'}</button>
+        {data?.configured && (
+          <>
+            <button type="button" className="ic-btn-outline" disabled={busy} onClick={() => save(!data.enabled)}>{data.enabled ? 'Turn off' : 'Turn on'}</button>
+            <button type="button" className="ic-btn-ghost hover:text-red-600" disabled={busy} onClick={remove}>Remove</button>
+          </>
+        )}
+        {saved && <span className="text-[13px] text-emerald-600 flex items-center gap-1"><Check className="w-4 h-4" /> Saved</span>}
+      </div>
+      {data && <p className="text-[12.5px] text-faint">{data.devices} Android {data.devices === 1 ? 'device' : 'devices'} registered{data.lastSentAt ? ` · last notification ${relativeTime(data.lastSentAt)}` : ''}.</p>}
+    </div>
+  );
+}
