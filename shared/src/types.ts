@@ -39,6 +39,7 @@ export interface Workspace {
   defaultTeamId?: string;          // new customer conversations go to this team inbox (Settings › Teams)
   customerAttributes?: CustomAttributeDef[]; // custom people data (Settings › People data)
   ticketTypes?: TicketTypeDef[];   // Settings › Tickets › Ticket types
+  contactSegments?: ContactSegment[]; // Contacts › saved segments
   email?: EmailSettings;           // Settings › Channels › Email (passwords never leave the server)
   snoozeOptions?: SnoozePreset[];  // custom snooze list (default list used when empty)
   // Settings > Office hours
@@ -281,6 +282,8 @@ export interface CustomerSession {
   lastSeen?: string;
   totalConversations?: number;
   timezone?: string; // IANA zone from the Messenger's geo lookup, for the customer's local time
+  sessions?: number;  // Messenger loads at least 30 minutes apart
+  platform?: string;  // where the Messenger last loaded: web, ios, android…
 }
 
 export interface Customer {
@@ -298,6 +301,11 @@ export interface Customer {
   companyId?: string;    // the company this person belongs to
   attributes?: Record<string, string | number | boolean>; // custom attributes (Settings › People data)
 }
+
+/** Contacts: one rule of a filter, e.g. { field: 'lastSeen', op: 'within', value: 30 } (days). */
+export interface ContactFilter { field: string; op: string; value?: string | number | boolean }
+/** Contacts › a saved segment: a name and its filters, shared with the team. */
+export interface ContactSegment { id: string; name: string; base: 'everyone' | 'users' | 'leads'; filters: ContactFilter[]; createdBy?: string; createdAt: string }
 
 /** Settings › Tickets › Ticket types: a kind of ticket with its own fields (like Intercom's ticket types). */
 export type TicketFieldType = 'text' | 'longtext' | 'number' | 'list' | 'boolean' | 'date';

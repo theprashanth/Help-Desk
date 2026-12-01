@@ -172,6 +172,27 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
     // Verified users whose details came from your database: the Messenger doesn't ask for them again
     if (profile.fromDirectory) known = (['name', 'email', 'phone'] as const).filter(k => !!profile[k]);
   }
+  // Contacts: when this person was last around, and how many separate visits (30+ minutes apart)
+  const visitorId = canonicalId || (typeof customerId === 'string' && customerId ? customerId : undefined);
+  if (visitorId) {
+    try {
+      const custRepo = RepositoryFactory.getCustomerRepository();
+      const c = await custRepo.findById(visitorId);
+      if (c) {
+        const now = new Date();
+        const last = c.session?.lastSeen ? Date.parse(c.session.lastSeen) : 0;
+        const newVisit = !last || now.getTime() - last > 30 * 60_000;
+        if (newVisit || now.getTime() - last > 60_000) {
+          await custRepo.update(c.id, { session: {
+            ...c.session,
+            lastSeen: now.toISOString(),
+            sessions: (c.session?.sessions || 0) + (newVisit ? 1 : 0),
+            ...(typeof platform === 'string' && platform ? { platform: platform.slice(0, 30) } : {}),
+          } });
+        }
+      }
+    } catch { /* not worth failing the Messenger over */ }
+  }
   // The dashboard's own preview/demo isn't a customer installation
   if (h !== dashboardHost()) await recordInstallation(ws.id, {
     kind: kind === 'mobile' ? 'mobile' : 'website',
