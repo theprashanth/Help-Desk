@@ -388,7 +388,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     themeColor: availability?.messenger?.themeColor || widgetSettings.themeColor || '#8B5CF6',
     brandName: availability?.messenger?.brandName || availability?.name || widgetSettings.brandName,
     greeting: availability?.messenger?.greeting || widgetSettings.greeting,
-    welcome: availability?.messenger?.welcome || widgetSettings.welcome,
+    welcome: availability?.messenger ? (availability.messenger.welcome ?? widgetSettings.welcome) : widgetSettings.welcome, // '' = no welcome message
     launcherPosition: (availability?.messenger?.launcherPosition || 'right') as 'left' | 'right',
     showLauncher: fullscreen ? false : availability?.messenger?.showLauncher !== false,
   };
@@ -426,7 +426,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   // Settings › Multilingual: the Messenger's text in the visitor's language (English until it loads)
   const strings = useMessengerStrings(api, !!availability?.messenger?.autoLanguage);
   const t = (key: MessengerStringKey, vars?: Record<string, string | number>) => fillString(strings?.[key] || MESSENGER_STRINGS[key], vars);
-  const welcomeText = strings?.welcome || look.welcome;
+  const welcomeText = look.welcome ? (strings?.welcome || look.welcome) : '';
   // Widget › Content › Home: which cards, in which order, and their wording
   const homeCards: MessengerHomeCard[] = (m.home?.cards || DEFAULT_HOME_CARDS);
   const firstName = (identity.name || '').trim().split(/\s+/)[0];
@@ -1261,7 +1261,9 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                 /* Home View: Create / Join existing conversations */
                 <div className="p-6 flex flex-col flex-1 text-center">
                 <div className="my-auto flex flex-col gap-6">
+                  {(m.home?.showHeading !== false || !!welcomeText?.trim()) && (
                   <div className="flex flex-col items-center gap-3">
+                    {m.home?.showHeading !== false && <>
                     <div
                       className="p-4 rounded-full mb-2"
                       style={{ background: `${themeColor}18`, color: themeColor }}
@@ -1269,10 +1271,14 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       <MessageSquare className="w-10 h-10" />
                     </div>
                     <h4 className="font-bold text-slate-800 dark:text-slate-100 text-lg">{homeHeading}</h4>
+                    </>}
+                    {!!welcomeText?.trim() && (
                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-[280px]">
                       {welcomeText}
                     </p>
+                    )}
                   </div>
+                  )}
 
                   {homeCards.map(card => {
                     if (card === 'issues') return (

@@ -78,6 +78,7 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
         ...(cards ? { cards } : {}),
         ...(heading ? { heading } : {}),
         ...(typeof h.greetUser === 'boolean' ? { greetUser: h.greetUser } : {}),
+        ...(typeof h.showHeading === 'boolean' ? { showHeading: h.showHeading } : {}),
         ...(startLabel ? { startLabel } : {}),
         ...(links ? { links } : {}),
       };
