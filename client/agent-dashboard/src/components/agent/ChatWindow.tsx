@@ -1,3 +1,4 @@
+import { setPageTitle } from '../../lib/tabTitle';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
 import { useSocket } from '../../context/SocketContext';
@@ -118,6 +119,13 @@ export const ChatWindow: React.FC = () => {
   const chatColorTheme = useStore((state) => (state as any).chatColorTheme);
   
   const [ticket, setTicket] = useState<Conversation | null>(null);
+  // Browser tab: "#123 Title | Inbox | Workspace" for tickets, "Customer name | Inbox | Workspace" for chats
+  const workspaceName = useStore((state) => state.workspaceName);
+  const tabTitle = !ticket ? '' : (ticket.kind === 'ticket' || ticket.kind === 'issue')
+    ? [ticket.ticketNumber ? `#${String(ticket.ticketNumber).replace(/^#/, '')}` : '', ticket.title || ticket.customer?.name].filter(Boolean).join(' ')
+    : ticket.customer?.name || '';
+  useEffect(() => { setPageTitle(tabTitle, workspaceName); }, [tabTitle, workspaceName]);
+  useEffect(() => () => setPageTitle('', useStore.getState().workspaceName), []);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   // Ask AI → "Insert in reply": add the text to this conversation's reply box (as a reply, not a note)

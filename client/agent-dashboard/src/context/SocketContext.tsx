@@ -7,6 +7,7 @@ import { Message, Conversation } from '../../../../shared/src/types';
 import { loadTeams } from '../lib/teams';
 import { refreshAttributeDefs } from '../components/agent/CustomerOrgFields';
 import { API_URL } from '../lib/config';
+import { baseTitle } from '../lib/tabTitle';
 
 const SocketContext = createContext<Socket | null>(null);
 const BACKEND_URL = API_URL;
@@ -54,12 +55,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Clear unread notifications from tab title when window is focused or active conversation changes
   useEffect(() => {
     const handleFocus = () => {
-      document.title = useStore.getState().workspaceName;
+      document.title = baseTitle(useStore.getState().workspaceName);
     };
     window.addEventListener('focus', handleFocus);
     const handleVisibility = () => {
       if (!document.hidden) {
-        document.title = useStore.getState().workspaceName;
+        document.title = baseTitle(useStore.getState().workspaceName);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
