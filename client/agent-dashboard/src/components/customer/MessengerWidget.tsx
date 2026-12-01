@@ -1203,7 +1203,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                 </button>
               )}
 
-              <div className="flex items-center gap-3">
+              <div className={`flex items-center ${compactHeader ? 'gap-2' : 'gap-3'}`}>
                 {activeTab !== 'home' && (
                   <button
                     title="Back"
@@ -1212,13 +1212,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       if (activeTab === 'help' && helpView.kind !== 'home') { setHelpView({ kind: 'home' }); return; }
                       setActiveTab('home'); setIsPendingNewConv(false); setPendingOutbound(null); setFlowIntake(null); setFlowError(null);
                     }}
-                    className="p-1 rounded-full hover:bg-white/10 mr-1 transition-colors"
+                    className="p-1 -ml-1 rounded-full hover:bg-white/10 transition-colors shrink-0"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                 )}
                 {m.logoUrl && !(inFlowChat && liveFlow) && (
-                  <img src={m.logoUrl} alt="" className={`${compactHeader ? 'w-8 h-8' : 'w-10 h-10'} object-contain shrink-0`} />
+                  <img src={m.logoUrl} alt="" className={`${compactHeader ? 'h-8 max-w-[64px]' : 'h-10 max-w-[96px]'} w-auto object-contain shrink-0`} />
                 )}
                 <div className="min-w-0 flex-1 pr-8 text-left">
                   <h3 className={`font-bold truncate leading-tight ${compactHeader ? 'text-[15px]' : 'text-lg tracking-wide'}`}>{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
@@ -1507,7 +1507,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
                           : st === 'waiting'
                           ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
-                          : st === 'open'
+                          : st === 'open' || st === 'submitted'
                           ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300'
                           : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
                         return (
