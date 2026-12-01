@@ -51,8 +51,10 @@ export const LAUNCHER_ICONS: { id: NonNullable<MessengerAppearance['launcherIcon
 export const launcherIcon = (id?: MessengerAppearance['launcherIcon']) => (LAUNCHER_ICONS.find(i => i.id === id) || LAUNCHER_ICONS[0]).Icon;
 
 /** Header background: a soft gradient (today's look) or one solid colour. */
-export const headerBackground = (color: string, style?: MessengerAppearance['headerStyle']) =>
-  style === 'solid' ? color : `linear-gradient(135deg, ${color}ee, ${color})`;
+export const headerBackground = (color: string, style?: MessengerAppearance['headerStyle'], gradient?: MessengerAppearance['headerGradient']) =>
+  style === 'solid' ? color
+    : gradient?.to ? `linear-gradient(${gradient.angle || 135}deg, ${color}, ${gradient.to})`
+    : `linear-gradient(${gradient?.angle || 135}deg, ${color}ee, ${color})`;
 
 /** Follows the visitor's device light/dark setting. */
 export function usePrefersDark(): boolean {

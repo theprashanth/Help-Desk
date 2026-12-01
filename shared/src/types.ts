@@ -122,6 +122,7 @@ export interface MessengerAppearance {
   unreadBadge?: boolean;     // red count on the launcher when the team replied
   font?: MessengerFont;
   headerStyle?: 'gradient' | 'solid';
+  headerGradient?: { to?: string; angle?: number }; // second colour + direction; unset = today's soft gradient
   corners?: 'rounded' | 'soft' | 'square';
   avatars?: { mode: 'online' | 'chosen' | 'none'; ids?: string[] }; // teammates in the header
   // Widget › Content (round 2); unset = today's Messenger

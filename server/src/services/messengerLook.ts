@@ -44,6 +44,12 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
     else if (typeof input.themeColorDark !== 'string' || !HEX.test(input.themeColorDark)) return 'themeColorDark must be a hex color like #1E293B';
     else next.themeColorDark = input.themeColorDark;
   }
+  if (input.headerGradient !== undefined) {
+    const g = input.headerGradient || {};
+    if (g.to !== undefined && g.to !== '' && (typeof g.to !== 'string' || !HEX.test(g.to))) return 'The gradient colour must be a hex color like #1E293B';
+    if (g.angle !== undefined && ![90, 135, 180].includes(g.angle)) return 'The gradient direction must be across, diagonal or down';
+    next.headerGradient = { ...(g.to ? { to: g.to } : {}), ...(g.angle ? { angle: g.angle } : {}) };
+  }
   if (input.launcherLabel !== undefined) {
     if (typeof input.launcherLabel !== 'string' || input.launcherLabel.trim().length > 30) return 'The launcher label can be at most 30 characters';
     next.launcherLabel = input.launcherLabel.trim();

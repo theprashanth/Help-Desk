@@ -53,13 +53,13 @@ const isLive = (i: MessengerInstallation) => Date.now() - new Date(i.lastSeenAt)
 const LOOK_DEFAULTS: Partial<MessengerAppearance> = {
   colorScheme: 'light', themeColorDark: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
   launcherSize: 'standard', launcherSide: 12, launcherBottom: 12, unreadBadge: false, font: 'system',
-  headerStyle: 'gradient', corners: 'rounded', avatars: { mode: 'online' },
+  headerStyle: 'gradient', headerGradient: {}, corners: 'rounded', avatars: { mode: 'online' },
   home: {}, conversation: {}, visibility: {},
 };
 const LOOK_KEYS = Object.keys(LOOK_DEFAULTS) as (keyof MessengerAppearance)[];
 const lookValue = (a: MessengerAppearance, k: keyof MessengerAppearance) => {
   const v = a[k] ?? LOOK_DEFAULTS[k];
-  if (k === 'home' || k === 'conversation' || k === 'visibility') return JSON.stringify(v || {});
+  if (k === 'home' || k === 'conversation' || k === 'visibility' || k === 'headerGradient') return JSON.stringify(v || {});
   if (k === 'avatars') { const av = v as MessengerAppearance['avatars']; return JSON.stringify(av?.mode === 'chosen' ? av : { mode: av?.mode || 'online' }); }
   return typeof v === 'string' ? v.toLowerCase() : v;
 };
@@ -176,7 +176,7 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
   return (
     <div className="flex flex-col gap-3" style={{ alignItems: left ? 'flex-start' : 'flex-end', fontFamily: fontFamily(a.font) }}>
       <div className="w-72 h-[460px] overflow-hidden shadow-card border flex flex-col" style={{ borderRadius: radius, background: c.body, borderColor: c.line }}>
-        <div className="p-5 text-white shrink-0" style={{ background: headerBackground(color, a.headerStyle) }}>
+        <div className="p-5 text-white shrink-0" style={{ background: headerBackground(color, a.headerStyle, a.headerGradient) }}>
           <div className="flex items-center gap-2.5">
             {screen === 'chat' && <ArrowLeft className="w-4 h-4 text-white/90 shrink-0" />}
             {a.logoUrl
@@ -316,6 +316,30 @@ function LookCard({ title, description, open, onToggle, children }: {
   );
 }
 
+/** Type a colour code (#1B2140 or 1B2140); applied once it's a valid 6-digit code. */
+function HexInput({ value, onChange, disabled, placeholder, canClear }: { value: string; onChange: (v: string) => void; disabled?: boolean; placeholder: string; canClear?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => { setText(value); }, [value]);
+  const clean = (t: string) => { const h = t.trim().replace(/^#?/, '#').toUpperCase(); return /^#[0-9A-F]{6}$/.test(h) ? h : /^#[0-9A-F]{3}$/.test(h) ? '#' + h.slice(1).split('').map(c => c + c).join('') : null; };
+  const bad = !!text.trim() && !clean(text);
+  return (
+    <div className={`flex items-center gap-2 h-10 pl-3 pr-1 bg-subtle rounded-lg self-start w-[180px] border ${bad ? 'border-red-400' : 'border-transparent focus-within:border-ink/30'}`}>
+      <div className="w-5 h-5 rounded-full border border-line shrink-0" style={{ background: clean(text) || value || 'transparent' }} />
+      <input
+        value={text}
+        disabled={disabled}
+        maxLength={7}
+        spellCheck={false}
+        aria-label="Colour code"
+        placeholder={placeholder}
+        onChange={e => { setText(e.target.value); const h = clean(e.target.value); if (h) onChange(h); }}
+        onBlur={() => { if (!text.trim() && canClear) onChange(''); else setText(value); }}
+        className="flex-1 min-w-0 bg-transparent text-[13px] font-mono text-ink focus:outline-none"
+      />
+    </div>
+  );
+}
+
 function ColorPicker({ value, onChange, disabled, allowEmpty }: { value: string; onChange: (v: string) => void; disabled?: boolean; allowEmpty?: string }) {
   return (
     <div className="flex flex-col gap-2">
@@ -349,12 +373,7 @@ function ColorPicker({ value, onChange, disabled, allowEmpty }: { value: string;
           <span className="text-[13px] text-muted">Custom</span>
         </label>
       </div>
-      {!!value && (
-        <div className="flex items-center gap-2 h-10 px-3 bg-subtle rounded-lg self-start min-w-[160px]">
-          <div className="w-5 h-5 rounded-full border border-line" style={{ background: value }} />
-          <code className="text-[13px] font-mono text-ink/80">{value}</code>
-        </div>
-      )}
+      <HexInput value={value} disabled={disabled} onChange={onChange} placeholder={allowEmpty || '#8B5CF6'} canClear={!!allowEmpty} />
     </div>
   );
 }
@@ -1553,11 +1572,27 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               <p className="ic-label">Header</p>
               <Segmented options={[{ id: 'gradient', label: 'Gradient' }, { id: 'solid', label: 'Solid' }]} value={draft.headerStyle || 'gradient'} disabled={!isAdmin} onChange={v => setA('headerStyle', v)} />
             </div>
+            {(draft.headerStyle || 'gradient') === 'gradient' && (
+              <div>
+                <p className="ic-label">Direction</p>
+                <Segmented options={[{ id: '135', label: 'Diagonal' }, { id: '90', label: 'Across' }, { id: '180', label: 'Down' }]}
+                  value={String(draft.headerGradient?.angle || 135)} disabled={!isAdmin}
+                  onChange={v => setA('headerGradient', { ...(draft.headerGradient || {}), angle: Number(v) })} />
+              </div>
+            )}
             <div>
               <p className="ic-label">Corners</p>
               <Segmented options={[{ id: 'rounded', label: 'Rounded' }, { id: 'soft', label: 'Soft' }, { id: 'square', label: 'Square' }]} value={draft.corners || 'rounded'} disabled={!isAdmin} onChange={v => setA('corners', v)} />
             </div>
           </div>
+          {(draft.headerStyle || 'gradient') === 'gradient' && (
+            <div>
+              <p className="ic-label">Gradient blends into</p>
+              <ColorPicker value={draft.headerGradient?.to || ''} allowEmpty="Automatic" disabled={!isAdmin}
+                onChange={v => setA('headerGradient', { ...(draft.headerGradient || {}), to: v || undefined })} />
+              <p className="ic-help">Automatic is a soft shade of your primary colour (today’s look). Pick a second colour for a two-colour header.</p>
+            </div>
+          )}
           <LogoField label="Header logo" help="Shown next to your brand name. PNG, JPG, GIF or WebP, up to 1 MB." url={draft.logoUrl} busy={uploading === 'logoUrl'} disabled={!isAdmin} onPick={f => uploadLogo('logoUrl', f)} onClear={() => setA('logoUrl', '')} />
         </LookCard>
 
