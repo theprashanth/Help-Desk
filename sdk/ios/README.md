@@ -2,11 +2,16 @@
 
 A native Messenger for your iOS app, built in SwiftUI and talking to your help desk. It has no third-party dependencies.
 
-- Home screen in your Messenger colours, logo and texts (from Settings › Messenger, branded per Settings › Brands)
-- Conversation list and chat with live replies, typing indicators, Markdown, photos and files
+- **Home, Messages, Help and Tickets tabs** in your Messenger colours, logo and texts (Settings › Messenger, branded per Settings › Brands)
+- **Chat** with live replies, typing indicators, Markdown, photos and files, and read receipts
+- **Chat flow** (Settings › Chat flow): the details form, then the bot's menu as native buttons, with hand-off to your team
+- **Tickets:** your ticket forms (Settings › Ticket types) and each ticket's state
+- **Help center:** search, collections and articles from your knowledge base, with "Did this answer your question?"
+- **Ratings (CSAT)** after a conversation is resolved
+- **Push notifications** for teammate replies; tapping one opens the conversation
+- **Translations:** with Settings › Multilingual on, the Messenger's text follows the device language
 - Signed-in users with identity verification, so the same conversations follow them on every device
-- Unread count for badging your own help button
-- Device details on the contact (OS, device model, app version, SDK version)
+- An unread count for badging your own help button, and device details on the contact (OS, model, app and SDK version)
 
 Requires iOS 16 or later.
 
@@ -54,6 +59,34 @@ When Settings › Security › Messenger enforces identity verification, `userHa
 const userHash = crypto.createHmac('sha256', SECRET_KEY).update(userId).digest('hex');
 ```
 
+## Push notifications
+
+1. In your Apple Developer account, create an APNs key (Certificates, IDs & Profiles › Keys) and turn on the Push Notifications capability for your app.
+2. In the dashboard, open Settings › Messenger › Mobile SDKs › Push notifications (iOS). Enter your Team ID, Key ID and bundle ID, and upload the `.p8` file.
+3. In your app:
+
+```swift
+// AppDelegate
+func application(_ application: UIApplication, didFinishLaunchingWithOptions …) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+        if granted { DispatchQueue.main.async { application.registerForRemoteNotifications() } }
+    }
+    return true
+}
+
+func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    HelpDesk.setDeviceToken(deviceToken)
+}
+
+func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    let info = response.notification.request.content.userInfo
+    if HelpDesk.isHelpDeskPush(info) { await MainActor.run { _ = HelpDesk.handlePush(info) } }
+}
+```
+
+Debug builds register with Apple's sandbox, and App Store or TestFlight builds with production. The help desk sends each device to the right one.
+
 ## API
 
 | Call | What it does |
@@ -67,6 +100,8 @@ const userHash = crypto.createHmac('sha256', SECRET_KEY).update(userId).digest('
 | `HelpDesk.messengerViewController()` | The Messenger as a view controller, to present or embed yourself. |
 | `HelpDeskMessenger()` | The Messenger as a SwiftUI view. |
 | `HelpDesk.unreadCount` / `onUnreadCountChange` | Unread replies across this person's conversations. |
+| `HelpDesk.setDeviceToken(_:)` | Register for push notifications (APNs device token). |
+| `HelpDesk.isHelpDeskPush(_:)` / `handlePush(_:)` | Recognise a help desk notification, and open its conversation. |
 
 ## Try it
 
@@ -78,9 +113,10 @@ const userHash = crypto.createHmac('sha256', SECRET_KEY).update(userId).digest('
 
 The demo is allowed to reach `localhost` over plain HTTP. Your own app should use `https`.
 
-## Not in this version yet
+## Notes
 
-Push notifications, tickets and ticket forms, the help center, chat flow buttons, CSAT ratings and translations. These come in the next phase.
+- Call `loginUser` on every launch for signed-in users (the SDK doesn't store your user's details).
+- The demo app can show a notification with `xcrun simctl push booted com.helpdesk.demo payload.apns`, using a payload like `{"aps":{"alert":{"title":"Rishi","body":"Hi"}},"helpdesk":{"conversationId":"<id>"}}`.
 
 ## Tests
 

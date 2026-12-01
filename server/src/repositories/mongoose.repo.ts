@@ -80,6 +80,7 @@ const mapWorkspace = (doc: any): Workspace => ({
   identitySecrets: doc.identitySecrets || undefined,
   apiTokens: doc.apiTokens || undefined,
   brands: doc.brands || undefined,
+  mobilePush: doc.mobilePush || undefined,
   attachmentPolicy: doc.attachmentPolicy || undefined,
   assignment: doc.assignment || undefined,
   dataImports: doc.dataImports || undefined,

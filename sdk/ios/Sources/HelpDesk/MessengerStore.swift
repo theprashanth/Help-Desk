@@ -14,8 +14,11 @@ final class MessengerStore: ObservableObject {
         didSet { if unreadCount != oldValue { onUnreadCountChange?(unreadCount) } }
     }
 
+    @Published private(set) var ticketTypes: [HDTicketType] = []
     var onUnreadCountChange: ((Int) -> Void)?
     private(set) var user: HelpDeskUser?
+    let localizer = Localizer()
+    private var pushToken: String?
 
     let appId: String
     let api: APIClient
@@ -62,6 +65,8 @@ final class MessengerStore: ObservableObject {
 
     /// Forget this person on this device: a new visitor id, no conversations.
     func logout() {
+        let previous = customerId
+        Task { await unregisterPushToken(for: previous) }
         user = nil
         defaults.removeObject(forKey: userKey)
         customerId = UUID().uuidString.lowercased()
@@ -79,8 +84,17 @@ final class MessengerStore: ObservableObject {
         if ping { await sendPing() }
         async let ws: HDWorkspace? = try? api.get("/api/workspace/public")
         async let convs: [HDConversation]? = try? api.get("/api/messenger/conversations")
-        if let w = await ws { workspace = w }
+        async let types: [HDTicketType]? = try? api.get("/api/messenger/ticket-types")
+        if let w = await ws {
+            let languageChanged = w.messenger?.autoLanguage != workspace?.messenger?.autoLanguage
+            workspace = w
+            if languageChanged || ping {
+                if w.messenger?.autoLanguage == true { await localizer.load(api: api) }
+            }
+        }
         if let c = await convs { conversations = c; recountUnread() }
+        if let t = await types { ticketTypes = t }
+        if ping { await registerPushToken() }
     }
 
     private struct Ping: Encodable {
@@ -179,6 +193,123 @@ final class MessengerStore: ObservableObject {
         guard Date().timeIntervalSince(lastTypingSent) > 2 else { return }
         lastTypingSent = Date()
         realtime?.emit("customer:typing", ["conversationId": conversationId])
+    }
+
+    // MARK: - Chat flow
+
+    private struct FlowStart: Encodable {
+        let customerId: String
+        let externalUserId: String?, userHash: String?
+        let answers: [String: String]
+        let known: [String: String]
+        let session: [String: String]
+    }
+
+    /// Details the app already gave (the bot doesn't ask for them again).
+    var knownDetails: [String: String] {
+        var k: [String: String] = [:]
+        if let n = user?.name, !n.isEmpty { k["name"] = n }
+        if let e = user?.email, !e.isEmpty { k["email"] = e }
+        if let p = user?.phone, !p.isEmpty { k["phone"] = p }
+        return k
+    }
+
+    /// The details form is finished (or not needed): the bot greets and shows its menu.
+    func startChatFlow(answers: [String: String]) async throws -> HDConversation {
+        let device = DeviceInfo.current
+        let body = FlowStart(customerId: customerId, externalUserId: user?.userId, userHash: user?.userHash,
+                             answers: answers, known: knownDetails,
+                             session: ["os": device.os, "device": device.model, "currentPage": DeviceInfo.appName,
+                                       "timezone": TimeZone.current.identifier])
+        let conv: HDConversation = try await api.post("/api/chat-flow/start", body)
+        upsert(conv)
+        await loadMessages(conv.id)
+        await sendPing()
+        return conv
+    }
+
+    private struct FlowAction: Encodable { let conversationId: String; let action: String; let optionId: String? }
+
+    /// A tap on one of the bot's buttons.
+    func flowAction(_ button: FlowButton, in conversationId: String) async throws {
+        let conv: HDConversation = try await api.post("/api/chat-flow/action",
+            FlowAction(conversationId: conversationId, action: button.action, optionId: button.optionId))
+        upsert(conv)
+        await loadMessages(conversationId)
+    }
+
+    // MARK: - CSAT
+
+    private struct Rate: Encodable { let score: Int; let comment: String? }
+
+    func rate(_ conversationId: String, score: Int, comment: String?) async throws {
+        try await api.postIgnoringResult("/api/conversations/\(conversationId)/rating", Rate(score: score, comment: comment))
+        if let conv: [HDConversation] = try? await api.get("/api/messenger/conversations") { conversations = conv; recountUnread() }
+    }
+
+    // MARK: - Tickets
+
+    private struct NewTicket: Encodable {
+        let customerId: String
+        let externalUserId: String?, userHash: String?, name: String?, email: String?, phone: String?
+        let ticketTypeId: String
+        let title: String
+        let ticketFields: [String: JSONValue]
+        let initialMessage: String?
+        let messageMetadata: [String: String]
+    }
+
+    func submitTicket(type: HDTicketType, title: String, fields: [String: JSONValue], details: String?) async throws -> HDConversation {
+        let body = NewTicket(customerId: customerId, externalUserId: user?.userId, userHash: user?.userHash,
+                             name: user?.name, email: user?.email, phone: user?.phone,
+                             ticketTypeId: type.id, title: title, ticketFields: fields,
+                             initialMessage: (details?.isEmpty ?? true) ? nil : details,
+                             messageMetadata: ["platform": "ios", "channel": "ios", "os": DeviceInfo.current.os])
+        let conv: HDConversation = try await api.post("/api/tickets", body)
+        upsert(conv)
+        await sendPing()
+        return conv
+    }
+
+    // MARK: - Help center
+
+    func helpHome() async throws -> HDHelpHome { try await api.get("/api/help/home") }
+    func helpCollection(_ id: String) async throws -> HDCollectionDetail { try await api.get("/api/help/collections/\(id)") }
+    func helpArticle(_ id: String) async throws -> HDArticle { try await api.get("/api/help/articles/\(id)") }
+    func helpSearch(_ q: String) async throws -> [HDArticleSummary] {
+        let query = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return try await api.get("/api/help/search?q=\(query)")
+    }
+    func helpFeedback(_ id: String, helpful: Bool) async {
+        try? await api.postIgnoringResult("/api/help/articles/\(id)/feedback", ["helpful": helpful])
+    }
+
+    // MARK: - Push notifications
+
+    /// The device token from didRegisterForRemoteNotificationsWithDeviceToken (hex).
+    func setPushToken(_ token: String) {
+        pushToken = token
+        Task { await registerPushToken() }
+    }
+
+    private struct PushRegistration: Encodable {
+        let customerId: String; let token: String; let platform: String; let bundleId: String; let sandbox: Bool
+    }
+
+    private func registerPushToken() async {
+        guard let token = pushToken else { return }
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        try? await api.postIgnoringResult("/api/messenger/push-token", PushRegistration(
+            customerId: customerId, token: token, platform: "ios", bundleId: DeviceInfo.appHost, sandbox: sandbox))
+    }
+
+    private func unregisterPushToken(for oldCustomerId: String) async {
+        guard let token = pushToken else { return }
+        try? await api.postIgnoringResult("/api/messenger/push-token", ["customerId": oldCustomerId, "token": token, "remove": "true"])
     }
 
     // MARK: - Live events

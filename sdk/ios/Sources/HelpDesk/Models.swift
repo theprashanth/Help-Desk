@@ -49,11 +49,23 @@ public struct HDConversation: Codable, Identifiable, Hashable, Sendable {
     public let unreadCountCustomer: Int?
     public let createdAt: String
     public let updatedAt: String
+    public let ticketSubmitted: Bool?
+    public let bot: HDBotState?
+    public let rating: HDRating?
+    public let csatRequestedAt: String?
 
     public var unread: Int { unreadCountCustomer ?? 0 }
     var preview: String { customerSnippet ?? lastMessageSnippet ?? title ?? "" }
     var updated: Date { HDDate.parse(updatedAt) ?? Date() }
     var isOpen: Bool { status == "open" || status == "waiting" }
+    var isTicket: Bool { kind == "ticket" }
+    /// The bot is still answering (its buttons are showing, the composer waits).
+    var botActive: Bool { bot.map { $0.state == "menu" || $0.state == "confirm" } ?? false }
+    /// A ticket's state as customers see it.
+    var ticketState: String {
+        if ticketSubmitted == true && status == "open" { return "submitted" }
+        return status == "closed" ? "resolved" : status
+    }
 }
 
 /// A teammate shown in the Messenger header.
@@ -70,6 +82,12 @@ public struct HDLook: Codable, Hashable, Sendable {
     public let greeting: String?
     public let welcome: String?
     public let logoUrl: String?
+    public let autoLanguage: Bool?
+}
+
+/// Which Messenger inputs customers get (Settings › Security › Attachments).
+public struct HDInputs: Codable, Hashable, Sendable {
+    public let files: Bool?
 }
 
 /// GET /api/workspace/public
@@ -82,6 +100,9 @@ public struct HDWorkspace: Codable, Hashable, Sendable {
     public let onlineAgents: [HDTeammate]?
     public let showAttribution: Bool?
     public let attributionText: String?
+    public let chatFlow: HDChatFlow?
+    public let messengerInputs: HDInputs?
+    var liveFlow: HDChatFlow? { chatFlow?.enabled == true ? chatFlow : nil }
 }
 
 /// POST /api/messenger/ping

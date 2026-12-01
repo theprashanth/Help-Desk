@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import MobilePushCard from './MobilePushCard';
 import {
   AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
   ShieldCheck, Smartphone, Trash2, X, Plus, MessageSquare as MessageSquareIcon, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
@@ -1822,13 +1823,48 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   );
 
   // ── Mobile ────────────────────────────────────────────────────────────────
+  const nativeIosSnippet = `// Package: File › Add Package Dependencies… (the HelpDesk iOS SDK, sdk/ios)
+import HelpDesk
+
+// At launch
+HelpDesk.setup(appId: "${data?.appId || 'YOUR_APP_ID'}", server: URL(string: "${BACKEND_URL}")!)
+
+// After your user signs in (user_hash comes from your server)
+HelpDesk.loginUser(HelpDeskUser(userId: user.id, email: user.email, name: user.name, userHash: userHash))
+
+// Open the Messenger
+HelpDesk.present()
+
+// Push notifications (AppDelegate)
+func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+    HelpDesk.setDeviceToken(token)
+}
+// When a notification is tapped
+if HelpDesk.isHelpDeskPush(userInfo) { HelpDesk.handlePush(userInfo) }
+
+// Sign out
+HelpDesk.logout()`;
+
   const renderMobile = () => data && (
     <div className="flex flex-col gap-4 max-w-4xl">
+      <div className="ic-card p-8 flex flex-col gap-4">
+        <div>
+          <h3 className="ic-section-title">Native iOS SDK <span className="ic-badge ml-1 align-middle">Recommended</span></h3>
+          <p className="text-[14px] text-muted mt-1 leading-relaxed">
+            A native SwiftUI Messenger for iOS 16+: home, conversations, chat flow, tickets, help center, ratings and push notifications,
+            in your Messenger colours. Add the Swift package, then:
+          </p>
+        </div>
+        <CodeBox code={nativeIosSnippet} title="AppDelegate.swift" />
+      </div>
+
+      <MobilePushCard isAdmin={isAdmin} />
+
       <div className="ic-card p-8 flex flex-col gap-5">
         <div>
-          <h3 className="ic-section-title">Install the Messenger in your mobile app</h3>
+          <h3 className="ic-section-title">Or: the web Messenger in a WebView</h3>
           <p className="text-[14px] text-muted mt-1">
-            Open the hosted Messenger page in a WebView. Your app appears under Overview the first time it loads, named by its bundle id.
+            For Android and React Native (until their SDKs ship), open the hosted Messenger page in a WebView. Your app appears under Overview the first time it loads, named by its bundle id.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-[180px_minmax(0,1fr)] gap-3">

@@ -60,7 +60,9 @@ export interface Workspace {
   aiAgent?: Partial<AiAgentSettings>; // Settings › AI Agent (off by default)
   security?: WorkspaceSecurity;       // Settings › Security › Workspace
   identitySecrets?: IdentitySecretKey[]; // Settings › Security › Messenger (replaces identitySecret)
-  brands?: Brand[];                  // Settings › Brands (empty = one brand, the Messenger settings)
+  brands?: Brand[];
+  /** Settings › Messenger › Mobile: Apple push for the native iOS SDK (the key never leaves the server). */
+  mobilePush?: { apns?: { teamId: string; keyId: string; bundleId: string; key: string; enabled: boolean; updatedAt?: string; lastError?: string | null; lastSentAt?: string } };                  // Settings › Brands (empty = one brand, the Messenger settings)
   apiTokens?: ApiToken[];            // Settings › Developers › REST API access tokens (hashes only)
   attachmentPolicy?: AttachmentPolicy;   // Settings › Security › Attachments
   assignment?: AssignmentSettings;       // Settings › Inbox › Assignments

@@ -101,6 +101,35 @@ public enum HelpDesk {
         set { store?.onUnreadCountChange = newValue }
     }
 
+    // MARK: Push notifications
+
+    /// Pass the token from `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`.
+    /// Replies from the team then arrive as notifications while the Messenger is closed.
+    public static func setDeviceToken(_ deviceToken: Data) {
+        requireSetup()?.setPushToken(deviceToken.map { String(format: "%02x", $0) }.joined())
+    }
+
+    /// Is this notification from the help desk? (Check before handling your own.)
+    public static func isHelpDeskPush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        userInfo["helpdesk"] is [String: Any]
+    }
+
+    /// Open the Messenger at the conversation a help desk notification is about. Returns false for other notifications.
+    @discardableResult
+    public static func handlePush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let info = userInfo["helpdesk"] as? [String: Any] else { return false }
+        let conversationId = info["conversationId"] as? String
+        Task { @MainActor in
+            if topViewController().map({ $0 is UIHostingController<HelpDeskMessenger> }) != true { present() }
+            if let conversationId {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                NotificationCenter.default.post(name: .helpDeskOpenConversation, object: conversationId)
+            }
+            await store?.refresh()
+        }
+        return true
+    }
+
     private static func requireSetup() -> MessengerStore? {
         if store == nil { print("[HelpDesk] Call HelpDesk.setup(appId:server:) first.") }
         return store

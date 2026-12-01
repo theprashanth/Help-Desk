@@ -20,19 +20,19 @@ struct Theme {
     let greeting: String
     let welcome: String
 
-    init(_ ws: HDWorkspace?) {
+    @MainActor init(_ ws: HDWorkspace?, _ l: Localizer) {
         accent = Color(hex: ws?.messenger?.themeColor)
         brandName = ws?.messenger?.brandName ?? ws?.name ?? "Support"
         welcome = ws?.messenger?.welcome ?? "Ask us anything, or share your feedback."
         if ws?.isOpenNow == false {
-            greeting = "We’re away right now. We’ll reply when we’re back."
+            greeting = l.t("away")
         } else {
             switch ws?.replyTime {
-            case "asap": greeting = "We’ll reply as soon as we can"
-            case "minutes": greeting = "We usually reply in a few minutes"
-            case "hours": greeting = "We usually reply in a few hours"
-            case "day": greeting = "We usually reply in a day"
-            default: greeting = ws?.messenger?.greeting ?? "We usually reply in a few minutes"
+            case "asap": greeting = l.t("replyAsap")
+            case "minutes": greeting = l.t("replyMinutes")
+            case "hours": greeting = l.t("replyHours")
+            case "day": greeting = l.t("replyDay")
+            default: greeting = ws?.messenger?.greeting ?? l.t("replyMinutes")
             }
         }
     }
