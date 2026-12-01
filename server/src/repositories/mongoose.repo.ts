@@ -367,6 +367,7 @@ export class MongooseConversationRepository implements IConversationRepository {
       unreadCountCustomer: doc.unreadCountCustomer,
       starred: doc.starred || false,
       snoozedUntil: doc.snoozedUntil ? new Date(doc.snoozedUntil).toISOString() : null,
+      reopenedAt: doc.reopenedAt ? new Date(doc.reopenedAt).toISOString() : null,
       customerSnippet: doc.customerSnippet,
       tags: doc.tags || [],
       kind: (doc.kind as any) || 'conversation',
@@ -422,6 +423,7 @@ export class MongooseConversationRepository implements IConversationRepository {
       unreadCountCustomer: conv.unreadCountCustomer || 0,
       starred: conv.starred || false,
       snoozedUntil: conv.snoozedUntil || null,
+      reopenedAt: conv.reopenedAt || null,
       customerSnippet: conv.customerSnippet,
       tags: conv.tags || [],
       kind: conv.kind || 'conversation',
@@ -446,6 +448,8 @@ export class MongooseConversationRepository implements IConversationRepository {
       cleanUpdates.customerId = updateData.customer.id;
       delete cleanUpdates.customer;
     }
+    // Any state change ends "Reopened" (back in Open while the state stayed Resolved/Closed)
+    if (updateData.status !== undefined && !('reopenedAt' in updateData)) cleanUpdates.reopenedAt = null;
     // Keys explicitly set to undefined/null (e.g. unassigning) must be removed, not skipped
     const unset: Record<string, ''> = {};
     for (const k of Object.keys(cleanUpdates)) {

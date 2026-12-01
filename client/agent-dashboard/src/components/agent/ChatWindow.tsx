@@ -9,8 +9,9 @@ import {
   Activity, AlarmClock, X, BellOff, MessageSquare, CornerUpLeft,
   SendHorizontal, Hourglass, CheckCircle2, Archive, ArrowLeft, Search, CircleDot,
   Tag as TagIcon, Link2, BookmarkPlus, CopyPlus, SmilePlus, XCircle, Plus,
-  ChevronRight, UserCheck, ArrowUpDown, SlidersHorizontal, Ticket, MoreVertical, Square, CheckSquare, Bot, Zap, Mail, Sparkles, Languages, Wrench
+  ChevronRight, UserCheck, ArrowUpDown, SlidersHorizontal, Ticket, MoreVertical, Square, CheckSquare, Bot, Zap, Mail, Sparkles, Languages, Wrench, RotateCcw
 } from 'lucide-react';
+import { canReopen, isReopened, reopenConversation } from '../../lib/reopen';
 import { ConversationEventCategory } from '../../../../../shared/src/types';
 import { getDeviceInfo, DeviceIcon } from '../../lib/device';
 import { exportAsText, exportAsPdf } from '../../lib/exportConversations';
@@ -969,7 +970,8 @@ export const ChatWindow: React.FC = () => {
     setShowStateMenu(false);
     // "Close" asks for a resolved state first (Resolved, or close without resolving)
     if (status === 'closed' && ticket && ticket.status !== 'closed') { setShowCloseDialog(true); return; }
-    if (ticket && status !== ticket.status) handleStatusChange(status);
+    // A reopened one: picking its own state again (e.g. Resolved) takes it out of Open
+    if (ticket && (status !== ticket.status || isReopened(ticket))) handleStatusChange(status);
   };
 
   // ⌘⇧Y closes the open conversation (shown as a hint in the palette)
@@ -1235,6 +1237,17 @@ export const ChatWindow: React.FC = () => {
               )}
             </div>
 
+            {/* Reopen: back in Open, the state stays Resolved / Closed (Intercom-style) */}
+            {canReopen(ticket) && (
+              <button
+                onClick={async () => { if (!token) return; const r = await reopenConversation(ticket.id, token); if (!r.ok) alert(r.error); }}
+                className="ic-btn-primary ic-btn-sm"
+                title="Reopen: put it back in Open. The state stays as it is."
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Reopen
+              </button>
+            )}
+
             {/* Update ticket state */}
             <button
               onClick={openStateMenu}
@@ -1273,6 +1286,12 @@ export const ChatWindow: React.FC = () => {
             }`} />
             {STATE_LABELS[ticket.status] || ticket.status}
           </button>
+          {isReopened(ticket) && (
+            <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full font-medium bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shrink-0"
+              title="Back in Open. Pick a state (or Resolved again) to take it out of Open.">
+              <RotateCcw className="w-3.5 h-3.5" /> Reopened
+            </span>
+          )}
           {ticket.priority === 'critical' && (
             <span className="inline-flex items-center h-7 px-2.5 rounded-full font-medium bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300 shrink-0">
               Urgent

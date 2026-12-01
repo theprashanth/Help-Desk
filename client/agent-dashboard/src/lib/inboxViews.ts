@@ -76,7 +76,9 @@ export function matchesView(c: Conversation, view: string, myId?: string): boole
 
 /** Does a conversation match a state filter (including snooze)? */
 export function matchesState(c: Conversation, state: StateFilter, now: number = Date.now()): boolean {
-  if (!statusesFor(state).includes(c.status)) return false;
+  // Reopened conversations sit in Open even though their state is Resolved/Closed
+  const inInbox = c.reopenedAt && (c.status === 'resolved' || c.status === 'closed') ? 'open' : c.status;
+  if (!statusesFor(state).includes(inInbox)) return false;
   const snoozed = isSnoozed(c, now);
   if (state === 'snoozed') return snoozed;
   if (state === 'open' || state === 'waiting') return !snoozed;

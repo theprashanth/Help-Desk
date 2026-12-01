@@ -19,9 +19,15 @@ import { inBackground, translateCustomerMessage, triageConversation, draftIssueU
 import { sendAgentReply } from './messages';
 import { AiError } from '../services/ai';
 
+/** Where a conversation sits in the inbox: reopened ones are Open whatever their state. */
+const inboxStatus = (c: { status: string; reopenedAt?: string | null }) =>
+  c.reopenedAt && (c.status === 'resolved' || c.status === 'closed') ? 'open' : c.status;
+
 export async function getTickets(req: AuthenticatedRequest, res: Response) {
   try {
-    const status = req.query.status ? (req.query.status as string).split(',') : undefined;
+    const wanted = req.query.status ? (req.query.status as string).split(',') : undefined;
+    // Reopened conversations belong to Open even though their state is Resolved/Closed
+    const status = wanted && wanted.includes('open') ? Array.from(new Set([...wanted, 'resolved', 'closed'])) : wanted;
     const priority = req.query.priority ? (req.query.priority as string).split(',') : undefined;
     const category = req.query.category ? (req.query.category as string).split(',') : undefined;
     const assignedAgentId = req.query.assignedAgentId !== undefined ? (req.query.assignedAgentId as string) : undefined;
@@ -45,6 +51,7 @@ export async function getTickets(req: AuthenticatedRequest, res: Response) {
       createdByAgentId,
       bot: ['handled', 'active', 'resolved'].includes(req.query.bot as string) ? req.query.bot as 'handled' | 'active' | 'resolved' : undefined,
     });
+    if (wanted) list = list.filter(c => wanted.includes(inboxStatus(c)));
     // Team inbox view
     if (typeof req.query.team === 'string' && req.query.team) list = list.filter(c => c.teamId === req.query.team);
     // Mentions view: conversations with a note that mentions you
@@ -256,6 +263,16 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     const convRepo = RepositoryFactory.getConversationRepository();
     const before = await convRepo.findById(id);
     const body = { ...req.body };
+    // Reopen (Intercom-style): back in Open, the state (Resolved / Closed) stays as it was
+    const reopening = body.reopen === true;
+    delete body.reopen;
+    if (reopening) {
+      if (!before) return res.status(404).json({ error: 'Ticket not found' });
+      if (before.status !== 'resolved' && before.status !== 'closed') return res.status(400).json({ error: 'Only resolved or closed conversations can be reopened' });
+      delete body.status;
+      body.reopenedAt = new Date().toISOString();
+      if (before.snoozedUntil) body.snoozedUntil = null;
+    }
     // Moving to a team inbox: the team must exist; null/'' takes it out of any team
     let newTeam = null as Awaited<ReturnType<typeof teamsRepo.get>>;
     if ('teamId' in body) {
@@ -276,6 +293,10 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     }
     SocketService.broadcastConversationUpdate(updated);
     if (before) await recordUpdateEvents(before, updated, await getActor(req));
+    if (reopening) {
+      const actor = await getActor(req);
+      await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this (state stays ${before!.status === 'resolved' ? 'Resolved' : 'Closed'})`, actor, { field: 'status', from: before!.status, to: 'reopened' });
+    }
     // State or priority changes start, stop or move the SLA clock
     if (before && (before.status !== updated.status || before.priority !== updated.priority || before.snoozedUntil !== updated.snoozedUntil)) {
       await refreshSla(id);
@@ -835,7 +856,7 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
     const now = Date.now();
     const all = await RepositoryFactory.getConversationRepository().findAll();
     const open = all.filter(c =>
-      (c.status === 'open' || c.status === 'waiting') &&
+      (inboxStatus(c) === 'open' || c.status === 'waiting') &&
       !(c.snoozedUntil && new Date(c.snoozedUntil).getTime() > now) &&
       c.aiAgent?.state !== 'active' // the AI Agent is answering: not the team's yet
     );
