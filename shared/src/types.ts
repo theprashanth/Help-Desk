@@ -38,6 +38,7 @@ export interface Workspace {
   csatEnabled?: boolean;           // ask customers to rate resolved conversations (default true)
   defaultTeamId?: string;          // new customer conversations go to this team inbox (Settings › Teams)
   customerAttributes?: CustomAttributeDef[]; // custom people data (Settings › People data)
+  ticketTypes?: TicketTypeDef[];   // Settings › Tickets › Ticket types
   email?: EmailSettings;           // Settings › Channels › Email (passwords never leave the server)
   snoozeOptions?: SnoozePreset[];  // custom snooze list (default list used when empty)
   // Settings > Office hours
@@ -298,6 +299,27 @@ export interface Customer {
   attributes?: Record<string, string | number | boolean>; // custom attributes (Settings › People data)
 }
 
+/** Settings › Tickets › Ticket types: a kind of ticket with its own fields (like Intercom's ticket types). */
+export type TicketFieldType = 'text' | 'longtext' | 'number' | 'list' | 'boolean' | 'date';
+export interface TicketFieldDef {
+  key: string;               // stable id, e.g. "order_number"
+  label: string;             // "Order number"
+  type: TicketFieldType;
+  options?: string[];        // list type: the choices
+  required?: boolean;        // must be filled in when the ticket is created
+  customerVisible?: boolean; // customers fill it in on the Messenger form (otherwise teammates only)
+}
+export interface TicketTypeDef {
+  id: string;
+  name: string;              // "Bug report"
+  emoji?: string;
+  description?: string;      // shown to customers above the form
+  customerCanCreate?: boolean; // offered in the Messenger as a form
+  fields: TicketFieldDef[];
+  archived?: boolean;        // no new tickets of this type; existing ones keep it
+}
+export type TicketFieldValues = Record<string, string | number | boolean>;
+
 /** A custom field on people, defined once in Settings › People data and filled in per person. */
 export interface CustomAttributeDef {
   key: string;           // stable id, e.g. "plan" (letters, digits, underscores)
@@ -409,6 +431,8 @@ export interface Conversation {
   description?: string;           // tickets/issues
   createdByAgentId?: string;      // set when a teammate creates it manually
   attributes?: { platforms?: string[]; rootCause?: string };
+  ticketTypeId?: string;           // tickets: Settings › Ticket types
+  ticketFields?: TicketFieldValues; // tickets: values of that type's fields
   sharing?: 'shared' | 'internal'; // tickets: visible to the customer or internal only
   linkedIssueId?: string;          // conversations/tickets: the tracker issue this report belongs to
   reportCount?: number;            // issues (computed, not stored): how many conversations are linked to it

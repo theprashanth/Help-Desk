@@ -211,3 +211,27 @@ export async function recordUpdateEvents(before: Conversation, after: Conversati
       { field: 'rootCause', to: after.attributes?.rootCause });
   }
 }
+
+/** Settings › Ticket types: "Rishi changed the ticket type to Bug report", "Rishi set Order number to 1234". */
+export async function recordTicketTypeEvents(before: Conversation, after: Conversation, actor?: Actor) {
+  const who = actor?.name || 'System';
+  const { ticketTypesOf } = await import('./ticketTypes');
+  const types = await ticketTypesOf();
+  const nameOf = (id?: string) => types.find(t => t.id === id)?.name || 'no type';
+  if ((before.ticketTypeId || '') !== (after.ticketTypeId || '')) {
+    await recordEvent(after.id, 'attributes', `${who} changed the ticket type to ${nameOf(after.ticketTypeId)}`, actor,
+      { field: 'ticketType', from: before.ticketTypeId || null, to: after.ticketTypeId || null });
+    return;
+  }
+  const type = types.find(t => t.id === after.ticketTypeId);
+  if (!type) return;
+  const a = before.ticketFields || {}, b = after.ticketFields || {};
+  for (const f of type.fields) {
+    if (a[f.key] === b[f.key]) continue;
+    const v = b[f.key];
+    const shown = v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+    await recordEvent(after.id, 'attributes',
+      shown ? `${who} set ${f.label} to ${shown.length > 80 ? `${shown.slice(0, 80)}…` : shown}` : `${who} cleared ${f.label}`, actor,
+      { field: 'ticketField', key: f.key });
+  }
+}

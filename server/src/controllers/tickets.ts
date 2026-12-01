@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { SocketService } from '../services/socket';
 import { Conversation, Customer, Tag, SavedReply, MacroActions } from '../../../shared/src/types';
-import { recordEvent, recordUpdateEvents, getActor, postCustomerStateLine } from '../services/events';
+import { recordEvent, recordUpdateEvents, recordTicketTypeEvents, getActor, postCustomerStateLine } from '../services/events';
 import { refreshSla } from '../services/sla';
 import { routeNewConversation, teamsRepo, pickFromTeam } from '../services/teams';
 import { companiesRepo, cleanAttributeValues } from './org';
@@ -103,6 +103,15 @@ export async function getTicket(req: AuthenticatedRequest, res: Response) {
 
 export async function createTicket(req: AuthenticatedRequest, res: Response) {
   const { customerId: requestedId, externalUserId, userHash, name, email, phone, priority, category, initialMessage, initialAttachments, session, messageMetadata, outboundId } = req.body;
+  // Messenger ticket forms (Settings › Ticket types): a ticket of that type, with a title and the customer's answers
+  let ticketForm: { title: string; patch: { ticketTypeId?: string; ticketFields?: import('../../../shared/src/types').TicketFieldValues } } | null = null;
+  if (req.body?.ticketTypeId !== undefined) {
+    const title = String(req.body.title || '').trim();
+    if (!title || title.length > 200) return res.status(400).json({ error: 'Add a short title of up to 200 characters' });
+    const typed = await newTicketType(req.body.ticketTypeId, req.body.ticketFields, { customer: true });
+    if (typed.error || !typed.patch.ticketTypeId) return res.status(400).json({ error: typed.error || 'That ticket type isn’t available' });
+    ticketForm = { title, patch: typed.patch };
+  }
   // Files the customer attached to their first message (uploaded first via /api/attachments/upload)
   const firstAttachments = Array.isArray(initialAttachments)
     ? initialAttachments
@@ -163,7 +172,7 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
 
     // Settings › AI Agent: it answers first (no teammate is assigned until it hands over)
     const { takesNew, respond: aiRespond } = await import('../services/aiAgent');
-    const aiAgent = initialMessage ? await takesNew('messenger') : null;
+    const aiAgent = initialMessage && !ticketForm ? await takesNew('messenger') : null;
     // Auto-assign to online agent with the fewest open/waiting tickets
     // Team inbox + assignment rule (Settings › Teams); no teams = balanced across everyone
     const route = aiAgent ? { assignedAgentId: undefined, teamId: undefined, reason: undefined } as Awaited<ReturnType<typeof routeNewConversation>> : await routeNewConversation();
@@ -179,7 +188,12 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
       assignedAgentId,
       ...(route.teamId ? { teamId: route.teamId } : {}),
       ...(aiAgent ? { aiAgent } : {}),
+      ...(ticketForm ? {
+        kind: 'ticket', ticketSubmitted: true, title: ticketForm.title, sharing: 'shared', ...ticketForm.patch,
+        lastMessageSnippet: ticketForm.title, customerSnippet: ticketForm.title,
+      } : {}),
     } as any);
+    if (ticketForm) await recordEvent(newConv.id, 'tickets', `${customer.name} submitted this ticket from the Messenger`, undefined, { field: 'created', kind: 'ticket' });
 
     // Replying to a proactive chat message: that message opens the conversation, from its sender
     const outbound = typeof requestedId === 'string' ? await outboundForReply(outboundId, requestedId) : null;
@@ -263,6 +277,28 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     const convRepo = RepositoryFactory.getConversationRepository();
     const before = await convRepo.findById(id);
     const body = { ...req.body };
+    // Ticket type and its fields: checked against the type (never stored as sent)
+    const typeChange = 'ticketTypeId' in body || 'ticketFields' in body;
+    const typeBody = { typeId: body.ticketTypeId, fields: body.ticketFields };
+    delete body.ticketTypeId; delete body.ticketFields;
+    if (typeChange) {
+      if (!before) return res.status(404).json({ error: 'Ticket not found' });
+      if ((before.kind || 'conversation') !== 'ticket') return res.status(400).json({ error: 'Only tickets have a ticket type' });
+      const { ticketTypeById, cleanTicketFields } = await import('../services/ticketTypes');
+      const typeId = typeBody.typeId !== undefined ? typeBody.typeId : before.ticketTypeId;
+      if (!typeId) {
+        body.ticketTypeId = undefined; body.ticketFields = undefined;
+      } else {
+        const type = await ticketTypeById(typeId);
+        if (!type) return res.status(400).json({ error: 'That ticket type no longer exists' });
+        if (type.archived && type.id !== before.ticketTypeId) return res.status(400).json({ error: 'That ticket type is archived' });
+        // Switching type keeps only values of fields the new type also has
+        const checked = cleanTicketFields(type, typeBody.fields, before.ticketFields || {});
+        if (checked.error) return res.status(400).json({ error: checked.error });
+        body.ticketTypeId = type.id;
+        body.ticketFields = Object.keys(checked.value!).length ? checked.value : undefined;
+      }
+    }
     // Reopen (Intercom-style): back in Open, the state (Resolved / Closed) stays as it was
     const reopening = body.reopen === true;
     delete body.reopen;
@@ -297,6 +333,7 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     }
     SocketService.broadcastConversationUpdate(updated);
     if (before) await recordUpdateEvents(before, updated, await getActor(req));
+    if (typeChange && before) await recordTicketTypeEvents(before, updated, await getActor(req));
     if (reopening) {
       const actor = await getActor(req);
       await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this (state stays ${before!.status === 'resolved' ? 'Resolved' : 'Closed'})`, actor, { field: 'status', from: before!.status, to: 'reopened' });
@@ -739,10 +776,25 @@ export async function mergeTickets(req: AuthenticatedRequest, res: Response) {
  * Body: { kind, customer?: { id } | { externalId, name?, email? }, title?, description?, category?,
  *         priority?, assignedAgentId?, attributes?, sharing?, message?: { content, isInternalNote } }
  */
+/**
+ * Settings › Ticket types: the type and field values for a new ticket. No type id = no type.
+ * Archived types can't be picked for new tickets.
+ */
+async function newTicketType(typeId: unknown, fields: unknown, opts: { customer?: boolean } = {}):
+  Promise<{ error?: string; patch: { ticketTypeId?: string; ticketFields?: import('../../../shared/src/types').TicketFieldValues } }> {
+  if (!typeId) return { patch: {} };
+  const { ticketTypeById, cleanTicketFields } = await import('../services/ticketTypes');
+  const type = await ticketTypeById(typeId);
+  if (!type || type.archived || (opts.customer && !type.customerCanCreate)) return { error: 'That ticket type isn’t available', patch: {} };
+  const checked = cleanTicketFields(type, fields, {}, { customer: opts.customer, checkRequired: true });
+  if (checked.error) return { error: checked.error, patch: {} };
+  return { patch: { ticketTypeId: type.id, ...(Object.keys(checked.value!).length ? { ticketFields: checked.value } : {}) } };
+}
+
 export async function createManualTicket(req: AuthenticatedRequest, res: Response) {
   const {
     kind = 'conversation', customer: customerRef, title, description, category, priority,
-    assignedAgentId, attributes, sharing, message, teamId
+    assignedAgentId, attributes, sharing, message, teamId, ticketTypeId, ticketFields
   } = req.body;
     const team = teamId ? await teamsRepo.get(String(teamId)) : null;
     if (teamId && !team) return res.status(400).json({ error: 'That team no longer exists' });
@@ -759,6 +811,8 @@ export async function createManualTicket(req: AuthenticatedRequest, res: Respons
   if (kind === 'conversation' && !String(message?.content || '').trim()) {
     return res.status(400).json({ error: 'A first message is required' });
   }
+  const typed = kind === 'ticket' ? await newTicketType(ticketTypeId, ticketFields) : { patch: {} as Record<string, never> };
+  if ('error' in typed && typed.error) return res.status(400).json({ error: typed.error });
 
   try {
     const custRepo = RepositoryFactory.getCustomerRepository();
@@ -807,6 +861,7 @@ export async function createManualTicket(req: AuthenticatedRequest, res: Respons
       ...(team ? { teamId: team.id } : {}),
       kind,
       ...(kind === 'ticket' ? { ticketSubmitted: true } : {}),
+      ...typed.patch,
       title: title ? String(title).trim() : undefined,
       description: description || undefined,
       createdByAgentId: actor?.id,
@@ -949,6 +1004,8 @@ export async function convertToTicket(req: AuthenticatedRequest, res: Response) 
   const title = String(req.body?.title || '').trim();
   const description = String(req.body?.description || '').trim();
   if (!title) return res.status(400).json({ error: 'A title is required' });
+  const typed = await newTicketType(req.body?.ticketTypeId, req.body?.ticketFields);
+  if (typed.error) return res.status(400).json({ error: typed.error });
   try {
     const convRepo = RepositoryFactory.getConversationRepository();
     const conv = await convRepo.findById(req.params.id);
@@ -957,7 +1014,7 @@ export async function convertToTicket(req: AuthenticatedRequest, res: Response) 
     if (conv.mergedInto) return res.status(400).json({ error: 'This conversation was merged into another one' });
     // Stays shared: the customer keeps seeing their thread
     // A new ticket starts as Submitted (and back in Open), like Intercom
-    const updated = await convRepo.update(conv.id, { kind: 'ticket', title, description: description || undefined, sharing: 'shared', status: 'open', ticketSubmitted: true, snoozedUntil: null });
+    const updated = await convRepo.update(conv.id, { kind: 'ticket', title, description: description || undefined, sharing: 'shared', status: 'open', ticketSubmitted: true, snoozedUntil: null, ...typed.patch });
     if (!updated) return res.status(404).json({ error: 'Conversation not found' });
     SocketService.broadcastConversationUpdate(updated);
     const actor = await getActor(req);

@@ -8,6 +8,7 @@ import { loadTeams } from '../lib/teams';
 import { refreshAttributeDefs } from '../components/agent/CustomerOrgFields';
 import { API_URL } from '../lib/config';
 import { baseTitle } from '../lib/tabTitle';
+import { refreshTicketTypes } from '../lib/ticketTypes';
 
 const SocketContext = createContext<Socket | null>(null);
 const BACKEND_URL = API_URL;
@@ -190,6 +191,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Settings › Teams changed somewhere: refresh the team inboxes
     newSocket.on('teams:changed', () => { loadTeams(true); });
     newSocket.on('attributes:changed', () => { refreshAttributeDefs(); });
+    newSocket.on('ticketTypes:changed', () => { refreshTicketTypes(); });
 
     newSocket.on('conversation:update', (conv: Conversation) => {
       updateConversation(conv);

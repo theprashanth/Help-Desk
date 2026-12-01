@@ -32,6 +32,7 @@ export interface IWorkspaceDoc extends Document<string> {
   csatEnabled?: boolean;
   defaultTeamId?: string;
   customerAttributes?: any[];
+  ticketTypes?: any[];
   email?: any;
   sla?: any;
   ai?: any;
@@ -67,6 +68,7 @@ export const WorkspaceSchema = new Schema<IWorkspaceDoc>({
   defaultTeamId: { type: String },
   email: { type: Schema.Types.Mixed },
   customerAttributes: { type: Schema.Types.Mixed },
+  ticketTypes: { type: Schema.Types.Mixed },
   sla: { type: Schema.Types.Mixed },
   ai: { type: Schema.Types.Mixed },
   aiAgent: { type: Schema.Types.Mixed },
@@ -227,6 +229,8 @@ export interface IConversationDoc extends Document<string> {
   participants?: string[];
   participantThreadIds?: string[];
   publicNotice?: string;
+  ticketTypeId?: string;
+  ticketFields?: any;
   aiAgent?: any;
 }
 
@@ -269,6 +273,8 @@ export const ConversationSchema = new Schema<IConversationDoc>({
   participants: { type: [String], default: undefined },
   participantThreadIds: { type: [String], default: undefined },
   publicNotice: { type: String },
+  ticketTypeId: { type: String },
+  ticketFields: { type: Schema.Types.Mixed },
   aiAgent: { type: Schema.Types.Mixed }
 }, { timestamps: true });
 

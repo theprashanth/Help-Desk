@@ -5,7 +5,7 @@ import { Customer } from '../../../../../shared/src/types';
 import { 
   Monitor, Tag as TagIcon, Plus, X, Edit2, Check, 
   FileText, ChevronDown, ChevronUp, User, ExternalLink, 
-  Sidebar, Link2, ShieldAlert, Sparkles, MessageSquare, Copy, Eye, Layers, UserRound
+  Sidebar, Link2, ShieldAlert, Sparkles, MessageSquare, Copy, Eye, Layers, UserRound, Ticket
 } from 'lucide-react';
 import { Conversation } from '../../../../../shared/src/types';
 import { timeAgo, shortAgo } from '../../lib/timeAgo';
@@ -16,6 +16,8 @@ import CustomerOrgFields from './CustomerOrgFields';
 import { useTeams } from '../../lib/teams';
 import { customerPageUrl } from '../../lib/device';
 import { TrackerLinks } from './IssueLinks';
+import { TicketDetails } from './TicketTypeFields';
+import { useTicketTypes } from '../../lib/ticketTypes';
 import { SideConversationsLinks } from './EmailThreads';
 import { API_URL } from '../../lib/config';
 
@@ -105,6 +107,8 @@ export const CustomerProfilePanel: React.FC<{ conversationId?: string; embedded?
   // Open by default: User data, Conversation attributes, Recent conversations
   const [linksOpen, setLinksOpen] = useState(false);
   const [attrsOpen, setAttrsOpen] = useState(true);
+  const [ticketDetailsOpen, setTicketDetailsOpen] = useState(true);
+  const ticketTypes = useTicketTypes();
   const [userDataOpen, setUserDataOpen] = useState(true);
   const [notesOpen, setNotesOpen] = useState(false);
 
@@ -582,6 +586,23 @@ export const CustomerProfilePanel: React.FC<{ conversationId?: string; embedded?
                 </div>
               )}
             </div>
+
+            {/* Ticket details: Settings › Ticket types */}
+            {conv.kind === 'ticket' && token && (ticketTypes.length > 0 || conv.ticketTypeId) && (
+              <div className="ic-detail-section">
+                <button onClick={() => setTicketDetailsOpen(!ticketDetailsOpen)} className="w-full flex items-center justify-between">
+                  <span className="ic-detail-section-title">
+                    <Ticket className="w-[18px] h-[18px]" /> Ticket details
+                  </span>
+                  {ticketDetailsOpen ? <ChevronDown className="w-4 h-4 text-muted" /> : <ChevronUp className="w-4 h-4 text-muted" />}
+                </button>
+                {ticketDetailsOpen && (
+                  <div className="mt-2">
+                    <TicketDetails ticket={conv} token={token} readOnly={isLight} onUpdated={updateConversation} />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* SECTION 3: CONVERSATION ATTRIBUTES ACCORDION */}
             <div className="ic-detail-section">

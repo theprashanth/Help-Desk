@@ -12,6 +12,7 @@ import { authenticateJWT, optionalJWT, requireFullSeat, requireAdmin } from '../
 import { getEmailSettings, saveEmailSettings, sendTestEmail, pollNow, inboundWebhook } from '../controllers/emailChannel';
 import { listHelpAdmin, searchHelpAdmin, createCollection, updateCollection, deleteCollection, createArticle, updateArticle, deleteArticle, helpHome, helpSearch, helpCollection, helpArticle, helpFeedback, importArticles } from '../controllers/help';
 import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutbound, outboundEvent } from '../controllers/outbound';
+import { getTicketTypes, saveTicketTypes, messengerTicketTypes } from '../controllers/ticketTypes';
 import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttributeDefs, saveAttributeDefs, listCompanies, getCompany, createCompany, updateCompany, deleteCompany, getAuditLog } from '../controllers/org';
 import { upload } from '../middleware/upload';
 import { rateLimit } from '../middleware/rateLimit';
@@ -217,6 +218,9 @@ router.put('/teams/default', authenticateJWT, requireAdmin, setDefaultTeam);
 router.put('/teams/:id', authenticateJWT, requireAdmin, updateTeam);
 router.delete('/teams/:id', authenticateJWT, requireAdmin, deleteTeam);
 router.get('/people-attributes', authenticateJWT, getAttributeDefs);
+router.get('/ticket-types', authenticateJWT, getTicketTypes);                 // Settings › Ticket types
+router.put('/ticket-types', authenticateJWT, requireAdmin, saveTicketTypes);
+router.get('/messenger/ticket-types', requireKnownWorkspace, messengerTicketTypes); // public: Messenger ticket forms
 router.put('/people-attributes', authenticateJWT, requireAdmin, saveAttributeDefs);
 router.get('/companies', authenticateJWT, listCompanies);
 router.get('/companies/:id', authenticateJWT, getCompany);

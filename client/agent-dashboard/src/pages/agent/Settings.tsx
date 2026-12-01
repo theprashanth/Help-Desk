@@ -10,7 +10,7 @@ import {
   Home, Shield, Languages, CreditCard, Activity,
   Mail, Phone, ArrowLeft,
   Zap, Hash, Plus, X, Edit2, Trash2, Search, ChevronDown, PanelLeft, Users, Clock, SlidersHorizontal, Workflow, Sparkles, ArrowUpDown, Timer, UsersRound, ScrollText, Contact, BookOpen, Megaphone, UserCheck
-, Bot, Upload } from 'lucide-react';
+, Bot, Upload, Ticket } from 'lucide-react';
 import TeammatesSettings from '../../components/settings/TeammatesSettings';
 import MacroActionsEditor from '../../components/settings/MacroActionsEditor';
 import { describeMacroActions } from '../../lib/macros';
@@ -25,6 +25,7 @@ import EmailSettings from '../../components/settings/EmailSettings';
 import KnowledgeBaseSettings from '../../components/settings/KnowledgeBaseSettings';
 import OutboundSettings from '../../components/settings/OutboundSettings';
 import PeopleDataSettings from '../../components/settings/PeopleDataSettings';
+import TicketTypesSettings from '../../components/settings/TicketTypesSettings';
 import AuditLogSettings from '../../components/settings/AuditLogSettings';
 import GeneralSettings from '../../components/settings/GeneralSettings';
 import IntegrationsSettings from '../../components/settings/IntegrationsSettings';
@@ -39,10 +40,10 @@ import { API_URL } from '../../lib/config';
 
 const BACKEND_URL = API_URL;
 
-type Section = 'home' | 'security' | 'assignments' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'audit' | 'email' | 'help' | 'outbound';
+type Section = 'home' | 'security' | 'assignments' | 'multilingual' | 'aiAgent' | 'general' | 'workspace' | 'messenger' | 'chatFlow' | 'integrations' | 'ai' | 'data' | 'profile' | 'notifications' | 'teammates' | 'officeHours' | 'macros' | 'sla' | 'teams' | 'peopleData' | 'ticketTypes' | 'audit' | 'email' | 'help' | 'outbound';
 
 // Pages that render their own header/tabs/scroll area (components/settings/*)
-const SELF_CONTAINED: Section[] = ['aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security', 'assignments'];
+const SELF_CONTAINED: Section[] = ['ticketTypes', 'aiAgent', 'multilingual', 'email', 'help', 'outbound', 'teams', 'peopleData', 'audit', 'sla', 'ai', 'data', 'profile', 'teammates', 'officeHours', 'general', 'integrations', 'messenger', 'chatFlow', 'security', 'assignments'];
 
 const SECTION_TITLES: Record<Section, string> = {
   home: 'Home',
@@ -57,6 +58,7 @@ const SECTION_TITLES: Record<Section, string> = {
   sla: 'SLAs',
   teams: 'Teams',
   peopleData: 'People data',
+  ticketTypes: 'Ticket types',
   audit: 'Audit log',
   security: 'Security',
   assignments: 'Assignments',
@@ -933,6 +935,7 @@ export const Settings: React.FC = () => {
             <SettingsNavGroup label="Inbox" open={openGroups.inbox} onToggle={() => toggleGroup('inbox')}>
               <SettingsNavItem icon={UserCheck} label="Assignments" active={section === 'assignments'} onClick={() => setSection('assignments')} />
               <SettingsNavItem icon={Zap} label="Macros" active={section === 'macros'} onClick={() => setSection('macros')} badge={macros.length > 0 ? String(macros.length) : undefined} />
+              <SettingsNavItem icon={Ticket} label="Ticket types" active={section === 'ticketTypes'} onClick={() => setSection('ticketTypes')} />
             </SettingsNavGroup>
 
             <SettingsNavGroup label="Data" open={openGroups.data} onToggle={() => toggleGroup('data')}>
@@ -960,6 +963,7 @@ export const Settings: React.FC = () => {
         {section === 'help' && <KnowledgeBaseSettings onBack={() => setSection('home')} />}
         {section === 'outbound' && <OutboundSettings onBack={() => setSection('home')} />}
         {section === 'peopleData' && <PeopleDataSettings onBack={() => setSection('home')} />}
+        {section === 'ticketTypes' && <TicketTypesSettings onBack={() => setSection('home')} />}
         {section === 'audit' && <AuditLogSettings onBack={() => setSection('home')} />}
         {section === 'general' && <GeneralSettings onBack={() => setSection('home')} />}
         {section === 'integrations' && <IntegrationsSettings onBack={() => setSection('home')} />}
