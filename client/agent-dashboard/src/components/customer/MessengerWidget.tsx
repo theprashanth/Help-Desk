@@ -1160,6 +1160,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   // Not allowed on this domain (Settings > Messenger > Security), or still waiting for the host page
   if (blocked || !booted) return null;
   const onLeft = look.launcherPosition === 'left';
+  // Inside a conversation the header is a compact bar (like Intercom); the home screen keeps the big header
+  const compactHeader = activeTab !== 'home';
   const rootClass = fullscreen
     ? 'fixed inset-0 flex flex-col'
     : embedded
@@ -1187,13 +1189,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
           >
             {/* Header — uses themeColor */}
             <div
-              className="p-6 text-white flex flex-col gap-4 relative"
+              className={`text-white flex flex-col relative ${compactHeader ? 'px-4 py-3 gap-2' : 'p-6 gap-4'}`}
               style={{ background: headerBackground(themeColor, m.headerStyle, m.headerGradient) }}
             >
               {!fullscreen && (
                 <button
                   onClick={() => setIsOpen(false)}
-                  className="absolute top-4 right-4 text-white/70 hover:text-white hover:bg-white/10 p-1.5 rounded-full transition-colors"
+                  className={`absolute ${compactHeader ? 'top-1/2 -translate-y-1/2 right-3' : 'top-4 right-4'} text-white/70 hover:text-white hover:bg-white/10 p-1.5 rounded-full transition-colors`}
                   title="Close"
                 >
                   <X className="w-5 h-5" />
@@ -1215,13 +1217,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                   </button>
                 )}
                 {m.logoUrl && !(inFlowChat && liveFlow) && (
-                  <img src={m.logoUrl} alt="" className="h-9 max-w-[96px] object-contain shrink-0" />
+                  <img src={m.logoUrl} alt="" className={`${compactHeader ? 'w-8 h-8' : 'w-10 h-10'} object-contain shrink-0`} />
                 )}
-                <div className="min-w-0">
-                  <h3 className="font-bold text-lg tracking-wide">{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
-                  <p className="text-xs text-white/80 flex items-center gap-1.5 mt-0.5">
+                <div className="min-w-0 flex-1 pr-8 text-left">
+                  <h3 className={`font-bold truncate leading-tight ${compactHeader ? 'text-[15px]' : 'text-lg tracking-wide'}`}>{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
+                  <p className="text-xs text-white/80 flex items-center gap-1.5 mt-0.5 min-w-0">
                     <span className={`w-2 h-2 rounded-full ${isAway ? 'bg-slate-300' : 'bg-emerald-400 animate-pulse'}`} />
-                    {inFlowChat && liveFlow?.botSubtitle ? liveFlow.botSubtitle : headerSubtitle}
+                    <span className="truncate">{inFlowChat && liveFlow?.botSubtitle ? liveFlow.botSubtitle : headerSubtitle}</span>
                   </p>
                 </div>
               </div>
@@ -1230,7 +1232,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
               {(() => {
                 const faces = (availability?.headerAvatars ?? availability?.onlineAgents ?? []).slice(0, 3);
                 const online = availability?.onlineAgents || [];
-                if (!faces.length && !online.length) return null;
+                if (compactHeader || (!faces.length && !online.length)) return null; // compact bar: name and status only
                 return (
                 <div className="flex items-center gap-2 mt-1">
                   {!!faces.length && <div className="flex -space-x-2">
