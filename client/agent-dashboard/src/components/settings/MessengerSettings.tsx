@@ -319,21 +319,38 @@ function LookCard({ title, description, open, onToggle, children }: {
 /** Type a colour code (#1B2140 or 1B2140); applied once it's a valid 6-digit code. */
 function HexInput({ value, onChange, disabled, placeholder, canClear }: { value: string; onChange: (v: string) => void; disabled?: boolean; placeholder: string; canClear?: boolean }) {
   const [text, setText] = useState(value);
-  useEffect(() => { setText(value); }, [value]);
-  const clean = (t: string) => { const h = t.trim().replace(/^#?/, '#').toUpperCase(); return /^#[0-9A-F]{6}$/.test(h) ? h : /^#[0-9A-F]{3}$/.test(h) ? '#' + h.slice(1).split('').map(c => c + c).join('') : null; };
-  const bad = !!text.trim() && !clean(text);
+  const editing = useRef(false);
+  // Follow outside changes (a swatch click), but never overwrite what the admin is typing
+  useEffect(() => { if (!editing.current) setText(value); }, [value]);
+  const full = (t: string) => { const h = t.trim().replace(/^#?/, '#').toUpperCase(); return /^#[0-9A-F]{6}$/.test(h) ? h : null; };
+  const short = (t: string) => { const h = t.trim().replace(/^#?/, '#').toUpperCase(); return /^#[0-9A-F]{3}$/.test(h) ? '#' + h.slice(1).split('').map(c => c + c).join('') : null; };
+  const bad = !editing.current && !!text.trim() && !full(text);
   return (
     <div className={`flex items-center gap-2 h-10 pl-3 pr-1 bg-subtle rounded-lg self-start w-[180px] border ${bad ? 'border-red-400' : 'border-transparent focus-within:border-ink/30'}`}>
-      <div className="w-5 h-5 rounded-full border border-line shrink-0" style={{ background: clean(text) || value || 'transparent' }} />
+      <div className="w-5 h-5 rounded-full border border-line shrink-0" style={{ background: full(text) || value || 'transparent' }} />
       <input
         value={text}
         disabled={disabled}
         maxLength={7}
         spellCheck={false}
+        autoComplete="off"
         aria-label="Colour code"
         placeholder={placeholder}
-        onChange={e => { setText(e.target.value); const h = clean(e.target.value); if (h) onChange(h); }}
-        onBlur={() => { if (!text.trim() && canClear) onChange(''); else setText(value); }}
+        onFocus={() => { editing.current = true; }}
+        onChange={e => {
+          const t = e.target.value.replace(/[^#0-9a-fA-F]/g, '');
+          setText(t);
+          const h = full(t);
+          if (h) onChange(h); // only complete 6-digit codes apply while typing
+        }}
+        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        onBlur={() => {
+          editing.current = false;
+          const h = full(text) || short(text);
+          if (h) { onChange(h); setText(h); }
+          else if (!text.trim() && canClear) { onChange(''); setText(''); }
+          else setText(value); // incomplete code: back to the current colour
+        }}
         className="flex-1 min-w-0 bg-transparent text-[13px] font-mono text-ink focus:outline-none"
       />
     </div>
