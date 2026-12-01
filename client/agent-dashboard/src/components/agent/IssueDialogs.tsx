@@ -4,6 +4,9 @@ import { Megaphone, Plus, Search, Sparkles, Ticket, Unlink, Wrench, X } from 'lu
 import { Conversation } from '../../../../../shared/src/types';
 import { BACKEND_URL, StatusPill, statusOf, aboutText } from './mergeUi';
 import { shortAgo } from '../../lib/timeAgo';
+import { TicketTypeForm, missingRequired, cleanValues } from './TicketTypeFields';
+import { useTicketTypes } from '../../lib/ticketTypes';
+import { TicketFieldValues } from '../../../../../shared/src/types';
 
 /**
  * "Convert to ticket" and "Link to issue" from a chat's ⋯ menu.
@@ -42,6 +45,10 @@ export const ConvertToTicketDialog: React.FC<{
 }> = ({ conversation, token, onClose, onDone }) => {
   const [title, setTitle] = useState(() => (conversation.title || aboutText(conversation) || '').slice(0, 120));
   const [description, setDescription] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [fields, setFields] = useState<TicketFieldValues>({});
+  const types = useTicketTypes();
+  const missing = missingRequired(types.find(t => t.id === typeId), fields);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -49,9 +56,12 @@ export const ConvertToTicketDialog: React.FC<{
 
   const submit = async () => {
     if (!title.trim() || busy) return;
+    if (missing.length) { setError(`Fill in ${missing.map(f => f.label).join(', ')}`); return; }
     setBusy(true); setError(null);
     try {
-      onDone(await call(`/api/tickets/${conversation.id}/convert`, token, 'POST', { title: title.trim(), description: description.trim() }));
+      onDone(await call(`/api/tickets/${conversation.id}/convert`, token, 'POST', {
+        title: title.trim(), description: description.trim(), ...(typeId ? { ticketTypeId: typeId, ticketFields: cleanValues(fields) } : {}),
+      }));
     } catch (e: any) {
       setError(e.message); setBusy(false);
     }
@@ -65,7 +75,7 @@ export const ConvertToTicketDialog: React.FC<{
           <h3 className="flex-1 text-[16px] font-semibold text-ink">Convert to customer ticket</h3>
           <button onClick={onClose} className="ic-icon-btn-ghost" title="Close"><X className="w-[18px] h-[18px]" /></button>
         </div>
-        <div className="px-5 py-4 flex flex-col gap-3">
+        <div className="px-5 py-4 flex flex-col gap-3 max-h-[65vh] overflow-y-auto">
           <p className="text-[13.5px] text-muted leading-relaxed">
             #{conversation.ticketNumber.replace(/^#/, '')} with {conversation.customer.name} becomes a ticket. The thread stays the same and {conversation.customer.name} still sees it.
           </p>
@@ -84,6 +94,7 @@ export const ConvertToTicketDialog: React.FC<{
             <span className="text-[13px] font-medium text-ink">Description <span className="text-faint font-normal">(optional)</span></span>
             <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="ic-textarea" placeholder="What needs to happen" />
           </label>
+          <TicketTypeForm typeId={typeId} onTypeId={setTypeId} values={fields} onValues={setFields} />
           {error && <p className="text-[13px] text-red-600">{error}</p>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line">

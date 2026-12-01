@@ -18,6 +18,7 @@ const customerVisible = (m: Message) => !m.isInternalNote && (m.sender?.type !==
 import { motion, AnimatePresence } from 'framer-motion';
 import { CORNER_RADIUS, DEFAULT_HOME_CARDS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
 import { RichText } from '../../lib/richText';
+import { TicketForm, MessengerTicketType, TicketFormValues } from './TicketForm';
 import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
 
 const BACKEND_URL = API_URL;
@@ -135,7 +136,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [resetNonce, setResetNonce] = useState(0);           // bumps on shutdown (logout)
   const parentOriginRef = useRef<string | null>(null);
   const [isOpen, setIsOpen] = useState(fullscreen);
-  const [activeTab, setActiveTab] = useState<'home' | 'chat' | 'all' | 'help' | 'tickets'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'chat' | 'all' | 'help' | 'tickets' | 'ticketForm'>('home');
   const [helpView, setHelpView] = useState<HelpView>({ kind: 'home' });
   const openHelp = (v: HelpView) => { setHelpView(v); setActiveTab('help'); };
   // Proactive messages (Settings › Proactive messages): a chat message popping up from the launcher, or a page banner
@@ -439,6 +440,14 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     if (!isOpen) return;
     api('/api/messenger/known-issues').then(r => (r.ok ? r.json() : [])).then(l => setKnownIssues(Array.isArray(l) ? l : [])).catch(() => {});
   }, [isOpen, api]);
+  // Settings › Ticket types the customer can submit as a form
+  const [ticketTypes, setTicketTypes] = useState<MessengerTicketType[]>([]);
+  const [ticketFormType, setTicketFormType] = useState<MessengerTicketType | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    api('/api/messenger/ticket-types').then(r => (r.ok ? r.json() : [])).then(l => setTicketTypes(Array.isArray(l) ? l : [])).catch(() => {});
+  }, [isOpen, api]);
+  const openTicketForm = (type: MessengerTicketType) => { setTicketFormType(type); setActiveTab('ticketForm'); };
   // AI Agent buttons: it helped (resolve) / it didn't / talk to a person (both hand over to the team)
   const [aiBusy, setAiBusy] = useState(false);
   const sendAiFeedback = async (action: 'helpful' | 'not_helpful' | 'human') => {
@@ -456,6 +465,26 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     const st = TICKET_STATE[c.ticketSubmitted && c.status === 'open' ? 'submitted' : c.status] || TICKET_STATE.open;
     return <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${st.cls}`}>{t(st.key)}</span>;
   };
+  /** "Submit a ticket" choices (Settings › Ticket types the customer can submit). */
+  const renderTicketTypeButtons = () => ticketTypes.length === 0 ? null : (
+    <div className="flex flex-col gap-2.5 text-left">
+      <span className="px-1 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('submitTicket')}</span>
+      <div className="flex flex-col rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+        {ticketTypes.map(type => (
+          <button key={type.id} type="button" onClick={() => openTicketForm(type)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+            <span className="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-base" style={{ background: `${themeColor}1a`, color: themeColor }}>{type.emoji || '🎫'}</span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">{type.name}</span>
+              {type.description && <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">{type.description}</span>}
+            </span>
+            <span aria-hidden className="text-slate-400">›</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   const renderTicketRow = (c: Conversation) => (
     <button
       key={c.id}
@@ -1001,6 +1030,55 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     }
   };
 
+  /** Messenger › Submit a ticket: creates a ticket of that type for this visitor and opens it. */
+  const submitTicketForm = async (type: MessengerTicketType, v: TicketFormValues): Promise<string | null> => {
+    try {
+      const res = await api(`/api/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: guestId,
+          externalUserId: identity.userId,
+          userHash: identity.userHash,
+          name: guestName,
+          email: store.get('customer_guest_email') || undefined,
+          phone: store.get('customer_guest_phone') || undefined,
+          ticketTypeId: type.id,
+          title: v.title,
+          ticketFields: v.fields,
+          ...(v.details ? { initialMessage: v.details } : {}),
+          messageMetadata: getDeviceMetadata(),
+          session: {
+            browser: parseBrowser(),
+            os: parseOS(),
+            currentPage: customerPage(),
+            firstSeen: new Date().toISOString(),
+            lastSeen: new Date().toISOString(),
+            country: geoInfo ? `${geoInfo.city ? geoInfo.city + ', ' : ''}${geoInfo.country}` : undefined,
+            ip: geoInfo?.ip || undefined,
+            timezone: geoInfo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
+          } as CustomerSession & { timezone?: string },
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 210) return body.error || t('sendFailed');
+      const conv: Conversation = body;
+      adoptConversation(conv);
+      setLocalConversations(prev => [conv, ...prev.filter(c => c.id !== conv.id)]);
+      setIsPendingNewConv(false);
+      setPendingOutbound(null);
+      setFlowIntake(null);
+      setActiveConv(conv);
+      setTicketFormType(null);
+      setActiveTab('chat');
+      const msgRes = await api(`/api/messages/${conv.id}`);
+      setChatMessages(msgRes.ok ? await msgRes.json() : []);
+      return null;
+    } catch {
+      return t('sendOffline');
+    }
+  };
+
   const handleSendMessage = async (text?: string, attachmentsArg?: Attachment[]) => {
     const content = text ?? inputText;
     // Sending from the composer includes any attached files
@@ -1314,6 +1392,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     );
                     if (card === 'tickets') return (
                       <React.Fragment key="tickets">
+                  {renderTicketTypeButtons()}
                   {/* Their tickets: open ones first */}
                   {tickets.length > 0 && (
                     <div className="flex flex-col gap-2.5 text-left">
@@ -1385,9 +1464,12 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                 </div>
               ) : activeTab === 'help' ? (
                 <HelpCenter api={api} themeColor={themeColor} view={helpView} onNavigate={setHelpView} onAskTeam={startOrContinue} />
+              ) : activeTab === 'ticketForm' && ticketFormType ? (
+                <TicketForm key={ticketFormType.id} type={ticketFormType} themeColor={themeColor} t={t} onSubmit={v => submitTicketForm(ticketFormType, v)} />
               ) : activeTab === 'tickets' ? (
                 /* All tickets */
                 <div className="p-4 flex flex-col gap-3">
+                  {renderTicketTypeButtons()}
                   <h4 className="px-1 text-sm font-bold text-slate-700 dark:text-slate-200">{t('allTickets')}</h4>
                   <div className="flex flex-col rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
                     {tickets.map(c => renderTicketRow(c))}

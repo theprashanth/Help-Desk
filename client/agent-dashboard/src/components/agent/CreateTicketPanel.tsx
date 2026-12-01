@@ -7,6 +7,9 @@ import { useStore } from '../../store/useStore';
 import { Agent, Conversation } from '../../../../../shared/src/types';
 import { useTeams } from '../../lib/teams';
 import { API_URL } from '../../lib/config';
+import { FieldInput, missingRequired, cleanValues, setValue } from './TicketTypeFields';
+import { useTicketTypes, typeLabel } from '../../lib/ticketTypes';
+import { TicketFieldValues } from '../../../../../shared/src/types';
 
 const BACKEND_URL = API_URL;
 const PLATFORM_OPTIONS = ['Web', 'iOS', 'Android'];
@@ -33,6 +36,12 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
   );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  // Settings › Ticket types (customer tickets only)
+  const ticketTypes = useTicketTypes().filter(t => !t.archived);
+  const [ticketTypeId, setTicketTypeId] = useState('');
+  const [ticketFields, setTicketFields] = useState<TicketFieldValues>({});
+  const ticketType = kind === 'ticket' ? ticketTypes.find(t => t.id === ticketTypeId) : undefined;
+  const missingFields = missingRequired(ticketType, ticketFields);
   const [category, setCategory] = useState('general');
   const [priority, setPriority] = useState('none');
   const [platforms, setPlatforms] = useState<string[]>([]);
@@ -76,14 +85,16 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
     (!needsCustomer || !!customer) &&
     (!needsTitle || title.trim().length > 0) &&
     (kind !== 'conversation' || message.trim().length > 0) &&
+    !missingFields.length &&
     !submitting;
 
   const missing = useMemo(() => {
     if (needsCustomer && !customer) return 'Add a customer';
     if (needsTitle && !title.trim()) return 'Add a title';
     if (kind === 'conversation' && !message.trim()) return 'Write the first message';
+    if (missingFields.length) return `Fill in ${missingFields.map(f => f.label).join(', ')}`;
     return null;
-  }, [needsCustomer, customer, needsTitle, title, kind, message]);
+  }, [needsCustomer, customer, needsTitle, title, kind, message, missingFields]);
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -106,6 +117,7 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
           ...(teamId ? { teamId } : {}),
           attributes: needsTitle ? { platforms, rootCause: rootCause.trim() || undefined } : undefined,
           sharing,
+          ...(ticketType ? { ticketTypeId: ticketType.id, ticketFields: cleanValues(ticketFields) } : {}),
           message: message.trim() ? { content: message.trim(), isInternalNote: messageIsNote } : undefined,
         })
       });
@@ -256,10 +268,25 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
               <div className="flex flex-col gap-1 text-[14px] max-w-[640px]">
                 <div className="grid grid-cols-[160px_1fr] items-center min-h-[36px]">
                   <span className="text-muted">Ticket type</span>
-                  <span className="flex items-center gap-2 text-ink">
-                    {kind === 'issue' ? <><Wrench className="w-4 h-4" /> Issue</> : <><Ticket className="w-4 h-4" /> Tickets</>}
-                  </span>
+                  {kind === 'ticket' && ticketTypes.length > 0 ? (
+                    <select value={ticketTypeId} onChange={e => { setTicketTypeId(e.target.value); setTicketFields({}); }} className="ic-select h-8 w-48 text-[14px]" aria-label="Ticket type">
+                      <option value="">Tickets</option>
+                      {ticketTypes.map(t => <option key={t.id} value={t.id}>{typeLabel(t)}</option>)}
+                    </select>
+                  ) : (
+                    <span className="flex items-center gap-2 text-ink">
+                      {kind === 'issue' ? <><Wrench className="w-4 h-4" /> Issue</> : <><Ticket className="w-4 h-4" /> Tickets</>}
+                    </span>
+                  )}
                 </div>
+                {ticketType?.fields.map(f => (
+                  <div key={f.key} className={`grid grid-cols-[160px_1fr] min-h-[36px] ${f.type === 'longtext' ? 'items-start pt-1' : 'items-center'}`}>
+                    <span className="text-muted">{f.label}{f.required && f.type !== 'boolean' ? <span className="text-red-600"> *</span> : null}</span>
+                    <div className={f.type === 'boolean' ? '' : 'max-w-[420px]'}>
+                      <FieldInput field={f} compact value={ticketFields[f.key]} onChange={v => setTicketFields(cur => setValue(cur, f.key, v))} />
+                    </div>
+                  </div>
+                ))}
                 <div className="grid grid-cols-[160px_1fr] items-center min-h-[36px]">
                   <span className="text-muted">Category</span>
                   <select value={category} onChange={(e) => setCategory(e.target.value)} className="ic-select h-8 w-48 text-[14px]">
