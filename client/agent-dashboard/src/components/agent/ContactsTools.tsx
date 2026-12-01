@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Columns3, Filter, MessageSquarePlus, Plus, Tag as TagIcon, Trash2, Users, UserRound, X, Bookmark } from 'lucide-react';
+import { Check, Columns3, Filter, MessageSquarePlus, Plus, Tag as TagIcon, Trash2, Users, UserRound, X, Bookmark, Building2 } from 'lucide-react';
 import { Company, ContactFilter, ContactSegment, CustomAttributeDef } from '../../../../../shared/src/types';
 
 /*
@@ -245,7 +245,8 @@ export const ColumnPicker: React.FC<{ value: ColumnId[]; onChange: (v: ColumnId[
 
 export const SegmentsPanel: React.FC<{
   segments: SegmentList | null; active: string; onPick: (id: string) => void; onDelete?: (s: SegmentInfo) => void;
-}> = ({ segments, active, onPick, onDelete }) => {
+  companies?: number; // Contacts › Companies: shown under People (pick 'companies')
+}> = ({ segments, active, onPick, onDelete, companies }) => {
   const item = (id: string, label: string, count: number | undefined, icon?: React.ReactNode, del?: () => void) => (
     <div key={id} className={`group flex items-center gap-2 rounded-lg px-2.5 h-8 text-[13.5px] cursor-pointer ${active === id ? 'bg-subtle text-ink font-medium' : 'text-muted hover:bg-subtle/60 hover:text-ink'}`}
       onClick={() => onPick(id)} role="button" aria-current={active === id}>
@@ -262,6 +263,8 @@ export const SegmentsPanel: React.FC<{
       {segments?.builtin.map(s => item(s.id, s.name, s.count))}
       {!!segments?.saved.length && <p className="px-2.5 pt-3 pb-1 text-[12px] font-semibold text-muted uppercase tracking-wide flex items-center gap-1.5"><Bookmark className="w-3.5 h-3.5" /> Saved</p>}
       {segments?.saved.map(s => item(s.id, s.name, s.count, <UserRound className="w-3.5 h-3.5 shrink-0" />, onDelete ? () => onDelete(s) : undefined))}
+      <p className="px-2.5 pt-3 pb-1 text-[12px] font-semibold text-muted uppercase tracking-wide flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> Companies</p>
+      {item('companies', 'All companies', companies)}
     </aside>
   );
 };
