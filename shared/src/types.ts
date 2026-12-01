@@ -124,6 +124,25 @@ export interface MessengerAppearance {
   headerStyle?: 'gradient' | 'solid';
   corners?: 'rounded' | 'soft' | 'square';
   avatars?: { mode: 'online' | 'chosen' | 'none'; ids?: string[] }; // teammates in the header
+  // Widget › Content (round 2); unset = today's Messenger
+  home?: MessengerHome;
+  conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean };
+  visibility?: MessengerVisibility;
+}
+export type MessengerHomeCard = 'issues' | 'start' | 'tickets' | 'help' | 'recent' | 'links';
+export interface MessengerHome {
+  cards?: MessengerHomeCard[];      // shown, in this order
+  heading?: string;                 // replaces "Hello there!"
+  greetUser?: boolean;              // "Hi Priya 👋" for logged-in users
+  startLabel?: string;              // replaces "Start a New Chat"
+  links?: { label: string; url: string }[];
+}
+export interface MessengerVisibility {
+  pages?: 'all' | 'only' | 'except';
+  patterns?: string[];              // parts of the page address, e.g. /help or checkout
+  audience?: 'everyone' | 'users' | 'visitors';
+  schedule?: 'always' | 'office' | 'office-launcher';
+  devices?: 'all' | 'desktop' | 'mobile';
 }
 
 export type MessengerFont = 'system' | 'inter' | 'roboto' | 'poppins' | 'lato' | 'open-sans' | 'nunito' | 'montserrat' | 'noto-sans';
