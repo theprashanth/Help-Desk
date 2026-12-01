@@ -133,11 +133,15 @@ export async function recordUpdateEvents(before: Conversation, after: Conversati
     await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
       { field: 'status', from: fromState, to: toState });
     await postCustomerStateLine(after, fromState, toState);
+    const { notifyIntegrations } = await import('./notifications');
+    notifyIntegrations(after.workspaceId || 'default_workspace', 'conversation.state_changed', { conversation: after, state: { from: fromState, to: toState } });
   }
   if (before.status !== after.status) {
     await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
       { field: 'status', from: fromState, to: toState });
     await postCustomerStateLine(after, fromState, toState);
+    const { notifyIntegrations } = await import('./notifications');
+    notifyIntegrations(after.workspaceId || 'default_workspace', 'conversation.state_changed', { conversation: after, state: { from: fromState, to: toState } });
     if (after.status === 'resolved') await requestRating(after);
     // Settings › Email: customer tickets email their owner when they need a reply or are resolved
     if (after.status === 'waiting' || after.status === 'resolved') {

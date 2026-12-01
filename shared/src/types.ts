@@ -60,6 +60,7 @@ export interface Workspace {
   aiAgent?: Partial<AiAgentSettings>; // Settings › AI Agent (off by default)
   security?: WorkspaceSecurity;       // Settings › Security › Workspace
   identitySecrets?: IdentitySecretKey[]; // Settings › Security › Messenger (replaces identitySecret)
+  apiTokens?: ApiToken[];            // Settings › Developers › REST API access tokens (hashes only)
   attachmentPolicy?: AttachmentPolicy;   // Settings › Security › Attachments
   assignment?: AssignmentSettings;       // Settings › Inbox › Assignments
   dataImports?: DataImportRecord[]; // Settings › Data › Imports & exports (newest first, last 50)
@@ -171,7 +172,20 @@ export interface SnoozePreset {
   label?: string; // optional custom label; otherwise generated
 }
 
-export type IntegrationEvent = 'conversation.created' | 'message.customer';
+export type IntegrationEvent = 'conversation.created' | 'message.customer' | 'message.agent' | 'conversation.state_changed';
+
+/** Settings › Developers: a REST API access token. Only a hash of the secret is stored. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  hash: string;              // sha256 of the full token (server-side only)
+  hint: string;              // last 4 characters, to tell tokens apart
+  access: 'read' | 'write';  // read = GET requests only
+  actAsId: string;           // the teammate replies and changes are made as
+  createdAt: string;
+  createdBy: string;
+  lastUsedAt?: string;
+}
 
 export interface SlackIntegration {
   webhookUrl: string;              // https://hooks.slack.com/services/... (server-side only)

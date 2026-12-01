@@ -6,6 +6,7 @@ import cors from 'cors';
 import path from 'path';
 import mongoose from 'mongoose';
 import apiRouter from './routes/api';
+import v1Router from './routes/v1';
 import { RepositoryFactory } from './repositories/factory';
 import { migrateJsonTicketNumbers } from './repositories/json.repo';
 import { ensureWorkspaceAppIds } from './services/appId';
@@ -73,6 +74,7 @@ app.use((_req, res, next) => {
 app.use('/uploads', express.static(uploadDir, { setHeaders: (res, filePath) => uploadHeaders(res, filePath), dotfiles: 'deny', index: false }));
 
 // API Routes
+app.use('/api/v1', v1Router); // public REST API (access tokens)
 app.use('/api', apiRouter);
 
 // Database Initialization & Failover

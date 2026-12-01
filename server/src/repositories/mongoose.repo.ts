@@ -78,6 +78,7 @@ const mapWorkspace = (doc: any): Workspace => ({
   aiAgent: doc.aiAgent || undefined,
   security: doc.security || undefined,
   identitySecrets: doc.identitySecrets || undefined,
+  apiTokens: doc.apiTokens || undefined,
   attachmentPolicy: doc.attachmentPolicy || undefined,
   assignment: doc.assignment || undefined,
   dataImports: doc.dataImports || undefined,

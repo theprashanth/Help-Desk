@@ -10,10 +10,13 @@ import {
  * signed JSON webhook). Everything here is best-effort: it never throws and never blocks a request.
  */
 
-export const INTEGRATION_EVENTS: IntegrationEvent[] = ['conversation.created', 'message.customer'];
+export const INTEGRATION_EVENTS: IntegrationEvent[] = ['conversation.created', 'message.customer', 'message.agent', 'conversation.state_changed'];
 export const SIGNATURE_HEADER = 'X-ChaiShots-Signature';
 export const EVENT_HEADER = 'X-ChaiShots-Event';
 const TIMEOUT_MS = 5000;
+
+/** What an event carries: the conversation, plus the message (message events) or the state change. */
+export interface IntegrationData { conversation: Conversation; message?: Message; state?: { from: string; to: string } }
 
 export type IntegrationKind = 'slack' | 'webhook';
 export interface DeliveryResult { ok: boolean; status?: number; error?: string }
@@ -58,15 +61,18 @@ async function postJson(url: string, body: string, headers: Record<string, strin
 
 // ─── Payload builders ────────────────────────────────────────────────────────
 
-function firstText(data: { conversation: Conversation; message?: Message }): string {
+function firstText(data: IntegrationData): string {
   return plainText(data.message?.content || data.conversation.description || data.conversation.customerSnippet || data.conversation.title || '').trim();
 }
 
-export function buildSlackPayload(event: IntegrationEvent, data: { conversation: Conversation; message?: Message }) {
+export function buildSlackPayload(event: IntegrationEvent, data: IntegrationData) {
   const { conversation } = data;
   const customer = conversation.customer || ({} as Conversation['customer']);
   const name = customer.name || 'A customer';
-  const header = event === 'conversation.created' ? '💬 New conversation' : '✉️ New message';
+  const header = event === 'conversation.created' ? '💬 New conversation'
+    : event === 'message.agent' ? `↩️ ${data.message?.sender?.name || 'A teammate'} replied`
+    : event === 'conversation.state_changed' ? `🔄 State changed to ${data.state?.to || conversation.status}`
+    : '✉️ New message';
   const text = truncate(firstText(data), 500);
   const who = `*${escapeSlack(name)}*${customer.email ? ` (${escapeSlack(customer.email)})` : ''}`;
   const link = conversationLink(conversation.id);
@@ -92,7 +98,7 @@ export function buildSlackPayload(event: IntegrationEvent, data: { conversation:
   };
 }
 
-export function buildWebhookPayload(workspaceId: string, event: IntegrationEvent, data: { conversation: Conversation; message?: Message }) {
+export function buildWebhookPayload(workspaceId: string, event: IntegrationEvent, data: IntegrationData) {
   const { conversation: c, message } = data;
   return {
     event,
@@ -106,7 +112,8 @@ export function buildWebhookPayload(workspaceId: string, event: IntegrationEvent
       category: c.category,
       customer: { id: c.customer?.id, name: c.customer?.name, email: c.customer?.email },
     },
-    ...(message ? { message: { id: message.id, content: message.content, createdAt: message.createdAt } } : {}),
+    ...(message ? { message: { id: message.id, content: message.content, createdAt: message.createdAt, author: { type: message.sender?.type, id: message.sender?.id, name: message.sender?.name } } } : {}),
+    ...(data.state ? { state: data.state } : {}),
   };
 }
 
@@ -161,7 +168,7 @@ async function writeDelivery(workspaceId: string, kind: IntegrationKind, result:
   }
 }
 
-async function deliverAll(workspaceId: string, event: IntegrationEvent, data: { conversation: Conversation; message?: Message }) {
+async function deliverAll(workspaceId: string, event: IntegrationEvent, data: IntegrationData) {
   const ws = await RepositoryFactory.getWorkspaceRepository().findById(workspaceId);
   const slack = ws?.integrations?.slack;
   const webhook = ws?.integrations?.webhook;
@@ -183,7 +190,7 @@ async function deliverAll(workspaceId: string, event: IntegrationEvent, data: { 
 }
 
 /** Fire-and-forget: notify Slack / the generic webhook about an event. Never throws or blocks. */
-export function notifyIntegrations(workspaceId: string, event: IntegrationEvent, data: { conversation: Conversation; message?: Message }): void {
+export function notifyIntegrations(workspaceId: string, event: IntegrationEvent, data: IntegrationData): void {
   try {
     if (data?.message?.isInternalNote) return; // never leak internal notes
     setImmediate(() => {

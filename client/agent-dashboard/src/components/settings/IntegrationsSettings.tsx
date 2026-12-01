@@ -20,6 +20,8 @@ type TestResult = { ok: boolean; status?: number; error?: string };
 const EVENT_OPTIONS: { id: IntegrationEvent; label: string; help: string }[] = [
   { id: 'conversation.created', label: 'New conversation', help: 'When a customer starts a new conversation' },
   { id: 'message.customer', label: 'Every new customer message', help: 'Each time a customer sends a message' },
+  { id: 'message.agent', label: 'Every teammate reply', help: 'Each time a teammate replies to a customer (not internal notes)' },
+  { id: 'conversation.state_changed', label: 'State changes', help: 'When a conversation is set to In progress, Waiting, Resolved or Closed' },
 ];
 
 const SLACK_URL_RE = /^https:\/\/hooks\.slack\.com\/(services|workflows|triggers)\//;
