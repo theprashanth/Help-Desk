@@ -1,110 +1,133 @@
-# Real-Time Customer Support Platform (Help Desk)
+# Help Desk
 
-A modern, responsive customer support platform built for local development. It contains a floating **Customer Messenger Widget** embedded inside a mock SaaS website, an **Agent Dashboard** containing dynamic inbox queues, and a real-time **Node.js server** utilizing WebSockets and MongoDB.
+An Intercom-style customer support platform. Customers reach your team through a **Messenger** on your website or inside your iOS and Android apps, and by **email**. Your team works every conversation from one **dashboard**, with live updates, automation and AI help.
 
-To ensure immediate usability on *any* computer without external database requirements, the backend implements a **Resilient Repository Pattern** that automatically connects to local JSON files if a MongoDB connection fails.
-
----
-
-## 🚀 Quick Start (Single-Command)
-
-Run both the frontend and backend concurrently with one command from the project root:
-
-1. **Install Dependencies:**
-   ```bash
-   npm run install:all
-   ```
-
-2. **Launch Application:**
-   ```bash
-   npm run dev
-   ```
-
-- **SaaS Customer Demo Portal (Messenger Widget):** [http://localhost:5173](http://localhost:5173)
-- **Support Agent Dashboard Portal:** [http://localhost:5173/agent](http://localhost:5173/agent)
-- **Backend API Server (Node + Express):** [http://localhost:3000](http://localhost:3000)
+It runs on your own server. Data lives in **MongoDB**, or, with no database set up, in local JSON files under `server/.data` so it works out of the box on any machine.
 
 ---
 
-## 🔑 Test Credentials
+## What's in the repo
 
-Login to the support panel at `/agent` using these seeded details:
-- **Email:** `admin@localhost`
-- **Password:** `admin123`
-- **Role:** Admin
-
----
-
-## 📁 Repository Structure
 ```
-Help Desk/
-├── client/
-│   └── agent-dashboard/         # Vite + React 19 + TypeScript + Tailwind
-├── server/
-│   ├── .data/                  # Resilient JSON flat-file fallback databases
-│   ├── uploads/                # Local directory serving images/PDFs
-│   └── src/                    # Node Express controllers, models, and repositories
-├── shared/
-│   └── src/                    # Shared TypeScript interfaces (Tickets, Messages)
-├── docker/
-│   └── docker-compose.yml      # Optional local MongoDB orchestration configuration
-└── README.md                   # Core Platform documentation
+help-desk/
+├── server/                 Node.js + Express + TypeScript API, Socket.IO live updates, email, push
+│   └── src/
+│       ├── routes/         api.ts (dashboard + Messenger) and v1.ts (public REST API)
+│       ├── controllers/    One file per area (tickets, messages, chat flow, brands, …)
+│       ├── services/       Shared logic (AI, email, push, SLAs, office hours, …)
+│       └── repositories/   MongoDB and JSON-file storage behind one interface
+├── client/agent-dashboard/ React + Vite + Tailwind: the team dashboard and the website Messenger
+│   └── public/messenger.js The one-line install script for your website
+├── shared/src/types.ts     Types used by both server and dashboard
+├── sdk/
+│   ├── ios/                Native iOS Messenger SDK (Swift package, SwiftUI, iOS 16+) + demo app
+│   └── android/            Native Android Messenger SDK (Kotlin, Jetpack Compose, API 24+) + demo app
+├── deploy/                 nginx and systemd examples, update script (see DEPLOY.md)
+├── docker/                 docker-compose.yml for a local MongoDB (optional)
+└── DEPLOY.md               Putting it on your own server
 ```
 
 ---
 
-## 🧬 Core Architecture & Data Models
+## Quick start
 
-### 1. Database Collections (Shared Schema Models)
-Data models are maintained consistently between Mongoose collections and JSON flat files:
+```bash
+npm run install:all
+```
 
-*   **Agents (Users):** Holds email, name, avatar, role (`admin` or `support_agent`), online status, and lastSeen date.
-*   **Customers (Guest):** Persistent tracking identifier (saved in customer localStorage), device specs, first/last seen records, list of custom tags, and support agent inline notes.
-*   **Conversations (Tickets):** Automated Ticket Number generator (e.g. `TICKET-1001`), assignedAgentId, status (`open`, `waiting`, `resolved`, `closed`, `archived`), priority (`low`, `medium`, `high`, `critical`), and category (`bug`, `payment`, etc.).
-*   **Messages:** Refers to its ticket container, sender attributes, text content, array of uploaded attachment URLs (images or PDFs), read-receipt logs, and agent emoji reactions. Internal notes are flagged with `isInternalNote` (invisible to customer clients).
+```bash
+npm run dev
+```
 
----
+| What | Where |
+|---|---|
+| Demo website with the Messenger | http://localhost:5173 |
+| Team dashboard | http://localhost:5173/agent |
+| API server | http://localhost:3000 |
 
-## 🔌 REST APIs & WebSocket Syncing
+**Local test login:** `admin@localhost` / `admin123` (for local development only).
 
-### 1. REST Endpoints Matrix
+**Configuration:** copy `server/.env.example` to `server/.env`. Without `MONGODB_URI` the server uses the JSON files in `server/.data`. Set `JWT_SECRET` to a long random value for anything beyond local testing.
 
-| Service | Verb | Endpoint | Authentication | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| **Auth** | `POST` | `/api/auth/login` | Public | Validates agent details and responds with JWT token. |
-| | `GET` | `/api/auth/profile` | Bearer Token | Fetches current agent session metrics. |
-| | `PUT` | `/api/auth/settings` | Bearer Token | Updates agent theme, sounds, and business hours. |
-| **Tickets** | `GET` | `/api/tickets` | Bearer Token | Retrieves conversations matching filters (unread, tag, status). |
-| | `POST` | `/api/tickets` | Public (Guest) | Generates support tickets from Customer Messenger widget. |
-| | `PUT` | `/api/tickets/:id/assign`| Bearer Token | Binds conversation assignee and resets state. |
-| **Messages**| `GET` | `/api/messages/:id` | Public | Pulls chat message timeline (excludes internal notes for guest).|
-| | `POST` | `/api/messages` | Public | Appends a public message or internal note to conversation. |
-| | `POST` | `/api/messages/upload`| Public | Uploads an image or PDF attachment. Returns file details. |
-| | `PUT` | `/api/messages/seen/:id`| Public | Updates read receipts. Sets unread counts to zero. |
-| **Testing** | `POST` | `/api/simulation/seed` | Public | Populates databases with 100 tickets, tags, and replies. |
-| | `POST` | `/api/simulation/reset`| Public | Drops all collections and initializes the base admin profile. |
-
-### 2. WebSocket Sync Triggers
-Real-time messaging is handled by events pushed via Socket.IO:
-
-*   `message:new` - Broadcaster forwards incoming messages to all room subscribers.
-*   `message:typing` - Emits typing indicator states (`isTyping: true/false`).
-*   `message:seen` - Updates tick read-receipt columns.
-*   `conversation:new` - Notifies agents that a new user ticket has entered the queue.
-*   `conversation:update` - Broadcasts status updates, tag modifications, or assignments.
+**Sample data:** an admin can seed or reset data from the dashboard's Testing panel (`/api/simulation/seed` and `/api/simulation/reset`, admin only).
 
 ---
 
-## 🧪 Local Verification Workflow
+## Features
 
-1.  **Boot System:** Launch your services using `npm run dev`.
-2.  **Access Dashboard:** Navigate to [http://localhost:5173/agent](http://localhost:5173/agent) and sign in.
-3.  **Seed Data:** Click the **Testing Panel** tab from the admin navigation menu, then click **Seed 100 Conversations**. The terminal log output will detail the seeding steps.
-4.  **Test Real-Time Chat:**
-    *   Open [http://localhost:5173/](http://localhost:5173/) (Mock SaaS Site) in a separate tab or side-by-side browser window.
-    *   Click the violet Messenger bubble in the bottom right corner.
-    *   Click **Start a New Chat** and type a question (e.g., "Hello, I need help!").
-    *   Go back to the Agent Dashboard and check the **Open Inbox** queue. Your conversation will appear instantly at the top of the list.
-    *   Type a reply in the Agent Composer (or test saved replies by typing `/refund` or `/hello`). Note the typing indicators appear on the other screen in real time.
-    *   Toggle **Internal Note** in the Agent Composer, type a note, and submit. The note will appear in the dashboard message thread with a yellow background, but will be completely hidden from the Customer Messenger widget.
+**For your team (dashboard)**
+- **Inbox:** views by assignee, team and state; live typing and read receipts; internal notes; macros and saved replies; snooze; convert a chat into a ticket; link chats to issues.
+- **Tickets:** ticket types with their own fields, ticket states, and issues that group reports from many customers.
+- **Contacts and Companies:** search, segments with filters, saved segments, bulk tag and message, company pages, CSV export.
+- **Knowledge base:** help center collections and articles, suggested in the Messenger.
+- **AI:** an AI assistant for teammates (drafts, summaries) and an AI Agent that can answer customers first and hand over to a person.
+- **Analytics:** volumes, response times, SLA and CSAT.
+- **Automation:** chat flow (a bot that collects details and routes the chat), assignment rules, office hours, SLAs, outbound messages.
 
+**For your customers (Messenger)**
+- **Website:** add `<script async src="https://YOUR-DASHBOARD/messenger.js"></script>` to your site.
+- **iOS and Android apps:** native SDKs with the same features: home screen, conversations, tickets, help center, chat flow, ratings, translations, push notifications and an in-app banner for new replies. See [`sdk/ios/README.md`](sdk/ios/README.md) and [`sdk/android/README.md`](sdk/android/README.md).
+- **Email:** inbound and outbound email threads into the same inbox.
+
+**Workspace settings**
+- **Brands:** a different Messenger look, inbox and emails per brand or domain.
+- **Multilingual:** the Messenger in the customer's language, with automatic translation.
+- **Security:** identity verification for signed-in users, two-factor sign-in, attachment rules, audit log.
+- **Developers:** a public REST API with access tokens, and webhooks.
+
+---
+
+## Public REST API
+
+Create an access token in **Settings › Developers**, then call `/api/v1` with `Authorization: Bearer <token>`:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/me` | The workspace the token belongs to |
+| `GET / POST /api/v1/conversations` | List or create conversations |
+| `GET / PUT /api/v1/conversations/:id` | Read or update one (state, assignee, tags, …) |
+| `GET /api/v1/conversations/:id/messages` | Its messages |
+| `POST /api/v1/conversations/:id/reply` | Reply as a teammate or add a note |
+| `GET / POST /api/v1/contacts`, `GET /api/v1/contacts/:id`, `PUT /api/v1/contacts/:customerId` | Contacts |
+| `GET /api/v1/tags`, `/teammates`, `/teams` | Lookups |
+
+The dashboard and Messenger use their own internal routes in `server/src/routes/api.ts`. Those aren't a stable public API.
+
+---
+
+## Mobile SDK demos
+
+**iOS:** open `sdk/ios/Demo/HelpDeskDemo.xcodeproj` in Xcode and run it on a Simulator. Enter `http://localhost:3000` and your Messenger App ID (shown in **Settings › Messenger Live Chat › Install**).
+
+**Android:** from `sdk/android`, run the following, then open the demo on an emulator:
+
+```bash
+./gradlew :demo:installDebug
+```
+
+The emulator reaches your computer's server at `http://10.0.2.2:3000`.
+
+Push notifications are set up in **Settings › Messenger Live Chat › Mobile SDKs**: upload an APNs key for iOS and a Firebase service account for Android.
+
+---
+
+## Checks
+
+- **Typecheck:** run `npx tsc --noEmit` in `server/` and in `client/agent-dashboard/`.
+- **iOS SDK tests:**
+
+  ```bash
+  cd sdk/ios && xcodebuild test -scheme HelpDesk -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+  ```
+
+- **Android SDK tests:**
+
+  ```bash
+  cd sdk/android && ./gradlew :helpdesk:testDebugUnitTest
+  ```
+
+---
+
+## Deploying
+
+See [DEPLOY.md](DEPLOY.md): nginx serves the dashboard and Messenger, the Node server runs as a systemd service behind it, and MongoDB holds the data.
