@@ -394,7 +394,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     const interval = isOpen ? setInterval(load, 5 * 60 * 1000) : undefined;
     socket?.on('chatflow:updated', load); // an admin published a new version of the chat flow
     socket?.on('availability:changed', load); // a teammate went Away / came back / signed in or out
-    return () => { cancelled = true; if (interval) clearInterval(interval); socket?.off('chatflow:updated', load); socket?.off('availability:changed', load); };
+    socket?.on('messenger:updated', load); // an admin saved Settings › Messenger (look, home screen)
+    return () => { cancelled = true; if (interval) clearInterval(interval); socket?.off('chatflow:updated', load); socket?.off('availability:changed', load); socket?.off('messenger:updated', load); };
   }, [isOpen, api, socket, brandKey]);
 
   // Appearance from Settings > Messenger Live Chat (server); local dashboard settings only as a fallback

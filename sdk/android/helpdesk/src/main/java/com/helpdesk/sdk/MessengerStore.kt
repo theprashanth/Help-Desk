@@ -412,7 +412,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
                     typingJobs[conv] = scope.launch { delay(6000); typing.update { it - conv } }
                 } else typing.update { it - conv }
             }
-            "chatflow:updated", "availability:changed" -> scope.launch {
+            "chatflow:updated", "availability:changed", "messenger:updated" -> scope.launch {
                 runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull()?.let { workspace.value = it }
             }
         }

@@ -465,7 +465,7 @@ final class MessengerStore: ObservableObject {
             } else {
                 typing[conv] = nil
             }
-        case "chatflow:updated", "availability:changed":
+        case "chatflow:updated", "availability:changed", "messenger:updated":
             Task { if let w: HDWorkspace = try? await api.get("/api/workspace/public") { workspace = w } }
         default:
             break

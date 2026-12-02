@@ -104,6 +104,13 @@ export async function updateMessengerSettings(req: AuthenticatedRequest, res: Re
   const updated = await repo.update(ws.id, updates);
   const what = [updates.messenger ? 'appearance' : '', updates.identityEnforced !== undefined ? 'identity verification' : '', updates.allowedDomains ? 'allowed domains' : ''].filter(Boolean);
   if (what.length) await logAudit(req, 'settings.messenger', `Changed Messenger ${what.join(', ')}`);
+  // Open Messengers (website and apps) reload their look and home screen now, not on their next open
+  if (updates.messenger) {
+    try {
+      const { SocketService, messengerRoom } = await import('../services/socket');
+      SocketService.getIO().to(messengerRoom(ws.id)).emit('messenger:updated');
+    } catch { /* sockets not ready */ }
+  }
   return res.json(settingsResponse(updated || ws));
 }
 
