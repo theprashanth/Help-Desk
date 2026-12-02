@@ -183,7 +183,7 @@ struct HomeView: View {
                     card {
                         VStack(spacing: 0) {
                             homeRow(l.t("messages")) { path.append(.messages) } trailing: {
-                                if unread > 0 { RedCount(n: unread) } else { Image(systemName: "message.fill") }
+                                if unread > 0 { RedCount(n: unread) } else { Image(systemName: "envelope.fill") }
                             }
                             if showTickets {
                                 Divider().padding(.horizontal, 20)
@@ -202,7 +202,7 @@ struct HomeView: View {
                         card {
                             VStack(alignment: .leading, spacing: 6) {
                                 Label(l.t("knownIssue").uppercased(), systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption.weight(.bold)).foregroundStyle(Color.orange)
+                                    .font(.caption.weight(.bold)).foregroundStyle(Color(red: 0xD9 / 255, green: 0x77 / 255, blue: 0x06 / 255))
                                 Text(MessageRow.rich(issue.notice)).font(.subheadline).foregroundStyle(.primary).tint(theme.accent)
                                 Text(l.t("updated", ["time": timeLabel(issue.date, l)])).font(.caption).foregroundStyle(.secondary)
                             }
@@ -228,7 +228,7 @@ struct HomeView: View {
                             HStack {
                                 Text(l.t("startChat")).font(.headline).foregroundStyle(.primary)
                                 Spacer()
-                                Image(systemName: "paperplane.fill").foregroundStyle(.primary)
+                                SendArrow().fill(Color.primary).frame(width: 22, height: 22)
                             }
                             .padding(20)
                         }
@@ -445,5 +445,17 @@ extension View {
     func screenBar(_ title: String) -> some View { modifier(ScreenBar(title: title, trailing: EmptyView())) }
     func screenBar<T: View>(_ title: String, @ViewBuilder trailing: () -> T) -> some View {
         modifier(ScreenBar(title: title, trailing: trailing()))
+    }
+}
+
+/// Material's "send" arrow (the shape the Android SDK shows on "Send us a message").
+struct SendArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24, sy = rect.height / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
+        var path = Path()
+        path.move(to: p(2.01, 21)); path.addLine(to: p(23, 12)); path.addLine(to: p(2.01, 3))
+        path.addLine(to: p(2, 10)); path.addLine(to: p(17, 12)); path.addLine(to: p(2, 14)); path.closeSubpath()
+        return path
     }
 }

@@ -50,7 +50,9 @@ struct Avatar: View {
     var body: some View {
         Group {
             if let url {
+                // On a pale circle like Android, so transparent logos don't float on nothing
                 AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { initial }
+                    .background(Circle().fill(filled ? tint : tint.opacity(0.18)))
             } else {
                 initial
             }

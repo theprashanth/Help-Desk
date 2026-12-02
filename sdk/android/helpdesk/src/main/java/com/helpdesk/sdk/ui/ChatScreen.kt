@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -135,6 +136,25 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             conversationId?.let { store.markSeen(it) }
             if (first) listState.scrollToItem(n - 1) else listState.animateScrollToItem(n - 1)
             first = false
+        }
+    }
+    // Pictures and GIFs grow as they load, pushing the end out of view: stay pinned to the bottom until the
+    // person scrolls up themselves (scrolling back to the end pins it again)
+    var pinned by remember(conversationId) { mutableStateOf(true) }
+    LaunchedEffect(conversationId) {
+        listState.interactionSource.interactions.collect { i ->
+            if (i is androidx.compose.foundation.interaction.DragInteraction.Start) pinned = false
+            if (i is androidx.compose.foundation.interaction.DragInteraction.Stop || i is androidx.compose.foundation.interaction.DragInteraction.Cancel) {
+                pinned = !listState.canScrollForward
+            }
+        }
+    }
+    LaunchedEffect(conversationId) {
+        snapshotFlow { listState.layoutInfo.totalItemsCount to listState.layoutInfo.visibleItemsInfo.sumOf { it.size } }.collect { (n, _) ->
+            if (n > 1 && pinned && listState.canScrollForward && !listState.isScrollInProgress) {
+                listState.scrollToItem(n - 1)
+                listState.scrollBy(100_000f) // to the very end of the last item
+            }
         }
     }
 
@@ -399,7 +419,8 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
             m.attachments.orEmpty().forEach { a ->
                 val url = store.api.absolute(a.url)
                 // GIFs play (through the SDK's own image loader)
-                if (a.isImage && url != null) RemoteImage(url, Modifier.widthIn(max = 240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
+                // Pictures and GIFs fill a 240-wide frame (keeping their shape), as on iOS, however small the file is
+                if (a.isImage && url != null) RemoteImage(url, Modifier.width(240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
                 else Text("📄 ${a.name}", color = if (mine) onAccent else theme.accent)
             }
             if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface,

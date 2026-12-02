@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -262,7 +263,11 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     Spacer(Modifier.height(16.dp))
                     Card {
                         Column(Modifier.padding(18.dp)) {
-                            Text(l.t("knownIssue").uppercase(), color = Color(0xFFD97706), fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Warning, null, tint = Color(0xFFD97706), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(l.t("knownIssue").uppercase(), color = Color(0xFFD97706), fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text(richText(issue.notice, theme.accent), style = MaterialTheme.typography.bodyMedium)
                             Spacer(Modifier.height(6.dp))
