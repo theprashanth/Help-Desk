@@ -1,3 +1,4 @@
+import { giphyKeyOf } from '../services/giphy';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
@@ -355,7 +356,8 @@ export async function deleteIdentityKey(req: AuthenticatedRequest, res: Response
 /** GET /api/security/attachments — any teammate. */
 export async function getAttachmentPolicy(req: AuthenticatedRequest, res: Response) {
   if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
-  return res.json({ ...attachmentPolicyOf(await loadWs(req)), standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!process.env.GIPHY_API_KEY });
+  const ws = await loadWs(req);
+  return res.json({ ...attachmentPolicyOf(ws), standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!giphyKeyOf(ws) });
 }
 
 /** PUT /api/security/attachments — admins: { customerUploads?, extraTypes?, inputs? } */
@@ -385,5 +387,5 @@ export async function updateAttachmentPolicy(req: AuthenticatedRequest, res: Res
   }
   await saveWs(ws.id, { attachmentPolicy: next });
   await logAudit(req, 'security.attachments', `Attachments: customer uploads ${next.customerUploads ? 'on' : 'off'}${next.extraTypes.length ? `, extra types ${next.extraTypes.join(' ')}` : ''}; Messenger buttons: files ${next.inputs.files ? 'on' : 'off'}, mic ${next.inputs.mic ? 'on' : 'off'}, GIFs ${next.inputs.gifs !== false ? 'on' : 'off'}`);
-  return res.json({ ...next, standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!process.env.GIPHY_API_KEY });
+  return res.json({ ...next, standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!giphyKeyOf(ws) });
 }

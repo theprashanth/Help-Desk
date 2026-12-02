@@ -48,6 +48,7 @@ export interface Workspace {
   integrations?: {
     slack?: SlackIntegration;
     webhook?: WebhookIntegration;
+    giphy?: GiphyIntegration;     // GIF search (Messenger, SDKs, reply box); the key stays on the server
   };
   // Settings > Messenger Live Chat
   messenger?: Partial<MessengerAppearance>;
@@ -209,6 +210,13 @@ export interface ApiToken {
   createdAt: string;
   createdBy: string;
   lastUsedAt?: string;
+}
+
+/** Settings › Integrations › GIPHY: the API key for GIF search, kept with the workspace (not in code or .env). */
+export interface GiphyIntegration {
+  apiKey: string;
+  connectedAt?: string;
+  connectedBy?: string;
 }
 
 export interface SlackIntegration {

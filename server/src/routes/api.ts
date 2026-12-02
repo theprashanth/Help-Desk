@@ -41,7 +41,7 @@ import {
 import { getAnalytics } from '../controllers/analytics';
 import { getOfficeHours, updateOfficeHours, getPublicWorkspace, getWorkspace, updateWorkspace } from '../controllers/workspace';
 import {
-  getIntegrations, updateSlack, disconnectSlack, testSlack, updateWebhook, disconnectWebhook, testWebhook
+  getIntegrations, updateSlack, disconnectSlack, testSlack, updateWebhook, disconnectWebhook, testWebhook, updateGiphy, disconnectGiphy
 } from '../controllers/integrations';
 import { resetDatabase, seedData, simulateActivity } from '../controllers/simulation';
 
@@ -163,6 +163,8 @@ router.post('/integrations/slack/test', authenticateJWT, testSlack);
 router.put('/integrations/webhook', authenticateJWT, updateWebhook);
 router.delete('/integrations/webhook', authenticateJWT, disconnectWebhook);
 router.post('/integrations/webhook/test', authenticateJWT, testWebhook);
+router.put('/integrations/giphy', authenticateJWT, updateGiphy);                  // admins: GIF search key
+router.delete('/integrations/giphy', authenticateJWT, disconnectGiphy);
 
 // --- Ticket / Conversation Routes ---
 // Messenger Live Chat (Settings) + the public boot ping the embedded Messenger sends

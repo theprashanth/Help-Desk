@@ -234,7 +234,7 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
               <input type="checkbox" checked={attDraft.gifs} onChange={e => setAttDraft({ ...attDraft, gifs: e.target.checked })} />
               GIFs (search GIPHY)
             </label>
-            {attDraft.gifs && att?.gifSearch === false && <p className="ic-help">GIF search needs a free GIPHY_API_KEY on the server; until then the GIF button stays hidden.</p>}
+            {attDraft.gifs && att?.gifSearch === false && <p className="ic-help">GIF search needs a free GIPHY key (Settings › Integrations › GIPHY); until then the GIF button stays hidden.</p>}
             {!attDraft.customerUploads && <p className="ic-help">The paperclip is hidden while customers can’t send attachments.</p>}
           </div>
           <div className="rounded-xl border border-line bg-surface p-3.5" aria-label="Preview">

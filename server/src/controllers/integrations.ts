@@ -40,7 +40,12 @@ function hostOf(url: string): string | undefined {
 function publicIntegrations(ws: Workspace | null) {
   const slack = ws?.integrations?.slack;
   const webhook = ws?.integrations?.webhook;
+  const giphy = ws?.integrations?.giphy;
   return {
+    // GIF search: only the key's last characters ever reach the browser
+    giphy: giphy?.apiKey
+      ? { connected: true, source: 'settings' as const, keyHint: `••••${giphy.apiKey.slice(-4)}`, ...(giphy.connectedAt ? { connectedAt: giphy.connectedAt } : {}) }
+      : { connected: !!process.env.GIPHY_API_KEY, source: process.env.GIPHY_API_KEY ? 'env' as const : null },
     slack: slack
       ? {
           connected: true,
@@ -274,3 +279,47 @@ export const disconnectSlack = disconnect('slack');
 export const disconnectWebhook = disconnect('webhook');
 export const testSlack = testIntegration('slack');
 export const testWebhook = testIntegration('webhook');
+
+// ─── GIPHY (GIF search) ──────────────────────────────────────────────────────
+
+/** PUT /api/integrations/giphy { apiKey } — admins. Checks the key with GIPHY, then keeps it with the workspace. */
+export async function updateGiphy(req: AuthenticatedRequest, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+  try {
+    if (!/^[A-Za-z0-9]{16,64}$/.test(apiKey)) throw new HttpError(400, 'Paste the API key from your GIPHY dashboard (letters and numbers)');
+    const { giphyBase } = await import('../services/giphy');
+    let ok = false;
+    try {
+      const r = await fetch(`${giphyBase()}/v1/gifs/trending?${new URLSearchParams({ api_key: apiKey, limit: '1' })}`, { signal: AbortSignal.timeout(8000) });
+      if (r.status === 401 || r.status === 403) throw new HttpError(400, 'GIPHY didn’t accept that key. Check it in your GIPHY dashboard (it should be an API key).');
+      ok = r.ok;
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+    }
+    if (!ok) throw new HttpError(502, 'Couldn’t reach GIPHY to check the key. Try again in a moment.');
+    const updated = await mutateIntegrations(workspaceIdOf(req), current => ({
+      ...current, giphy: { apiKey, connectedAt: new Date().toISOString(), connectedBy: req.user!.id },
+    }));
+    await logAudit(req, 'integration.giphy', 'Connected or changed the GIPHY key (GIF search)');
+    return res.json(publicIntegrations(updated));
+  } catch (err) {
+    return handleError(res, err);
+  }
+}
+
+/** DELETE /api/integrations/giphy — admins. GIF search falls back to GIPHY_API_KEY, if the server has one. */
+export async function disconnectGiphy(req: AuthenticatedRequest, res: Response) {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const updated = await mutateIntegrations(workspaceIdOf(req), current => {
+      const next = { ...current };
+      delete next.giphy;
+      return next;
+    });
+    await logAudit(req, 'integration.giphy', 'Removed the GIPHY key');
+    return res.json(publicIntegrations(updated));
+  } catch (err) {
+    return handleError(res, err);
+  }
+}

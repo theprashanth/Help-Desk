@@ -293,7 +293,7 @@ export const GifPanel: React.FC<{ onPick: (g: { url: string; title: string }) =>
       )}
       {enabled === false && (
         <p className="px-3.5 pb-2 text-[13px] text-muted leading-relaxed">
-          GIF search isn’t set up on the server yet (an admin adds a free <span className="text-ink">GIPHY_API_KEY</span>). You can paste a GIF link:
+          GIF search isn’t set up yet (an admin adds a free GIPHY key in <span className="text-ink">Settings › Integrations</span>). You can paste a GIF link:
         </p>
       )}
       <form className="flex items-center gap-2 px-3 pb-3 pt-1" onSubmit={e => { e.preventDefault(); if (linkOk) onPick({ url: link.trim(), title: 'GIF' }); }}>
