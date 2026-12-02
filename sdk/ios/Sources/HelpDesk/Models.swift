@@ -63,6 +63,8 @@ public struct HDConversation: Codable, Identifiable, Hashable, Sendable {
     var updated: Date { HDDate.parse(updatedAt) ?? Date() }
     var isOpen: Bool { status == "open" || status == "waiting" }
     var isTicket: Bool { kind == "ticket" }
+    /// Opened from "Send us a message" and left at the bot's menu without tapping or typing anything: not listed.
+    var isUntouchedFlow: Bool { !isTicket && bot?.state == "menu" && bot?.node == nil && (bot?.path ?? []).isEmpty }
     /// The bot is still answering (its buttons are showing, the composer waits).
     var botActive: Bool { bot.map { $0.state == "menu" || $0.state == "confirm" } ?? false }
     /// A ticket's state as customers see it.

@@ -126,12 +126,13 @@ struct HomeView: View {
     var body: some View {
         let l = store.localizer
         let theme = Theme(store.workspace, l)
-        let tickets = store.conversations.filter(\.isTicket)
+        let convs = store.conversations.filter { !$0.isUntouchedFlow }
+        let tickets = convs.filter(\.isTicket)
         let showTickets = true
         // The conversation worth showing: an unread reply first, then the latest open one, then the latest of all
-        let recent = store.conversations.first { $0.unread > 0 } ?? store.conversations.first(where: \.isOpen) ?? store.conversations.first
+        let recent = convs.first { $0.unread > 0 } ?? convs.first(where: \.isOpen) ?? convs.first
         // Unread replies in conversations (tickets show their own dot)
-        let unread = store.conversations.filter { !$0.isTicket }.reduce(0) { $0 + $1.unread }
+        let unread = convs.filter { !$0.isTicket }.reduce(0) { $0 + $1.unread }
         let home = store.workspace?.messenger?.home
         // The name your app passed, else the one typed into the details form
         let first = home?.greetUser == true ? store.knownDetails["name"]?.split(separator: " ").first.map(String.init) : nil
@@ -295,7 +296,7 @@ struct ConversationListView: View {
     var body: some View {
         let l = store.localizer
         let theme = Theme(store.workspace, l)
-        let list = store.conversations.filter { !$0.isTicket }
+        let list = store.conversations.filter { !$0.isTicket && !$0.isUntouchedFlow }
         Group {
             if list.isEmpty {
                 ContentUnavailableLike(icon: "bubble.left.and.bubble.right", text: l.t("noConversations"))

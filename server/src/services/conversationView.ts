@@ -71,3 +71,12 @@ export async function computeCustomerSnippet(conversationId: string): Promise<st
   const last = publicMsgs[publicMsgs.length - 1];
   return last ? snippetFor(last) : '';
 }
+
+/**
+ * A chat-flow conversation the customer opened and left without doing anything: the bot greeted them and
+ * showed its menu, and they never tapped an option or typed (either would move the bot on). The Messenger
+ * doesn't list these, and the next "Send us a message" picks it up again instead of starting another.
+ */
+export function isUntouchedFlow(c: Conversation): boolean {
+  return !!c.bot && c.bot.state === 'menu' && !c.bot.node && (c.bot.path || []).length === 0 && (c.kind || 'conversation') === 'conversation';
+}
