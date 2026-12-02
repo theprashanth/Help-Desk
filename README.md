@@ -1,6 +1,6 @@
 # Help Desk
 
-An Intercom-style customer support platform. Customers reach your team through a **Messenger** on your website or inside your iOS and Android apps, and by **email**. Your team works every conversation from one **dashboard**, with live updates, automation and AI help.
+A customer support platform. Customers reach your team through a **Messenger** on your website or inside your iOS and Android apps, and by **email**. Your team works every conversation from one **dashboard**, with live updates, automation and AI help.
 
 It runs on your own server. Data lives in **MongoDB**, or, with no database set up, in local JSON files under `server/.data` so it works out of the box on any machine.
 
