@@ -16,7 +16,10 @@ const PLATFORM_OPTIONS = ['Web', 'iOS', 'Android'];
 
 type CustomerPick =
   | { kind: 'existing'; id: string; name: string; email?: string }
-  | { kind: 'external'; externalId: string };
+  | { kind: 'external'; externalId: string; name?: string; email?: string };
+
+/** Someone in your own user database (Settings › Security › User directory), found by exact id, email or phone */
+type AppUser = { userId: string; name?: string; email?: string; phone?: string };
 
 interface Props {
   agents: Agent[];
@@ -64,6 +67,7 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ id: string; name: string; email?: string }[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [appUser, setAppUser] = useState<{ user: AppUser; customerId?: string } | null>(null);
 
   useEffect(() => {
     if (!pickerOpen || !token) return;
@@ -74,6 +78,13 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
         .then(r => (r.ok ? r.json() : []))
         .then(setResults)
         .catch(() => setResults([]));
+      // Also your own user database, for someone who isn't a contact yet (exact id, email or phone only)
+      const q = query.trim();
+      if (q.length < 3) { setAppUser(null); return; }
+      fetch(`${BACKEND_URL}/api/customers/directory?q=${encodeURIComponent(q)}`, { headers: { 'Authorization': `Bearer ${token}` } })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => setAppUser(d?.user ? { user: d.user, customerId: d.customerId } : null))
+        .catch(() => setAppUser(null));
     }, 200);
     return () => clearTimeout(t);
   }, [pickerOpen, query, token]);
@@ -107,7 +118,7 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
         body: JSON.stringify({
           kind,
           customer: customer
-            ? customer.kind === 'existing' ? { id: customer.id } : { externalId: customer.externalId }
+            ? customer.kind === 'existing' ? { id: customer.id } : { externalId: customer.externalId, name: customer.name, email: customer.email }
             : undefined,
           title: needsTitle ? title.trim() : undefined,
           description: needsTitle ? description.trim() || undefined : undefined,
@@ -140,6 +151,16 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
 
   const trimmedQuery = query.trim();
   const exactIdMatch = results.some(r => r.id === trimmedQuery);
+  // Found in your user database and not already listed above as a contact
+  const showAppUser = !!appUser && !results.some(r => r.id === appUser.customerId);
+  const pickAppUser = () => {
+    if (!appUser) return;
+    const { user, customerId } = appUser;
+    setCustomer(customerId
+      ? { kind: 'existing', id: customerId, name: user.name || `User ${user.userId}`, email: user.email }
+      : { kind: 'external', externalId: user.userId, name: user.name, email: user.email });
+    setPickerOpen(false);
+  };
 
   return (
     <>
@@ -164,13 +185,13 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
             {customer ? (
               <div className="inline-flex items-center gap-2 h-9 pl-1.5 pr-1 rounded-full bg-subtle max-w-full">
                 <span className="w-6 h-6 rounded-full bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-200 text-[12px] font-semibold flex items-center justify-center shrink-0">
-                  {customer.kind === 'existing' ? customer.name.charAt(0).toUpperCase() : '#'}
+                  {customer.kind === 'existing' ? customer.name.charAt(0).toUpperCase() : customer.name ? customer.name.charAt(0).toUpperCase() : '#'}
                 </span>
                 <span className="text-[14px] font-medium text-ink truncate">
-                  {customer.kind === 'existing' ? customer.name : `User ${customer.externalId}`}
+                  {customer.kind === 'existing' ? customer.name : customer.name || `User ${customer.externalId}`}
                 </span>
                 <span className="text-[13px] text-muted truncate">
-                  {customer.kind === 'existing' ? customer.email || customer.id : 'new from user ID'}
+                  {customer.kind === 'existing' ? customer.email || customer.id : customer.name ? `${customer.email || customer.externalId} · from your app` : 'new from user ID'}
                 </span>
                 <button onClick={() => setCustomer(null)} className="w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-ink/10" title="Remove customer">
                   <X className="w-3.5 h-3.5" />
@@ -218,12 +239,23 @@ export const CreateTicketPanel: React.FC<Props> = ({ agents, onCreated }) => {
                         </span>
                       </button>
                     ))}
-                    {results.length === 0 && (
+                    {showAppUser && appUser && (
+                      <button onClick={pickAppUser} className="ic-menu-item h-auto py-2" title="From your own user database">
+                        <UserPlus className="w-4 h-4 text-muted shrink-0" />
+                        <span className="flex flex-col min-w-0 text-left">
+                          <span className="truncate">{appUser.user.name || `User ${appUser.user.userId}`}</span>
+                          <span className="text-[12px] text-faint truncate">
+                            {[appUser.user.email, appUser.user.phone].filter(Boolean).join(' · ') || appUser.user.userId} · From your app
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                    {results.length === 0 && !showAppUser && (
                       <div className="px-3.5 py-2.5 text-[13px] text-muted">
                         {trimmedQuery ? 'No matching customers' : 'No customers yet'}
                       </div>
                     )}
-                    {trimmedQuery && !exactIdMatch && (
+                    {trimmedQuery && !exactIdMatch && !showAppUser && (
                       <>
                         <div className="my-1.5 border-t border-line" />
                         <button

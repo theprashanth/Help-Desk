@@ -29,7 +29,7 @@ import {
   getTickets, getTicket, createTicket, updateTicket, assignTicket, 
   updateCustomerProfile, getSavedReplies, createSavedReply, updateSavedReply, 
   deleteSavedReply, getTags, createTag, deleteTag, getCustomerTickets, mergeTickets,
-  createManualTicket, getInboxCounts, searchCustomers,
+  createManualTicket, getInboxCounts, searchCustomers, directorySearch,
   importSavedReplies, convertToTicket, linkIssue, getLinkedConversations, broadcastIssueUpdate, draftIssueBroadcast
 } from '../controllers/tickets';
 import { setParticipants, getSideConversations, createSideConversation, replySide } from '../controllers/participants';
@@ -201,6 +201,7 @@ router.get('/tickets/:id', optionalJWT, getTicket); // Let guest fetch single ti
 router.post('/tickets', publicWrites, requireKnownWorkspace, createTicket); // Guest can create conversations
 router.post('/tickets/manual', authenticateJWT, requireFullSeat, createManualTicket); // Teammate creates a conversation/ticket/issue
 router.get('/inbox/counts', authenticateJWT, getInboxCounts);
+router.get('/customers/directory', authenticateJWT, directorySearch); // teammates: your user database, exact match
 router.get('/customers', authenticateJWT, searchCustomers);
 router.get('/contacts', authenticateJWT, listContacts); // Contacts page: search, filter, sort, page
 router.get('/contacts/export.csv', authenticateJWT, requireFullSeat, exportContacts);
