@@ -36,6 +36,8 @@ final class MessengerStore: ObservableObject {
 
     private var idKey: String { "helpdesk.\(appId).customerId" }
     private var userKey: String { "helpdesk.\(appId).userId" }
+    /// Name, email and phone the visitor typed into the details form, so it doesn't ask them again
+    private var detailsKey: String { "helpdesk.\(appId).details" }
 
     init(appId: String, server: URL) {
         self.appId = appId
@@ -75,6 +77,7 @@ final class MessengerStore: ObservableObject {
         Task { await unregisterPushToken(for: previous) }
         user = nil
         defaults.removeObject(forKey: userKey)
+        defaults.removeObject(forKey: detailsKey)
         customerId = UUID().uuidString.lowercased()
         defaults.set(customerId, forKey: idKey)
         conversations = []
@@ -215,7 +218,8 @@ final class MessengerStore: ObservableObject {
 
     /// Details the app already gave (the bot doesn't ask for them again).
     var knownDetails: [String: String] {
-        var k: [String: String] = [:]
+        // What the visitor typed before on this device, then what your app passed (which wins)
+        var k = (defaults.dictionary(forKey: detailsKey) as? [String: String]) ?? [:]
         if let n = user?.name, !n.isEmpty { k["name"] = n }
         if let e = user?.email, !e.isEmpty { k["email"] = e }
         if let p = user?.phone, !p.isEmpty { k["phone"] = p }
@@ -230,10 +234,20 @@ final class MessengerStore: ObservableObject {
                              session: ["os": device.os, "device": device.model, "currentPage": DeviceInfo.appName,
                                        "timezone": TimeZone.current.identifier])
         let conv: HDConversation = try await api.post("/api/chat-flow/start", body)
+        rememberDetails(answers)
         upsert(conv)
         await loadMessages(conv.id)
         await sendPing()
         return conv
+    }
+
+    /// Keep the name, email and phone just typed so the next new conversation skips those questions.
+    private func rememberDetails(_ answers: [String: String]) {
+        var saved = (defaults.dictionary(forKey: detailsKey) as? [String: String]) ?? [:]
+        for q in workspace?.liveFlow?.questions ?? [] where ["name", "email", "phone"].contains(q.type) {
+            if let v = answers[q.id], !v.isEmpty { saved[q.type] = v }
+        }
+        defaults.set(saved, forKey: detailsKey)
     }
 
     private struct FlowAction: Encodable { let conversationId: String; let action: String; let optionId: String? }

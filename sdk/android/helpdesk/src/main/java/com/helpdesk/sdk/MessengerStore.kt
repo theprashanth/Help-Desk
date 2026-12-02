@@ -27,6 +27,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("helpdesk_sdk", Context.MODE_PRIVATE)
     private val idKey = "customerId.$appId"
+    // Name, email and phone the visitor typed into the details form, so it doesn't ask them again
+    private val detailsKeys = listOf("name", "email", "phone").associateWith { "details.$it.$appId" }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val api = ApiClient(server, appId)
     val localizer = Localizer()
@@ -77,6 +79,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     fun logout() {
         user = null
+        prefs.edit().apply { detailsKeys.values.forEach { remove(it) } }.apply()
         conversations.value = emptyList()
         messages.value = emptyMap()
         typing.value = emptyMap()
@@ -190,7 +193,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     // ── Chat flow ──
 
     val knownDetails: Map<String, String>
-        get() = buildMap { user?.name?.let { put("name", it) }; user?.email?.let { put("email", it) }; user?.phone?.let { put("phone", it) } }
+        // What the visitor typed before on this device, then what your app passed (which wins)
+        get() = buildMap { detailsKeys.forEach { (type, key) -> prefs.getString(key, null)?.let { put(type, it) } }; user?.name?.let { put("name", it) }; user?.email?.let { put("email", it) }; user?.phone?.let { put("phone", it) } }
 
     /** The details form is done (or not needed): the bot greets and shows its menu. */
     suspend fun startChatFlow(answers: Map<String, String>): HDConversation {
@@ -202,8 +206,19 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             put("session", session())
         }
         val conv = api.post<HDConversation>("/api/chat-flow/start", body)
+        rememberDetails(answers)
         upsert(conv); loadMessages(conv.id); sendPing()
         return conv
+    }
+
+    /** Keep the name, email and phone just typed so the next new conversation skips those questions. */
+    private fun rememberDetails(answers: Map<String, String>) {
+        val edit = prefs.edit()
+        workspace.value?.liveFlow?.questions.orEmpty().forEach { q ->
+            val key = detailsKeys[q.type] ?: return@forEach
+            answers[q.id]?.takeIf { it.isNotBlank() }?.let { edit.putString(key, it) }
+        }
+        edit.apply()
     }
 
     suspend fun flowAction(b: FlowButton, conversationId: String) {

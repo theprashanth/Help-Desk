@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
 import coil3.compose.AsyncImage
 import com.helpdesk.sdk.FlowButton
 import com.helpdesk.sdk.HDAttachment
@@ -168,7 +169,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(12.dp))
             Box {
-                if (helper != null) Avatar(helper.name, store.api.absolute(helper.avatar), 36.dp, theme.accent)
+                if (helper != null) Avatar(helper.name, store.api.absolute(helper.avatar), 36.dp, Color(0xFF1A1A1A), filled = true)
                 else Avatar(theme.brandName, store.api.absolute(ws?.messenger?.logoUrl), 36.dp, theme.accent)
                 if (active) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF16A34A)))
             }
@@ -255,7 +256,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
 @Composable
 private fun JoinedLine(name: String, avatar: String?, theme: MessengerTheme, l: Localizer) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Avatar(name, avatar, 22.dp, theme.accent)
+        Avatar(name, avatar, 24.dp, Color(0xFF1A1A1A), filled = true)
         Spacer(Modifier.width(8.dp))
         val text = l.t("joined", mapOf("name" to name))
         val i = text.indexOf(name)
@@ -290,21 +291,22 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
-                .background(if (mine) theme.accent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .background(if (mine) theme.accent else if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!mine) Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 22.dp, theme.accent)
+                Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 24.dp, Color(0xFF1A1A1A), filled = true)
                 Spacer(Modifier.width(8.dp))
-                Text("${m.sender.name} • ${timeLabel(m.instant, l)}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("${m.sender.name} • ${timeLabel(m.instant, l)}", fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
             }
             m.attachments.orEmpty().forEach { a ->
                 val url = store.api.absolute(a.url)
                 if (a.isImage && url != null) AsyncImage(url, null, Modifier.widthIn(max = 240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
                 else Text("📄 ${a.name}", color = if (mine) onAccent else theme.accent)
             }
-            if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface,
+                fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
         }
     }
 }

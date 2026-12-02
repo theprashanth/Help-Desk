@@ -302,13 +302,9 @@ struct ConversationListView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle(l.t("messages"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+        .screenBar(l.t("messages")) {
                 Button { path.append(newConversationRoute(store)) } label: { Image(systemName: "square.and.pencil") }
                     .accessibilityLabel(l.t("startChat"))
-            }
         }
         .refreshable { await store.refresh() }
     }
@@ -394,5 +390,35 @@ private struct TicketShape: Shape {
         path.closeSubpath()
         for y in [6.5, 11, 15.5] as [CGFloat] { path.addRect(CGRect(origin: p(11, y), size: CGSize(width: 2 * s, height: 2 * s))) }
         return path
+    }
+}
+
+/// The top bar of every pushed screen: round back button, title, optional action. The system navigation bar stays
+/// hidden on every screen, so it never pops in after a push and shifts the content down.
+private struct ScreenBar<Trailing: View>: ViewModifier {
+    let title: String
+    let trailing: Trailing
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    RoundButton(systemImage: "chevron.left", label: "Back") { dismiss() }
+                    Spacer()
+                    trailing.frame(minWidth: 44, minHeight: 44)
+                }
+                .overlay { Text(title).font(.headline).lineLimit(1).padding(.horizontal, 64) }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color(uiColor: .systemBackground))
+            }
+            .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+extension View {
+    func screenBar(_ title: String) -> some View { modifier(ScreenBar(title: title, trailing: EmptyView())) }
+    func screenBar<T: View>(_ title: String, @ViewBuilder trailing: () -> T) -> some View {
+        modifier(ScreenBar(title: title, trailing: trailing()))
     }
 }

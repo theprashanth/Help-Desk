@@ -54,8 +54,7 @@ struct HelpHomeView: View {
         .task {
             do { home = try await store.helpHome() } catch { failed = true }
         }
-        .navigationTitle(l.t("help"))
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar(l.t("help"))
     }
 
     private func articleRow(_ a: HDArticleSummary) -> some View {
@@ -86,8 +85,7 @@ struct CollectionView: View {
                 }
             }
         }
-        .navigationTitle(detail.map { "\($0.emoji ?? "") \($0.name)".trimmingCharacters(in: .whitespaces) } ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar(detail.map { "\($0.emoji ?? "") \($0.name)".trimmingCharacters(in: .whitespaces) } ?? "")
         .task { detail = try? await store.helpCollection(id) }
     }
 }
@@ -127,7 +125,7 @@ struct ArticleView: View {
                 ProgressView().padding(40)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar("")
         .task { article = try? await store.helpArticle(id) }
     }
 

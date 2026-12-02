@@ -35,8 +35,7 @@ struct TicketListView: View {
             }
             Section(l.t("yourTickets")) { ticketRows(l) }
         }
-        .navigationTitle(l.t("tickets"))
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar(l.t("tickets"))
         .refreshable { await store.refresh() }
     }
 
@@ -104,8 +103,7 @@ struct TicketFormView: View {
                 .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .navigationTitle("\(type.emoji ?? "🎫") \(type.name)")
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar("\(type.emoji ?? "🎫") \(type.name)")
     }
 
     @ViewBuilder private func field(_ f: HDTicketField, _ l: Localizer) -> some View {
@@ -194,8 +192,7 @@ struct FlowIntakeView: View {
                 .disabled(busy)
             }
         }
-        .navigationTitle(flow?.botName ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .screenBar(flow?.botName ?? "")
     }
 
     private func start() async {

@@ -58,9 +58,10 @@ internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
 
 /** A teammate's photo, or their initial. */
 @Composable
-internal fun Avatar(name: String, url: String?, size: Dp = 32.dp, tint: Color = Color.Gray) {
-    Box(Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), color = tint, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
+internal fun Avatar(name: String, url: String?, size: Dp = 32.dp, tint: Color = Color.Gray, filled: Boolean = false) {
+    // filled: a solid circle with a white letter (chat bubbles), instead of a pale tint
+    Box(Modifier.size(size).clip(CircleShape).background(if (filled) tint else tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), color = if (filled) Color.White else tint, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
         if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
     }
 }
