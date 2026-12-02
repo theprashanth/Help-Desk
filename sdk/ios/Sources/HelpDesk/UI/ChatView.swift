@@ -44,7 +44,7 @@ struct ChatView: View {
             RoundButton(systemImage: "chevron.left", label: "Back") { dismiss() }
             ZStack(alignment: .bottomTrailing) {
                 if let helper {
-                    Avatar(name: helper.name, url: store.api.absolute(helper.avatar), size: 36, tint: theme.accent)
+                    Avatar(name: helper.name, url: store.api.absolute(helper.avatar), size: 36, tint: Color(white: 0.1), filled: true)
                 } else {
                     Avatar(name: theme.brandName, url: store.api.absolute(store.workspace?.messenger?.logoUrl), size: 36, tint: theme.accent)
                 }
@@ -266,8 +266,8 @@ struct MessageRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if !mine {
                 HStack(spacing: 8) {
-                    Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 22, tint: accent)
-                    Text("\(message.sender.name) • \(timeLabel(message.date, l))").font(.subheadline.weight(.semibold))
+                    Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 24, tint: Color(white: 0.1), filled: true)
+                    Text("\(message.sender.name) • \(timeLabel(message.date, l))").font(.system(size: 15, weight: .medium))
                 }
             }
             ForEach(message.attachments ?? [], id: \.url) { a in
@@ -282,14 +282,16 @@ struct MessageRow: View {
             }
             if !message.content.isEmpty {
                 Text(Self.rich(message.content))
-                    .font(.body)
+                    .font(.system(size: 17))
+                    .lineSpacing(3)
                     .foregroundStyle(mine ? onAccent : .primary)
                     .tint(mine ? onAccent : accent)
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(mine ? accent : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+                    in: RoundedRectangle(cornerRadius: 22))
     }
 
     /// Replies may use **bold**, _italic_ and links.
@@ -310,7 +312,7 @@ struct JoinedLine: View {
         var attributed = AttributedString(text)
         if let r = attributed.range(of: sender.name) { attributed[r].font = .subheadline.weight(.semibold); attributed[r].foregroundColor = .primary }
         return HStack(spacing: 8) {
-            Avatar(name: sender.name, url: api.absolute(sender.avatar), size: 22, tint: accent)
+            Avatar(name: sender.name, url: api.absolute(sender.avatar), size: 24, tint: Color(white: 0.1), filled: true)
             Text(attributed).font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)

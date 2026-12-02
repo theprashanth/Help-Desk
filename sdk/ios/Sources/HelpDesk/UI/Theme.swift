@@ -44,6 +44,8 @@ struct Avatar: View {
     let url: URL?
     var size: CGFloat = 32
     var tint: Color = .gray
+    /// Solid circle with a white letter (chat bubbles), instead of a pale tint
+    var filled = false
 
     var body: some View {
         Group {
@@ -59,10 +61,10 @@ struct Avatar: View {
 
     private var initial: some View {
         ZStack {
-            Circle().fill(tint.opacity(0.18))
+            Circle().fill(filled ? tint : tint.opacity(0.18))
             Text(String(name.prefix(1)).uppercased())
                 .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(filled ? .white : tint)
         }
     }
 }
