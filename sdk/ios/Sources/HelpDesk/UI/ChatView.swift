@@ -349,7 +349,7 @@ struct MessageRow: View {
                     // GIFs play (AsyncImage would show only their first frame)
                     RemoteImage(url: url)
                         .frame(maxWidth: 240, maxHeight: 280)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(RoundedRectangle(cornerRadius: pictureOnly ? 18 : 12))
                 } else if let url = api.absolute(a.url) {
                     Link(destination: url) { Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1) }
                         .foregroundStyle(mine ? onAccent : accent)
@@ -364,9 +364,16 @@ struct MessageRow: View {
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .background(mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+        // Only pictures or GIFs: shown on their own, without the coloured bubble around them
+        .padding(.horizontal, pictureOnly ? 0 : 18).padding(.vertical, pictureOnly ? 0 : 14)
+        .background(pictureOnly ? Color.clear : mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
                     in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    /// No text, only pictures or GIFs.
+    private var pictureOnly: Bool {
+        let files = message.attachments ?? []
+        return message.content.isEmpty && !files.isEmpty && files.allSatisfy(\.isImage)
     }
 
     /// Replies may use **bold**, _italic_ and links.

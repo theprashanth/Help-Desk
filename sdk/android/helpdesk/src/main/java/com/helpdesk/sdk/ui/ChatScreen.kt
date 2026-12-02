@@ -404,11 +404,15 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
     }
     val mine = m.isFromCustomer
     val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    // Only pictures or GIFs: shown on their own, without the coloured bubble around them
+    val files = m.attachments.orEmpty()
+    val pictureOnly = m.content.isEmpty() && files.isNotEmpty() && files.all { it.isImage }
+    val bubbleColor = if (mine) theme.accent else if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
-                .background(if (mine) theme.accent else if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3))
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .background(if (pictureOnly) Color.Transparent else bubbleColor)
+                .padding(horizontal = if (pictureOnly) 0.dp else 18.dp, vertical = if (pictureOnly) 0.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!mine) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -420,7 +424,7 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
                 val url = store.api.absolute(a.url)
                 // GIFs play (through the SDK's own image loader)
                 // Pictures and GIFs fill a 240-wide frame (keeping their shape), as on iOS, however small the file is
-                if (a.isImage && url != null) RemoteImage(url, Modifier.width(240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
+                if (a.isImage && url != null) RemoteImage(url, Modifier.width(240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(if (pictureOnly) 18.dp else 12.dp)))
                 else Text("📄 ${a.name}", color = if (mine) onAccent else theme.accent)
             }
             if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface,
