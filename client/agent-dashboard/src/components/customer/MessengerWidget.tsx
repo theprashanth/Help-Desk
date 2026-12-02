@@ -1364,6 +1364,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       <MessageSquare className="w-10 h-10" />
                     </div>
                     <h4 className="font-bold text-slate-800 dark:text-slate-100 text-lg">{homeHeading}</h4>
+                    {!!m.home?.subheading?.trim() && <p className="font-semibold text-slate-700 dark:text-slate-200 -mt-1">{m.home.subheading}</p>}
                     </>}
                     {!!welcomeText?.trim() && (
                     <p className="text-sm text-slate-500 dark:text-slate-400 max-w-[280px]">

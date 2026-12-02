@@ -96,6 +96,16 @@ data class HDLook(
     val welcome: String? = null,
     val logoUrl: String? = null,
     val autoLanguage: Boolean? = null,
+    val home: HDHome? = null,
+)
+
+/** Settings › Messenger › Home: the greeting at the top. */
+@Serializable
+data class HDHome(
+    val heading: String? = null,      // replaces "Hello there!"
+    val subheading: String? = null,   // replaces "How can we help?"
+    val showHeading: Boolean? = null,
+    val greetUser: Boolean? = null,   // "Hi {name} 👋" when we know the name
 )
 
 @Serializable

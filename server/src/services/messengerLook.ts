@@ -79,10 +79,11 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
         if (!/^https:\/\/[^\s<>"]{3,500}$/i.test(url)) throw new Error(`“${label}” needs a web address starting with https://`);
         return { label, url };
       }) : undefined;
-      const heading = str(h.heading, 60, 'The heading'), startLabel = str(h.startLabel, 40, 'The button text');
+      const heading = str(h.heading, 60, 'The heading'), subheading = str(h.subheading, 60, 'The second line'), startLabel = str(h.startLabel, 40, 'The button text');
       next.home = {
         ...(cards ? { cards } : {}),
         ...(heading ? { heading } : {}),
+        ...(subheading ? { subheading } : {}),
         ...(typeof h.greetUser === 'boolean' ? { greetUser: h.greetUser } : {}),
         ...(typeof h.showHeading === 'boolean' ? { showHeading: h.showHeading } : {}),
         ...(startLabel ? { startLabel } : {}),
