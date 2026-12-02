@@ -209,6 +209,7 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
                 {a.home?.showHeading !== false && <>
                   <span className="p-2.5 rounded-full" style={{ background: `${color}18`, color }}><MessageSquareIcon className="w-6 h-6" /></span>
                   <p className="text-sm font-bold" style={{ color: c.text }}>{audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!')}</p>
+                  {!!a.home?.subheading?.trim() && <p className="text-sm font-bold" style={{ color: c.text }}>{a.home.subheading}</p>}
                 </>}
                 {!!a.welcome?.trim() && <p className="text-xs leading-relaxed" style={{ color: c.muted }}>{a.welcome}</p>}
               </div>
@@ -1443,11 +1444,16 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               <input id="msg-start" value={home.startLabel || ''} maxLength={40} disabled={!isAdmin} onChange={e => setHome({ startLabel: e.target.value })} className="ic-input" placeholder="Start a New Chat" />
             </div>
           </div>
+          <div>
+            <label className="ic-label" htmlFor="msg-subheading">Second line</label>
+            <input id="msg-subheading" value={home.subheading || ''} maxLength={60} disabled={!isAdmin || home.showHeading === false} onChange={e => setHome({ subheading: e.target.value })} className="ic-input" placeholder="How can we help?" />
+            <p className="ic-help">Shown under the heading. The iOS and Android SDKs show “How can we help?” when it’s empty.</p>
+          </div>
           <div className="flex items-start gap-3">
             <Toggle checked={!!home.greetUser} disabled={!isAdmin || home.showHeading === false} onChange={v => setHome({ greetUser: v })} />
             <div>
               <p className="text-[14px] font-medium text-ink">Greet signed-in users by name</p>
-              <p className="ic-help">“Hi Priya 👋” instead of the heading, for users your app signs in.</p>
+              <p className="ic-help">“Hi Priya 👋” instead of the heading, for users your app signs in. In the iOS and Android SDKs, also for visitors who gave their name in the chat flow’s details form.</p>
             </div>
           </div>
           <div>

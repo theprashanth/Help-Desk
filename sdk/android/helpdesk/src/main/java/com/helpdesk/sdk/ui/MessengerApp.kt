@@ -200,7 +200,11 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     var helpTotal by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { helpTotal = runCatching { store.helpHome().total }.getOrDefault(0) }
 
-    val first = store.user?.name?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
+    val home = ws?.messenger?.home
+    // The name your app passed, else the one typed into the details form
+    val first = if (home?.greetUser == true) store.knownDetails["name"]?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() } else null
+    val heading = first?.let { l.t("hiUser", mapOf("name" to it)) } ?: home?.heading?.takeIf { it.isNotBlank() } ?: l.t("hello")
+    val subheading = home?.subheading?.takeIf { it.isNotBlank() } ?: l.t("howCanWeHelp")
     val tickets = convs.filter { it.isTicket }
     // Unread replies in conversations (tickets show their own dot)
     val unread = convs.filter { !it.isTicket }.sumOf { it.unread }
@@ -225,9 +229,9 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 }
             }
             Spacer(Modifier.height(48.dp))
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                Text(first?.let { l.t("hiUser", mapOf("name" to it)) } ?: l.t("hello"), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
-                Text(l.t("howCanWeHelp"), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+            if (home?.showHeading != false) Column(Modifier.padding(horizontal = 24.dp)) {
+                Text(heading, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+                Text(subheading, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
             }
             Spacer(Modifier.height(28.dp))
             if (blocked) {

@@ -132,7 +132,11 @@ struct HomeView: View {
         let recent = store.conversations.first { $0.unread > 0 } ?? store.conversations.first(where: \.isOpen) ?? store.conversations.first
         // Unread replies in conversations (tickets show their own dot)
         let unread = store.conversations.filter { !$0.isTicket }.reduce(0) { $0 + $1.unread }
-        let first = store.user?.name?.split(separator: " ").first.map(String.init)
+        let home = store.workspace?.messenger?.home
+        // The name your app passed, else the one typed into the details form
+        let first = home?.greetUser == true ? store.knownDetails["name"]?.split(separator: " ").first.map(String.init) : nil
+        let heading = first.map { l.t("hiUser", ["name": $0]) } ?? (home?.heading?.isEmpty == false ? home!.heading! : l.t("hello"))
+        let subheading = home?.subheading?.isEmpty == false ? home!.subheading! : l.t("howCanWeHelp")
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // Logo · teammates · close
@@ -154,15 +158,17 @@ struct HomeView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
+                if home?.showHeading != false {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(first.map { l.t("hiUser", ["name": $0]) } ?? l.t("hello"))
-                    Text(l.t("howCanWeHelp"))
+                    Text(heading)
+                    Text(subheading)
                 }
                 .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
                 .padding(.top, 36)
                 .padding(.bottom, 12)
+                }
 
                 if store.blocked {
                     Text("The Messenger isn’t available in this app.").foregroundStyle(.secondary).padding()

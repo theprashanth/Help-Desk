@@ -144,6 +144,7 @@ export type MessengerHomeCard = 'issues' | 'start' | 'tickets' | 'help' | 'recen
 export interface MessengerHome {
   cards?: MessengerHomeCard[];      // shown, in this order
   heading?: string;                 // replaces "Hello there!"
+  subheading?: string;              // a second line under it, e.g. "How can we help?" (mobile SDKs: replaces it)
   showHeading?: boolean;            // false hides the heading (and its icon)
   greetUser?: boolean;              // "Hi Priya 👋" for logged-in users
   startLabel?: string;              // replaces "Start a New Chat"

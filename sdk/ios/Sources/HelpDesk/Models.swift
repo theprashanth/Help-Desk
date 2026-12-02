@@ -87,6 +87,15 @@ public struct HDLook: Codable, Hashable, Sendable {
     public let welcome: String?
     public let logoUrl: String?
     public let autoLanguage: Bool?
+    public let home: HDHome?
+}
+
+/// Settings › Messenger › Home: the greeting at the top.
+public struct HDHome: Codable, Hashable, Sendable {
+    public let heading: String?      // replaces "Hello there!"
+    public let subheading: String?   // replaces "How can we help?"
+    public let showHeading: Bool?
+    public let greetUser: Bool?      // "Hi {name} 👋" when we know the name
 }
 
 /// Which Messenger inputs customers get (Settings › Security › Attachments).
