@@ -262,9 +262,9 @@ export async function myConversations(req: AuthenticatedRequest, res: Response) 
   const customerId = req.headers['x-customer-id'];
   if (typeof customerId !== 'string' || !customerId) return res.json([]);
   try {
-    const { isCustomerVisible, toCustomerView } = await import('../services/conversationView');
+    const { isCustomerVisible, toCustomerView, isUntouchedFlow } = await import('../services/conversationView');
     const list = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => c.customer.id === customerId && isCustomerVisible(c) && !c.mergedInto && c.status !== 'archived')
+      .filter(c => c.customer.id === customerId && isCustomerVisible(c) && !c.mergedInto && c.status !== 'archived' && !isUntouchedFlow(c))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, 100)
       .map(toCustomerView);

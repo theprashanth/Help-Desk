@@ -7,6 +7,7 @@ public struct HDBotState: Codable, Hashable, Sendable {
     public let state: String      // "menu", "confirm", "done" or "handoff"
     public let node: String?
     public let version: Int?
+    public let path: [String]?    // options tapped so far
 }
 
 public struct HDFlowQuestion: Codable, Hashable, Sendable, Identifiable {

@@ -193,7 +193,8 @@ internal fun timeLabel(i: java.time.Instant, l: Localizer) = relativeTime(i).let
 @Composable
 internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onClose: () -> Unit, onOpen: (Route) -> Unit) {
     val ws by store.workspace.collectAsState()
-    val convs by store.conversations.collectAsState()
+    val allConvs by store.conversations.collectAsState()
+    val convs = allConvs.filter { !it.isUntouchedFlow }
     val types by store.ticketTypes.collectAsState()
     val blocked by store.blocked.collectAsState()
     val allMessages by store.messages.collectAsState()
@@ -318,7 +319,7 @@ internal fun RecentRow(store: MessengerStore, c: HDConversation, who: HDSender?,
 internal fun ConversationsScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onBack: () -> Unit, onOpen: (Route) -> Unit) {
     val convs by store.conversations.collectAsState()
     val allMessages by store.messages.collectAsState()
-    val list = convs.filter { !it.isTicket }
+    val list = convs.filter { !it.isTicket && !it.isUntouchedFlow }
     Column(Modifier.fillMaxSize()) {
         Bar(l.t("messages"), onBack = onBack) {
             IconButton(onClick = { onOpen(newConversationRoute(store)) }) { Icon(Icons.Filled.Create, l.t("startChat")) }

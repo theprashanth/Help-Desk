@@ -53,7 +53,7 @@ data class HDMessage(
 }
 
 @Serializable
-data class HDBotState(val state: String, val node: String? = null, val version: Int? = null)
+data class HDBotState(val state: String, val node: String? = null, val version: Int? = null, val path: List<String>? = null)
 
 @Serializable
 data class HDRating(val score: Int, val comment: String? = null)
@@ -81,6 +81,8 @@ data class HDConversation(
     internal val updated get() = parseInstant(updatedAt)
     internal val isOpen get() = status == "open" || status == "waiting"
     internal val isTicket get() = kind == "ticket"
+    /** Opened from "Send us a message" and left at the bot's menu without tapping or typing anything: not listed. */
+    internal val isUntouchedFlow get() = !isTicket && bot?.state == "menu" && bot.node == null && bot.path.isNullOrEmpty()
     internal val botActive get() = bot?.state == "menu" || bot?.state == "confirm"
     internal val ticketState get() = if (ticketSubmitted == true && status == "open") "submitted" else if (status == "closed") "resolved" else status
 }

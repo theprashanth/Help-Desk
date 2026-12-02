@@ -188,6 +188,17 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
 
     const bot: ConversationBotState = { state: 'menu', node: null, path: [], version };
     const convRepo = RepositoryFactory.getConversationRepository();
+
+    // Opened earlier and left at the menu (no option tapped, nothing typed): carry on in that chat instead of
+    // starting another, unless they just answered the details form (that belongs in a fresh transcript)
+    if (!given.length) {
+      const { isUntouchedFlow } = await import('../services/conversationView');
+      const dayAgo = Date.now() - 24 * 3600_000;
+      const earlier = (await convRepo.findAll())
+        .filter(c => c.customer.id === customerId && isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (earlier) return res.status(200).json(toCustomerView(earlier));
+    }
     const conv = await convRepo.create({
       customer, status: 'resolved', priority: 'none', category: 'general',
       unreadCountAgent: 0, unreadCountCustomer: 0, bot,
