@@ -49,6 +49,13 @@ internal object Strings {
         "no" to "No",
         "typing" to "{name} is typing…",
         "phoneHint" to "Include your country code, e.g. +91 98765 43210",
+        "howCanWeHelp" to "How can we help?",
+        "recentMessage" to "Recent message",
+        "joined" to "{name} joined the conversation",
+        "waitingTeammate" to "Waiting for a teammate",
+        "active" to "Active",
+        "askQuestion" to "Ask a question…",
+        "justNow" to "Just now",
     )
 }
 

@@ -15,6 +15,12 @@ final class MessengerStore: ObservableObject {
     }
 
     @Published private(set) var ticketTypes: [HDTicketType] = []
+    /// A teammate's new reply to show as a banner over the app while the Messenger is closed.
+    @Published var banner: HDMessage?
+    /// A conversation to open (a tapped notification or banner).
+    @Published var openRequest: String?
+    /// True while the Messenger is on screen (no banner then).
+    var messengerVisible = false
     var onUnreadCountChange: ((Int) -> Void)?
     private(set) var user: HelpDeskUser?
     let localizer = Localizer()
@@ -94,6 +100,8 @@ final class MessengerStore: ObservableObject {
         }
         if let c = await convs { conversations = c; recountUnread() }
         if let t = await types { ticketTypes = t }
+        // The home screen's "Recent message" shows who wrote last: have that conversation's messages
+        if let latest = conversations.first, messages[latest.id] == nil { await loadMessages(latest.id) }
         if ping { await registerPushToken() }
     }
 
@@ -319,7 +327,10 @@ final class MessengerStore: ObservableObject {
         switch event {
         case "message:new", "message:update":
             if let msg = try? decoder.decode(HDMessage.self, from: raw) {
-                if event == "message:new" { typing[msg.conversationId] = nil }
+                if event == "message:new" {
+                    typing[msg.conversationId] = nil
+                    if !messengerVisible && Self.visible(msg) && msg.isTeammateReply { banner = msg }
+                }
                 append(msg)
             }
         case "message:deleted":

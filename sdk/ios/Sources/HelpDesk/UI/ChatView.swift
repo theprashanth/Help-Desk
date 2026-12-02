@@ -5,6 +5,8 @@ import PhotosUI
 struct ChatView: View {
     @ObservedObject var store: MessengerStore
     @State var conversationId: String?
+    let close: () -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var pending: [HDAttachment] = []
     @State private var sending = false
@@ -24,18 +26,61 @@ struct ChatView: View {
     private var conversation: HDConversation? { store.conversations.first { $0.id == conversationId } }
     private var messages: [HDMessage] { conversationId.flatMap { store.messages[$0] } ?? [] }
 
+    /// The teammate helping (the last one who replied), and whether they're online now.
+    private var helper: HDSender? { messages.last(where: \.isTeammateReply)?.sender }
+    private var helperActive: Bool { helper.map { h in store.workspace?.onlineAgents?.contains { $0.id == h.id } ?? false } ?? false }
+    /// Each teammate's first reply gets "Rishi joined the conversation" above it.
+    private var joinedAt: Set<String> {
+        var seen = Set<String>()
+        return Set(messages.filter { $0.isTeammateReply && seen.insert($0.sender.id).inserted }.map(\.id))
+    }
+    private var waiting: Bool {
+        conversationId != nil && helper == nil && conversation?.botActive != true && conversation?.isOpen != false && messages.contains(where: \.isFromCustomer)
+    }
+
+    // Top bar: back · who you're talking to · close
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            RoundButton(systemImage: "chevron.left", label: "Back") { dismiss() }
+            ZStack(alignment: .bottomTrailing) {
+                if let helper {
+                    Avatar(name: helper.name, url: store.api.absolute(helper.avatar), size: 36, tint: theme.accent)
+                } else {
+                    Avatar(name: theme.brandName, url: store.api.absolute(store.workspace?.messenger?.logoUrl), size: 36, tint: theme.accent)
+                }
+                if helperActive {
+                    Circle().fill(Color.green).frame(width: 10, height: 10).overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(helper?.name ?? theme.brandName).font(.headline).lineLimit(1)
+                if helperActive { Text(l.t("active")).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            RoundButton(systemImage: "xmark", label: "Close", action: close)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            topBar
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
-                        intro
+                    LazyVStack(spacing: 12) {
+                        Text(theme.welcome.isEmpty ? theme.greeting : theme.welcome)
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity).padding(.bottom, 8)
                         ForEach(messages) { m in
-                            if m.metadataType == "csat_request", let conv = conversation {
-                                RatingCard(store: store, conversation: conv, accent: theme.accent).id(m.id)
-                            } else {
-                                MessageRow(message: m, accent: theme.accent, api: store.api).id(m.id)
+                            VStack(spacing: 12) {
+                                if joinedAt.contains(m.id) { JoinedLine(sender: m.sender, api: store.api, accent: theme.accent, l: l) }
+                                if m.metadataType == "csat_request", let conv = conversation {
+                                    RatingCard(store: store, conversation: conv, accent: theme.accent)
+                                } else {
+                                    MessageRow(message: m, accent: theme.accent, api: store.api, l: l)
+                                }
                             }
+                            .id(m.id)
                         }
                         if !flowButtons.isEmpty, let id = conversationId {
                             FlowButtonsView(buttons: flowButtons, accent: theme.accent, busy: flowBusy) { b in
@@ -59,10 +104,16 @@ struct ChatView: View {
                 .onChange(of: flowButtons.count) { _ in scrollToBottom(proxy) }
                 .onAppear { scrollToBottom(proxy, animated: false) }
             }
+            if waiting {
+                HStack(spacing: 8) {
+                    Avatar(name: theme.brandName, url: store.api.absolute(store.workspace?.messenger?.logoUrl), size: 22, tint: theme.accent)
+                    Text(l.t("waitingTeammate")).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8)
+            }
             composer
         }
-        .navigationTitle(conversation?.title?.isEmpty == false ? conversation!.title! : theme.brandName)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: conversationId) {
             guard let id = conversationId else {
                 // Chat flow on and nothing to ask: the bot starts the conversation with its menu
@@ -78,17 +129,6 @@ struct ChatView: View {
         }
         .onChange(of: messages.count) { _ in if let id = conversationId { store.markSeen(id) } }
         .onChange(of: photo) { item in if let item { Task { await attach(item) } } }
-    }
-
-    // A short header so a new conversation isn't an empty screen
-    private var intro: some View {
-        VStack(spacing: 6) {
-            Avatar(name: theme.brandName, url: store.api.absolute(store.workspace?.messenger?.logoUrl), size: 44, tint: theme.accent)
-            Text(theme.brandName).font(.headline)
-            Text(theme.greeting).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity)
     }
 
     private var composer: some View {
@@ -112,33 +152,37 @@ struct ChatView: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                if store.workspace?.messengerInputs?.files != false {
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").font(.system(size: 20))
-                        .frame(width: 36, height: 36)
-                }
-                .disabled(uploading || botWaiting)
-                .accessibilityLabel("Attach a photo")
-                }
-                TextField(botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("message"), text: $draft, axis: .vertical)
+            // A rounded box: the text on top, the tools below
+            VStack(alignment: .leading, spacing: 4) {
+                TextField(botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("askQuestion"), text: $draft, axis: .vertical)
                     .disabled(botWaiting)
                     .lineLimit(1...5)
                     .focused($focused)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                    .padding(.horizontal, 14).padding(.top, 12)
                     .onChange(of: draft) { _ in if let id = conversationId, !draft.isEmpty { store.userIsTyping(in: id) } }
-                Button(action: { Task { await send() } }) {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(canSend ? theme.accent : Color.gray.opacity(0.4), in: Circle())
+                HStack {
+                    if store.workspace?.messengerInputs?.files != false {
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Image(systemName: uploading ? "hourglass" : "paperclip").font(.system(size: 20)).foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                        }
+                        .disabled(uploading || botWaiting)
+                        .accessibilityLabel("Attach a photo")
+                    }
+                    Spacer()
+                    Button(action: { Task { await send() } }) {
+                        Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(canSend ? .white : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 36, height: 36)
+                            .background(canSend ? theme.accent : Color(uiColor: .secondarySystemBackground), in: Circle())
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel("Send")
                 }
-                .disabled(!canSend)
-                .accessibilityLabel("Send")
+                .padding(.horizontal, 8).padding(.bottom, 8)
             }
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color(uiColor: .separator).opacity(0.7), lineWidth: 1))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
     }
 
     /// The bot is showing its buttons: customers pick one instead of typing.
@@ -201,6 +245,7 @@ struct MessageRow: View {
     let message: HDMessage
     let accent: Color
     let api: APIClient
+    let l: Localizer
 
     var body: some View {
         if message.isSystemLine {
@@ -210,46 +255,75 @@ struct MessageRow: View {
         } else if message.isFromCustomer {
             HStack { Spacer(minLength: 48); bubble(mine: true) }
         } else {
-            HStack(alignment: .bottom, spacing: 8) {
-                Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 28, tint: accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    bubble(mine: false)
-                    Text("\(message.sender.name) · \(RelativeTime.short(message.date))").font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 32)
-            }
+            HStack { bubble(mine: false); Spacer(minLength: 32) }
         }
     }
 
+    /// Dark text on light brand colours (e.g. yellow), white on dark ones.
+    private var onAccent: Color { UIColor(accent).isLight ? .black : .white }
+
     private func bubble(mine: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            if !mine {
+                HStack(spacing: 8) {
+                    Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 22, tint: accent)
+                    Text("\(message.sender.name) • \(timeLabel(message.date, l))").font(.subheadline.weight(.semibold))
+                }
+            }
             ForEach(message.attachments ?? [], id: \.url) { a in
                 if a.isImage, let url = api.absolute(a.url) {
                     AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { ProgressView().frame(width: 160, height: 120) }
-                        .frame(maxWidth: 220, maxHeight: 260)
+                        .frame(maxWidth: 240, maxHeight: 280)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else if let url = api.absolute(a.url) {
-                    Link(destination: url) {
-                        Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1)
-                    }
-                    .foregroundStyle(mine ? .white : accent)
+                    Link(destination: url) { Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1) }
+                        .foregroundStyle(mine ? onAccent : accent)
                 }
             }
             if !message.content.isEmpty {
                 Text(Self.rich(message.content))
                     .font(.body)
-                    .foregroundStyle(mine ? .white : .primary)
-                    .tint(mine ? .white : accent)
+                    .foregroundStyle(mine ? onAccent : .primary)
+                    .tint(mine ? onAccent : accent)
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 13).padding(.vertical, 9)
-        .background(mine ? accent : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(mine ? accent : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 
     /// Replies may use **bold**, _italic_ and links.
     static func rich(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+/// "(R) Rishi joined the conversation"
+struct JoinedLine: View {
+    let sender: HDSender
+    let api: APIClient
+    let accent: Color
+    let l: Localizer
+
+    var body: some View {
+        let text = l.t("joined", ["name": sender.name])
+        var attributed = AttributedString(text)
+        if let r = attributed.range(of: sender.name) { attributed[r].font = .subheadline.weight(.semibold); attributed[r].foregroundColor = .primary }
+        return HStack(spacing: 8) {
+            Avatar(name: sender.name, url: api.absolute(sender.avatar), size: 22, tint: accent)
+            Text(attributed).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+}
+
+extension UIColor {
+    /// Perceived brightness above the middle.
+    var isLight: Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
     }
 }
 

@@ -38,12 +38,17 @@ object HelpDesk {
     const val sdkVersion = BuildConfig.SDK_VERSION
 
     @Volatile internal var store: MessengerStore? = null
+    private var banner: com.helpdesk.sdk.ui.InAppBanner? = null
 
     /** Call once (e.g. in Application.onCreate) with your App ID and your help desk's address. */
     @JvmStatic
     fun setup(context: Context, appId: String, server: String) {
         store?.shutdown()
-        store = MessengerStore(context, appId, server).also { it.boot() }
+        banner?.stop()
+        val s = MessengerStore(context, appId, server).also { it.boot() }
+        store = s
+        // New replies while the Messenger is closed show as a card over the app
+        (context.applicationContext as? android.app.Application)?.let { app -> banner = com.helpdesk.sdk.ui.InAppBanner(app, s).also { it.start() } }
     }
 
     /** Someone signed in to your app: their conversations follow them across devices. */

@@ -41,8 +41,12 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val unreadCount = MutableStateFlow(0)
     /** Bumps when translations arrive, so screens redraw their text. */
     val textVersion = MutableStateFlow(0)
-    /** A conversation to open (a tapped notification). */
+    /** A conversation to open (a tapped notification or banner). */
     val openRequest = MutableStateFlow<String?>(null)
+    /** True while the Messenger is on screen (no banner then). */
+    @Volatile var messengerVisible = false
+    /** A teammate's new reply to show as a banner over the app while the Messenger is closed. */
+    val banner = MutableStateFlow<HDMessage?>(null)
 
     var user: HelpDeskUser? = null
         private set
@@ -96,6 +100,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             if ((languageChanged || ping) && w.messenger?.autoLanguage == true) { localizer.load(api); textVersion.update { it + 1 } }
         }
         convs.await()?.let { conversations.value = it.sortedByDescending { c -> c.updated }; recountUnread() }
+        // The home screen's "Recent message" shows who wrote last: have that conversation's messages
+        conversations.value.firstOrNull()?.let { if (messages.value[it.id] == null) loadMessages(it.id) }
         types.await()?.let { ticketTypes.value = it }
         if (ping) registerPush()
     }
@@ -270,7 +276,10 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         when (event) {
             "message:new", "message:update" -> {
                 val msg = runCatching { json.decodeFromJsonElement(HDMessage.serializer(), payload) }.getOrNull() ?: return
-                if (event == "message:new") typing.update { it - msg.conversationId }
+                if (event == "message:new") {
+                    typing.update { it - msg.conversationId }
+                    if (!messengerVisible && HDMessage.visible(msg) && msg.isTeammateReply) banner.value = msg
+                }
                 append(msg)
             }
             "message:deleted" -> {
