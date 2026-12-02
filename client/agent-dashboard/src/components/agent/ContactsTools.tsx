@@ -12,6 +12,7 @@ export type ContactRow = {
   id: string; name: string; email?: string; phone?: string; externalId?: string; type: 'user' | 'lead';
   companyId?: string; companyName?: string; tags: string[]; country?: string;
   browser?: string; os?: string; platform?: string; timezone?: string; sessions: number;
+  device?: string; appVersion?: string; sdkVersion?: string; // mobile SDKs
   firstSeen?: string; lastSeen?: string; lastContacted?: string;
   conversations: number; openConversations: number; blocked?: boolean;
   attributes: Record<string, string | number | boolean>;
@@ -43,6 +44,9 @@ export const BASE_FIELDS: FieldDef[] = [
   { field: 'browser', label: 'Browser', kind: 'text' },
   { field: 'os', label: 'OS', kind: 'text' },
   { field: 'platform', label: 'Platform', kind: 'text' },
+  { field: 'device', label: 'Device (mobile)', kind: 'text' },
+  { field: 'appVersion', label: 'App version', kind: 'text' },
+  { field: 'sdkVersion', label: 'SDK version', kind: 'text' },
   { field: 'blocked', label: 'Blocked', kind: 'bool' },
 ];
 
@@ -207,6 +211,9 @@ export const COLUMN_CHOICES: { id: ColumnId; label: string; sort?: string }[] = 
   { id: 'browser', label: 'Browser' },
   { id: 'os', label: 'OS' },
   { id: 'platform', label: 'Platform' },
+  { id: 'device', label: 'Device (mobile)' },
+  { id: 'appVersion', label: 'App version' },
+  { id: 'sdkVersion', label: 'SDK version' },
   { id: 'externalId', label: 'User ID (your app)' },
 ];
 export const DEFAULT_COLUMNS: ColumnId[] = ['type', 'company', 'tags', 'conversations', 'lastContacted', 'lastSeen'];

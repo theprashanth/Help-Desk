@@ -340,7 +340,11 @@ export interface Customer {
   blockedAt?: string;
   companyId?: string;    // the company this person belongs to
   attributes?: Record<string, string | number | boolean>; // custom attributes (Settings › People data)
+  events?: Record<string, CustomerEvent>; // things your app logged (mobile SDKs: logEvent), by name
 }
+
+/** One kind of event a contact did in your app, e.g. "checkout_failed": how often, first and last time. */
+export interface CustomerEvent { count: number; first: string; last: string }
 
 /** Contacts: one rule of a filter, e.g. { field: 'lastSeen', op: 'within', value: 30 } (days). */
 export interface ContactFilter { field: string; op: string; value?: string | number | boolean }

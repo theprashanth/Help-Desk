@@ -12,6 +12,7 @@ export type ContactRow = {
   id: string; name: string; email?: string; phone?: string; externalId?: string; type: 'user' | 'lead';
   companyId?: string; companyName?: string; tags: string[]; country?: string;
   browser?: string; os?: string; platform?: string; timezone?: string; sessions: number;
+  device?: string; appVersion?: string; sdkVersion?: string; // mobile SDKs
   firstSeen?: string; lastSeen?: string; lastContacted?: string;
   conversations: number; openConversations: number; blocked?: boolean;
   attributes: Record<string, string | number | boolean>;
@@ -19,7 +20,7 @@ export type ContactRow = {
 
 type Kind = 'text' | 'date' | 'number' | 'bool' | 'tag' | 'company' | 'type' | 'list';
 const FIELDS: Record<string, Kind> = {
-  name: 'text', email: 'text', phone: 'text', externalId: 'text', country: 'text', browser: 'text', os: 'text', platform: 'text',
+  name: 'text', email: 'text', phone: 'text', externalId: 'text', country: 'text', browser: 'text', os: 'text', platform: 'text', device: 'text', appVersion: 'text', sdkVersion: 'text',
   firstSeen: 'date', lastSeen: 'date', lastContacted: 'date',
   conversations: 'number', openConversations: 'number', sessions: 'number',
   blocked: 'bool', tag: 'tag', company: 'company', type: 'type',

@@ -146,6 +146,7 @@ export interface ICustomerDoc extends Document {
   blockedAt?: string;
   companyId?: string;
   attributes?: any;
+  events?: any;
   workspaceId: string;
   id: string; // User id: UUID for every new customer (legacy: guest_..., cust_...)
   externalId?: string; // your system's user id for logged-in users
@@ -193,8 +194,11 @@ export const CustomerSchema = new Schema<ICustomerDoc>({
     totalConversations: { type: Number, default: 0 },
     timezone: { type: String },
     sessions: { type: Number },
-    platform: { type: String }
+    platform: { type: String },
+    appVersion: { type: String },   // mobile SDKs
+    sdkVersion: { type: String }
   },
+  events: { type: Schema.Types.Mixed }, // mobile SDKs: logEvent counts, { name: { count, first, last } }
   tags: [{ type: String }],
   notes: [{ type: String }]
 }, { timestamps: true });

@@ -14,6 +14,9 @@ import { plainText } from '../services/conversationView';
 import { BASES, BUILTIN_SEGMENTS, ContactRow, cleanFilters, matchesAll } from '../services/contactFilters';
 import { ContactFilter, ContactSegment } from '../../../shared/src/types';
 
+/** Seen in your iOS or Android app (the mobile SDKs report the platform and app version). */
+const isApp = (s?: { platform?: string; appVersion?: string }) => !!s?.appVersion || s?.platform === 'ios' || s?.platform === 'android';
+
 /**
  * Contacts (the people who write in): a browsable list with search, filters and sorting, one contact's
  * full history, merging two records of the same person, deleting a contact, and CSV export.
@@ -54,6 +57,9 @@ async function buildRows(): Promise<Row[]> {
         companyId: c.companyId, companyName: c.companyId ? companyName.get(c.companyId) : undefined,
         tags: c.tags || [], country: c.session?.country,
         browser: c.session?.browser, os: c.session?.os, platform: c.session?.platform, timezone: c.session?.timezone,
+        // The phone or tablet model, only for people seen in your mobile apps (web contacts carry a placeholder)
+        device: isApp(c.session) ? c.session?.device : undefined,
+        appVersion: c.session?.appVersion, sdkVersion: c.session?.sdkVersion,
         sessions: c.session?.sessions || 0,
         firstSeen: c.session?.firstSeen, lastSeen: c.session?.lastSeen, lastContacted: s?.last,
         conversations: s?.n || 0, openConversations: s?.open || 0, blocked: c.blocked || undefined,

@@ -121,13 +121,50 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
                 u.name?.let { put("name", it) }; u.email?.let { put("email", it) }; u.phone?.let { put("phone", it) }
             }
             put("device", deviceJson())
+            if (pendingAttributes.isNotEmpty()) put("attributes", attributesJson(pendingAttributes))
         }
+        val sent = pendingAttributes.toMap()
         val r = runCatching { api.post<PingResult>("/api/messenger/ping", body) }.getOrNull() ?: return
+        // Sent: drop them, unless they changed while the ping was on its way
+        if (sent.isNotEmpty() && pendingAttributes == sent) pendingAttributes.clear()
         if (r.allowed == false) { blocked.value = true; return }
         blocked.value = false
         if (r.identity == "rejected") Log.w("HelpDesk", "Identity verification failed (missing or wrong userHash). Continuing as an anonymous visitor.")
         val canonical = r.customerId
         if (canonical != null && canonical != customerId) { customerId = canonical; joinRoom() }
+    }
+
+    // ── Custom attributes and events from the app ──
+
+    /** Custom attributes not yet sent (updateUser(attributes)); they go with the next ping. */
+    private val pendingAttributes = mutableMapOf<String, Any>()
+
+    fun updateAttributes(attributes: Map<String, Any?>) {
+        attributes.forEach { (k, v) ->
+            when (v) {
+                is String, is Boolean -> pendingAttributes[k] = v
+                is Number -> pendingAttributes[k] = v.toDouble()
+                null -> pendingAttributes[k] = ""   // empty clears the attribute
+                else -> Log.w("HelpDesk", "Attribute \"$k\" skipped: use text, a number or true/false")
+            }
+        }
+        scope.launch { sendPing() }
+    }
+
+    private fun attributesJson(m: Map<String, Any>) = buildJsonObject {
+        m.forEach { (k, v) -> when (v) { is String -> put(k, v); is Boolean -> put(k, v); is Double -> put(k, v) } }
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class Ok(val ok: Boolean? = null)
+
+    fun logEvent(name: String) {
+        val event = name.trim()
+        if (event.isEmpty()) return
+        scope.launch {
+            runCatching { api.post<Ok>("/api/messenger/events", buildJsonObject { put("customerId", customerId); put("name", event) }) }
+                .onFailure { Log.w("HelpDesk", "logEvent(\"$event\") failed: ${it.message}") }
+        }
     }
 
     private fun joinRoom() { realtime.emit("messenger:join", mapOf("customerId" to customerId, "appId" to appId)) }

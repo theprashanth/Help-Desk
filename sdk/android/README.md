@@ -80,7 +80,8 @@ Help desk notifications carry `helpdesk = "1"` and `conversationId` in their dat
 | `HelpDesk.setup(context, appId, server)` | Start the SDK. Call once at launch. |
 | `HelpDesk.loginUser(user)` | Sign in a user (your user id, plus optional email, name, phone and userHash). |
 | `HelpDesk.loginUnidentifiedUser()` | Continue without a signed-in user (the default). |
-| `HelpDesk.updateUser(email, name, phone)` | Change the signed-in user's details. |
+| `HelpDesk.updateUser(email, name, phone, attributes)` | Change the signed-in user's details, and/or set custom attributes, e.g. `HelpDesk.updateUser(attributes = mapOf("plan" to "pro", "seats" to 5))`. Attributes also work for anonymous visitors; only ones set up in Settings › People data are kept. |
+| `HelpDesk.logEvent(name)` | Record that something happened, e.g. `HelpDesk.logEvent("checkout_failed")`. The contact shows each event's count and last time. |
 | `HelpDesk.logout()` | Forget this person on this device. |
 | `HelpDesk.present(context)` | Open the Messenger. |
 | `HelpDesk.unreadCount` / `onUnreadCountChange` | Unread replies across this person's conversations. |

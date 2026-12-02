@@ -113,13 +113,37 @@ final class MessengerStore: ObservableObject {
         let customerId: String
         let userId: String?, userHash: String?, name: String?, email: String?, phone: String?
         let device: DeviceInfo
+        let attributes: [String: HelpDeskAttributeValue]?
+    }
+
+    /// Custom attributes not yet sent (updateUser(attributes:)); they go with the next ping.
+    private var pendingAttributes: [String: HelpDeskAttributeValue] = [:]
+
+    func updateAttributes(_ attributes: [String: HelpDeskAttributeValue]) {
+        pendingAttributes.merge(attributes) { _, new in new }
+        Task { await sendPing() }
+    }
+
+    private struct EventBody: Encodable { let customerId: String; let name: String }
+    private struct OK: Decodable { let ok: Bool? }
+
+    func logEvent(_ name: String) {
+        let event = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !event.isEmpty else { return }
+        Task {
+            do { let _: OK = try await api.post("/api/messenger/events", EventBody(customerId: customerId, name: event)) }
+            catch { print("[HelpDesk] logEvent(\"\(event)\") failed: \(error.localizedDescription)") }
+        }
     }
 
     private func sendPing() async {
         let body = Ping(host: DeviceInfo.appHost, kind: "mobile", platform: "ios", customerId: customerId,
                         userId: user?.userId, userHash: user?.userHash, name: user?.name, email: user?.email, phone: user?.phone,
-                        device: DeviceInfo.current)
+                        device: DeviceInfo.current, attributes: pendingAttributes.isEmpty ? nil : pendingAttributes)
+        let sent = pendingAttributes
         guard let result: HDPingResult = try? await api.post("/api/messenger/ping", body) else { return }
+        // Sent: drop them, unless they changed while the ping was on its way
+        if !sent.isEmpty && pendingAttributes == sent { pendingAttributes = [:] }
         if result.allowed == false { blocked = true; return }
         blocked = false
         if result.identity == "rejected" {
