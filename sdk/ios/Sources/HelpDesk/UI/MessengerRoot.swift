@@ -176,7 +176,7 @@ struct HomeView: View {
                             if showTickets {
                                 Divider().padding(.horizontal, 20)
                                 homeRow(l.t("tickets")) { path.append(.tickets) } trailing: {
-                                    Image(systemName: "ticket.fill").overlay(alignment: .topTrailing) { if tickets.contains(where: { $0.unread > 0 }) { RedDot().offset(x: 4, y: -4) } }
+                                    TicketIcon().overlay(alignment: .topTrailing) { if tickets.contains(where: { $0.unread > 0 }) { RedDot().offset(x: 4, y: -4) } }
                                 }
                             }
                             if helpTotal > 0 {
@@ -362,5 +362,37 @@ struct ContentUnavailableLike: View {
             Text(text).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A ticket (notched sides, perforation down the middle), the same shape as the Android SDK's icon.
+struct TicketIcon: View {
+    var size: CGFloat = 24
+    var body: some View {
+        TicketShape().fill(style: FillStyle(eoFill: true)).frame(width: size, height: size)
+    }
+}
+
+private struct TicketShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = rect.width / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.move(to: p(4, 4))
+        path.addLine(to: p(20, 4))
+        path.addQuadCurve(to: p(22, 6), control: p(22, 4))
+        path.addLine(to: p(22, 10))
+        path.addArc(center: p(22, 12), radius: 2 * s, startAngle: .degrees(270), endAngle: .degrees(90), clockwise: true)
+        path.addLine(to: p(22, 18))
+        path.addQuadCurve(to: p(20, 20), control: p(22, 20))
+        path.addLine(to: p(4, 20))
+        path.addQuadCurve(to: p(2, 18), control: p(2, 20))
+        path.addLine(to: p(2, 14))
+        path.addArc(center: p(2, 12), radius: 2 * s, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: true)
+        path.addLine(to: p(2, 6))
+        path.addQuadCurve(to: p(4, 4), control: p(2, 4))
+        path.closeSubpath()
+        for y in [6.5, 11, 15.5] as [CGFloat] { path.addRect(CGRect(origin: p(11, y), size: CGSize(width: 2 * s, height: 2 * s))) }
+        return path
     }
 }
