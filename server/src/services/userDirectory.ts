@@ -86,6 +86,39 @@ export async function lookupUser(appId: string | undefined, userId: string): Pro
   }
 }
 
+export type FoundUser = DirectoryUser & { userId: string };
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * For teammates starting a conversation (New conversation › Add customer): one person found by their exact
+ * user id, email or phone number. Never a partial or name search, so the team can't browse your user base.
+ */
+export async function findUser(appId: string | undefined, query: string): Promise<FoundUser | null> {
+  const q = query.trim().slice(0, 200);
+  if (!directoryEnabledFor(appId) || q.length < 3) return null;
+  if (/\s/.test(q) && !/^\+?[\d\s()-]{6,20}$/.test(q)) return null; // spaces only in a phone number
+  const c = cfg();
+  const or: Record<string, unknown>[] = [{ [c.idField]: { $in: idCandidates(q) } }];
+  if (q.includes('@') && !/\s/.test(c.emailField)) or.push({ [c.emailField]: { $regex: `^${escapeRe(q)}$`, $options: 'i' } });
+  const digits = q.replace(/[\s()-]/g, '');
+  if (/^\+?\d{6,15}$/.test(digits) && !/\s/.test(c.phoneField)) {
+    const bare = digits.replace(/^\+/, '');
+    or.push({ [c.phoneField]: { $in: [digits, bare, `+${bare}`, Number(bare)] } });
+  }
+  try {
+    const db = await connection();
+    const fields = [c.idField, c.phoneField, c.emailField, ...c.nameField.split(/\s+/)].filter(Boolean);
+    const doc = await db.collection(c.collection).findOne({ $or: or } as any, { projection: Object.fromEntries(fields.map(f => [f, 1])) });
+    if (!doc) return null;
+    const userId = readField(doc, c.idField);
+    if (!userId) return null;
+    return { userId, phone: readField(doc, c.phoneField), name: readField(doc, c.nameField), email: readField(doc, c.emailField) };
+  } catch (err: any) {
+    console.warn(`[User directory] Search failed: ${err.message}`);
+    return null;
+  }
+}
+
 /** For Settings › Security: what's configured (never the connection string). */
 export function directoryStatus(appId?: string) {
   const c = cfg();

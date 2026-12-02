@@ -834,11 +834,14 @@ export async function createManualTicket(req: AuthenticatedRequest, res: Respons
     } else if (customerRef?.externalId) {
       const externalId = String(customerRef.externalId).trim();
       const resolved = await resolveCustomerId(undefined, externalId);
+      // Their details from your own user database, when it's connected (Settings › Security › User directory)
+      const ws = await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace');
+      const fromDb = await (await import('../services/userDirectory')).lookupUser(ws?.appId, externalId);
       customer = await custRepo.findOrCreate(resolved.id, {
         externalId,
-        name: customerRef.name || `User ${externalId}`,
-        email: customerRef.email || '',
-        phone: '',
+        name: fromDb?.name || customerRef.name || `User ${externalId}`,
+        email: fromDb?.email || customerRef.email || '',
+        phone: fromDb?.phone || '',
         session: { firstSeen: now, lastSeen: now, totalConversations: 0 },
         tags: [],
         notes: []
@@ -976,6 +979,24 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
 }
 
 /** Search customers (by name, email or user ID) for the "Add customer" picker. */
+/**
+ * GET /customers/directory?q=  (teammates) — someone in your own user database (Settings › Security › User
+ * directory), found by exact user id, email or phone, and the contact they already are here, if any.
+ */
+export async function directorySearch(req: AuthenticatedRequest, res: Response) {
+  try {
+    const ws = await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace');
+    const { directoryEnabledFor, findUser } = await import('../services/userDirectory');
+    if (!directoryEnabledFor(ws?.appId)) return res.json({ enabled: false });
+    const user = await findUser(ws?.appId, String(req.query.q || ''));
+    if (!user) return res.json({ enabled: true, user: null });
+    const existing = await RepositoryFactory.getCustomerRepository().findByExternalId(user.userId);
+    res.json({ enabled: true, user, customerId: existing?.id });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+}
+
 export async function searchCustomers(req: AuthenticatedRequest, res: Response) {
   try {
     const q = String(req.query.search || '').trim().toLowerCase();
