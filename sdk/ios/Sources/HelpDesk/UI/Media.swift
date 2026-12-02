@@ -228,20 +228,26 @@ struct GifPicker: View {
                 if !loading && gifs.isEmpty {
                     Text(l.t("noGifs")).foregroundStyle(.secondary).padding(.top, 40)
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    ForEach(gifs) { g in
-                        Button { onPick(g); dismiss() } label: {
-                            Group {
-                                if let url = URL(string: g.preview) {
-                                    RemoteImage(url: url, placeholderSize: CGSize(width: 80, height: 80), fill: true)
+                // Two columns of whole GIFs, each at its own shape (nothing cropped)
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(0..<2, id: \.self) { col in
+                        LazyVStack(spacing: 6) {
+                            ForEach(Array(gifs.enumerated()).filter { $0.offset % 2 == col }.map(\.element)) { g in
+                                Button { onPick(g); dismiss() } label: {
+                                    // The tile has the GIF's shape from the start, so the grid doesn't jump as GIFs load
+                                    Color(uiColor: .secondarySystemBackground)
+                                        .aspectRatio(g.ratio, contentMode: .fit)
+                                        .overlay {
+                                            if let url = URL(string: g.preview) {
+                                                RemoteImage(url: url, placeholderSize: CGSize(width: 40, height: 40), fill: true)
+                                            }
+                                        }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(g.title)
                             }
-                            .frame(maxWidth: .infinity).frame(height: 120)
-                            .background(Color(uiColor: .secondarySystemBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(g.title)
                     }
                 }
                 .padding(.horizontal, 12)

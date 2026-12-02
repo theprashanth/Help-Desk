@@ -37,6 +37,10 @@ struct HDGif: Decodable, Hashable, Identifiable {
     let title: String
     let preview: String
     let url: String
+    let width: Double?
+    let height: Double?
+    /// Width ÷ height, so a tile can be the GIF's own shape before it loads.
+    var ratio: CGFloat { guard let w = width, let h = height, w > 0, h > 0 else { return 1 } ; return CGFloat(w / h) }
 }
 struct HDGifResult: Decodable { let enabled: Bool?; let gifs: [HDGif]? }
 
