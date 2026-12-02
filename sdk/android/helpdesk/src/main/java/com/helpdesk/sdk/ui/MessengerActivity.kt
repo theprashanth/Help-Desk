@@ -9,6 +9,9 @@ import com.helpdesk.sdk.HelpDesk
 
 /** The Messenger, full screen. Opened with HelpDesk.present(context). */
 class MessengerActivity : ComponentActivity() {
+    override fun onResume() { super.onResume(); HelpDesk.store?.messengerVisible = true }
+    override fun onPause() { super.onPause(); HelpDesk.store?.messengerVisible = false }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

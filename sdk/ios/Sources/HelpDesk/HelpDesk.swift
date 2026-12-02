@@ -41,12 +41,17 @@ public enum HelpDesk {
     nonisolated public static let sdkVersion = "0.1.0"
 
     static var store: MessengerStore?
+    private static var banner: InAppBanner?
 
     /// Call once at launch with your App ID (Settings › Messenger › Install) and your help desk's address.
     public static func setup(appId: String, server: URL) {
         store?.shutdown()
-        store = MessengerStore(appId: appId, server: server)
-        store?.boot()
+        let s = MessengerStore(appId: appId, server: server)
+        store = s
+        s.boot()
+        // New replies while the Messenger is closed show as a card over the app
+        banner?.hide()
+        banner = InAppBanner(store: s)
     }
 
     /// Someone signed in to your app: their conversations follow them across devices.
@@ -120,11 +125,8 @@ public enum HelpDesk {
         guard let info = userInfo["helpdesk"] as? [String: Any] else { return false }
         let conversationId = info["conversationId"] as? String
         Task { @MainActor in
-            if topViewController().map({ $0 is UIHostingController<HelpDeskMessenger> }) != true { present() }
-            if let conversationId {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                NotificationCenter.default.post(name: .helpDeskOpenConversation, object: conversationId)
-            }
+            store?.openRequest = conversationId
+            if store?.messengerVisible != true { present() }
             await store?.refresh()
         }
         return true
@@ -136,8 +138,10 @@ public enum HelpDesk {
     }
 
     private static func topViewController() -> UIViewController? {
+        // The app's own window (never an overlay such as the message banner)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        let windows = scenes.flatMap(\.windows).filter { $0.windowLevel == .normal && !$0.isHidden }
+        let window = windows.first { $0.isKeyWindow } ?? windows.first
         var top = window?.rootViewController
         while let next = top?.presentedViewController { top = next }
         return top

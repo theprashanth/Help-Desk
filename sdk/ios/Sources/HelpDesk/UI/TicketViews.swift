@@ -37,7 +37,6 @@ struct TicketListView: View {
         }
         .navigationTitle(l.t("tickets"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton(close: close) } }
         .refreshable { await store.refresh() }
     }
 

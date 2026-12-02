@@ -45,6 +45,13 @@ enum Strings {
         "skip": "Skip",
         "yes": "Yes",
         "no": "No",
+        "howCanWeHelp": "How can we help?",
+        "recentMessage": "Recent message",
+        "joined": "{name} joined the conversation",
+        "waitingTeammate": "Waiting for a teammate",
+        "active": "Active",
+        "askQuestion": "Ask a question…",
+        "justNow": "Just now",
     ]
 }
 

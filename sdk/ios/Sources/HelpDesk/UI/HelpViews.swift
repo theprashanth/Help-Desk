@@ -56,7 +56,6 @@ struct HelpHomeView: View {
         }
         .navigationTitle(l.t("help"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton(close: close) } }
     }
 
     private func articleRow(_ a: HDArticleSummary) -> some View {

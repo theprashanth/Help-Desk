@@ -31,6 +31,10 @@ public struct HDMessage: Codable, Identifiable, Hashable, Sendable {
     public let metadata: JSONValue?
 
     public var isFromCustomer: Bool { sender.type == "customer" }
+    /// Written by a person on the team (not the chat-flow bot, the AI Agent or an automatic message).
+    var isTeammateReply: Bool {
+        sender.type == "agent" && sender.id != "bot" && sender.id != "ai-agent" && !["bot", "auto_reply", "bot_choice"].contains(metadataType ?? "")
+    }
     /// Server-made lines such as "Ticket resolved" (shown centred, not as a bubble).
     public var isSystemLine: Bool { sender.type == "system" }
     var metadataType: String? { metadata?["type"]?.stringValue }

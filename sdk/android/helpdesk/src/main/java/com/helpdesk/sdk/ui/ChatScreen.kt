@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -32,6 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,11 +57,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,7 +84,7 @@ import java.io.ByteArrayOutputStream
 
 /** One conversation (or a new one: [startId] == null until the first message is sent). */
 @Composable
-internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, startId: String?, onBack: () -> Unit) {
+internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, startId: String?, onBack: () -> Unit, onClose: () -> Unit) {
     var conversationId by remember { mutableStateOf(startId) }
     val ws by store.workspace.collectAsState()
     val convs by store.conversations.collectAsState()
@@ -109,11 +115,15 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             store.loadMessages(id); store.markSeen(id)
         }
     }
-    val rowCount = messages.size + (if (buttons.isNotEmpty()) 1 else 0) + (if (who != null) 1 else 0) + 1
-    LaunchedEffect(rowCount, conversationId) {
-        conversationId?.let { store.markSeen(it) }
-        delay(120)
-        listState.animateScrollToItem(maxOf(0, rowCount - 1))
+    // Keep the latest message in view: whenever the list grows (opening, new messages, bot buttons, typing)
+    LaunchedEffect(conversationId) {
+        var first = true
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.collect { n ->
+            if (n <= 1) return@collect
+            conversationId?.let { store.markSeen(it) }
+            if (first) listState.scrollToItem(n - 1) else listState.animateScrollToItem(n - 1)
+            first = false
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -142,19 +152,44 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         }
     }
 
+    // The teammate helping (the last one who replied), and whether they're online now
+    val helper = messages.lastOrNull { it.isTeammateReply }?.sender
+    val active = helper != null && (ws?.onlineAgents.orEmpty().any { it.id == helper.id })
+    // Each teammate's first reply gets "Rishi joined the conversation" above it
+    val joinedAt = remember(messages) {
+        val seen = mutableSetOf<String>()
+        messages.filter { it.isTeammateReply && seen.add(it.sender.id) }.map { it.id }.toSet()
+    }
+    val waiting = conversationId != null && helper == null && !botWaiting && conversation?.isOpen != false && messages.any { it.isFromCustomer }
+
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime)) {
-        Bar(conversation?.title?.takeIf { it.isNotEmpty() } ?: theme.brandName, onBack = onBack)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Top bar: back · who you're talking to · close
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+            Spacer(Modifier.width(12.dp))
+            Box {
+                if (helper != null) Avatar(helper.name, store.api.absolute(helper.avatar), 36.dp, theme.accent)
+                else Avatar(theme.brandName, store.api.absolute(ws?.messenger?.logoUrl), 36.dp, theme.accent)
+                if (active) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF16A34A)))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(helper?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                if (active) Text(l.t("active"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            RoundButton(Icons.Filled.Close, "Close", onClose)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(theme.brandName, store.api.absolute(ws?.messenger?.logoUrl), 44.dp, theme.accent)
-                    Text(theme.brandName, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-                    Text(theme.greeting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
+                Text(theme.welcome.ifBlank { theme.greeting }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
             }
             items(messages, key = { it.id }) { m ->
-                if (m.metadataType == "csat_request" && conversation != null) RatingCard(store, conversation, theme, l)
-                else MessageRow(m, theme, store)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (m.id in joinedAt) JoinedLine(m.sender.name, store.api.absolute(m.sender.avatar), theme, l)
+                    if (m.metadataType == "csat_request" && conversation != null) RatingCard(store, conversation, theme, l)
+                    else MessageRow(m, theme, store, l)
+                }
             }
             if (buttons.isNotEmpty() && conversationId != null) item {
                 FlowButtons(buttons, theme, flowBusy) { b ->
@@ -167,41 +202,70 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             }
             if (who != null) item { Text(l.t("typing", mapOf("name" to who)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        // Composer
-        Surface(tonalElevation = 2.dp) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp)) }
-                if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(4.dp)) {
-                    pending.forEach { a ->
-                        Text("${a.name}  ✕", style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { pending.remove(a) }.padding(horizontal = 8.dp, vertical = 4.dp))
+        if (waiting) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Avatar(theme.brandName, store.api.absolute(ws?.messenger?.logoUrl), 22.dp, theme.accent)
+                Spacer(Modifier.width(8.dp))
+                Text(l.t("waitingTeammate"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        // Composer: a rounded box with the text on top and the tools below
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+            if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(6.dp)) {
+                pending.forEach { a ->
+                    Text("${a.name}  ✕", style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant).clickable { pending.remove(a) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+            TextField(
+                value = draft,
+                onValueChange = { draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) } },
+                enabled = !botWaiting,
+                placeholder = { Text(if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
+                maxLines = 5,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (ws?.messengerInputs?.files != false) {
+                    IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !uploading && !botWaiting) {
+                        if (uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Add, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Row(verticalAlignment = Alignment.Bottom) {
-                    if (ws?.messengerInputs?.files != false) {
-                        IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !uploading && !botWaiting) {
-                            if (uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Add, "Attach a photo", tint = theme.accent)
-                        }
-                    }
-                    TextField(
-                        value = draft,
-                        onValueChange = { draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) } },
-                        enabled = !botWaiting,
-                        placeholder = { Text(if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("message")) },
-                        maxLines = 5,
-                        shape = RoundedCornerShape(20.dp),
-                        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent),
-                        modifier = Modifier.weight(1f),
-                    )
-                    val canSend = !botWaiting && !busy && !uploading && (draft.isNotBlank() || pending.isNotEmpty())
-                    IconButton(onClick = ::send, enabled = canSend) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(if (canSend) theme.accent else Color.Gray.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
+                Spacer(Modifier.weight(1f))
+                val canSend = !botWaiting && !busy && !uploading && (draft.isNotBlank() || pending.isNotEmpty())
+                IconButton(onClick = ::send, enabled = canSend) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(if (canSend) theme.accent else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.KeyboardArrowUp, "Send", tint = if (canSend) Color.White else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         }
+    }
+}
+
+/** "(R) Rishi joined the conversation" */
+@Composable
+private fun JoinedLine(name: String, avatar: String?, theme: MessengerTheme, l: Localizer) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Avatar(name, avatar, 22.dp, theme.accent)
+        Spacer(Modifier.width(8.dp))
+        val text = l.t("joined", mapOf("name" to name))
+        val i = text.indexOf(name)
+        Text(androidx.compose.ui.text.buildAnnotatedString {
+            if (i >= 0) {
+                append(text.substring(0, i))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)); append(name); pop()
+                append(text.substring(i + name.length))
+            } else append(text)
+        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -215,30 +279,32 @@ private fun jpegBytes(context: android.content.Context, uri: Uri): ByteArray {
 }
 
 @Composable
-private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStore) {
+private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStore, l: Localizer) {
     if (m.isSystemLine) {
         Text(m.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
         return
     }
     val mine = m.isFromCustomer
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-        if (!mine) { Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 28.dp, theme.accent); Spacer(Modifier.width(8.dp)) }
-        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-            Column(
-                Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (mine) theme.accent else MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 13.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                m.attachments.orEmpty().forEach { a ->
-                    val url = store.api.absolute(a.url)
-                    if (a.isImage && url != null) AsyncImage(url, null, Modifier.widthIn(max = 220.dp).heightIn(max = 260.dp).clip(RoundedCornerShape(12.dp)))
-                    else Text("📄 ${a.name}", color = if (mine) Color.White else theme.accent)
-                }
-                if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) Color.White else theme.accent), color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Column(
+            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (mine) theme.accent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!mine) Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 22.dp, theme.accent)
+                Spacer(Modifier.width(8.dp))
+                Text("${m.sender.name} • ${timeLabel(m.instant, l)}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
-            if (!mine) Text("${m.sender.name} · ${relativeTime(m.instant)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            m.attachments.orEmpty().forEach { a ->
+                val url = store.api.absolute(a.url)
+                if (a.isImage && url != null) AsyncImage(url, null, Modifier.widthIn(max = 240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
+                else Text("📄 ${a.name}", color = if (mine) onAccent else theme.accent)
+            }
+            if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

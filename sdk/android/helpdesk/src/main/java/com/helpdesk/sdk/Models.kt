@@ -38,6 +38,10 @@ data class HDMessage(
     internal val metadataType: String? get() = metadata?.get("type")?.jsonPrimitive?.contentOrNull
     internal val instant get() = parseInstant(createdAt)
 
+    /** Written by a person on the team (not the chat-flow bot, the AI Agent or an automatic message). */
+    val isTeammateReply get() =
+        sender.type == "agent" && sender.id != "bot" && sender.id != "ai-agent" && metadataType !in setOf("bot", "auto_reply", "bot_choice")
+
     companion object {
         /** Never internal notes; of server lines only the customer-facing ones. */
         fun visible(m: HDMessage): Boolean {

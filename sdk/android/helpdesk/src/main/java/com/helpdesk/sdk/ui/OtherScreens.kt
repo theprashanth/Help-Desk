@@ -65,7 +65,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // ── Help center ──
 
 @Composable
-internal fun HelpHomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onClose: () -> Unit, onOpen: (Route) -> Unit) {
+internal fun HelpHomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onBack: () -> Unit, onOpen: (Route) -> Unit) {
     var home by remember { mutableStateOf<HDHelpHome?>(null) }
     var failed by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -78,7 +78,7 @@ internal fun HelpHomeScreen(store: MessengerStore, theme: MessengerTheme, l: Loc
         results = runCatching { store.helpSearch(q) }.getOrDefault(emptyList())
     }
     Column(Modifier.fillMaxSize()) {
-        Bar(l.t("help"), onClose = onClose)
+        Bar(l.t("help"), onBack = onBack)
         OutlinedTextField(query, { query = it }, leadingIcon = { Icon(Icons.Filled.Search, null) }, placeholder = { Text(l.t("searchHelp")) },
             singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         val r = results
@@ -167,12 +167,12 @@ internal fun ArticleScreen(store: MessengerStore, theme: MessengerTheme, l: Loca
 // ── Tickets ──
 
 @Composable
-internal fun TicketsScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onClose: () -> Unit, onOpen: (Route) -> Unit) {
+internal fun TicketsScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, onBack: () -> Unit, onOpen: (Route) -> Unit) {
     val types by store.ticketTypes.collectAsState()
     val convs by store.conversations.collectAsState()
     val tickets = convs.filter { it.isTicket }
     Column(Modifier.fillMaxSize()) {
-        Bar(l.t("tickets"), onClose = onClose)
+        Bar(l.t("tickets"), onBack = onBack)
         LazyColumn {
             if (types.isNotEmpty()) {
                 item { SectionTitle(l.t("submitTicket")) }
