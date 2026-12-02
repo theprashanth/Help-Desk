@@ -1634,10 +1634,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                           className={`flex flex-col max-w-[75%] ${isMe ? 'self-end items-end' : 'self-start items-start'} ${firstInGroup ? '' : '-mt-2'}`}
                         >
 
-                          {(m.content || (m.attachments?.length ?? 0) > 0) && (
+                          {(m.content || (m.attachments?.length ?? 0) > 0) && (() => {
+                          // Only pictures or GIFs: shown on their own, without the coloured bubble around them (as in the apps)
+                          const pictureOnly = !m.content && (m.attachments?.length ?? 0) > 0 && m.attachments!.every(a => a.type === 'image');
+                          return (
                           <div
-                            className={`p-3 rounded-2xl text-sm ${isMe ? 'rounded-tr-none' : `${recipientBubbleClass} rounded-tl-none`}`}
-                            style={isMe ? senderBubbleStyle : undefined}
+                            className={pictureOnly ? 'text-sm' : `p-3 rounded-2xl text-sm ${isMe ? 'rounded-tr-none' : `${recipientBubbleClass} rounded-tl-none`}`}
+                            style={isMe && !pictureOnly ? senderBubbleStyle : undefined}
                           >
                             {m.content && formatMarkdown(m.content)}
 
@@ -1646,7 +1649,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                               <div className="flex flex-col gap-1.5 mt-1">
                                 {m.attachments.map((a, idx) => a.type === 'image' && (/\.gif($|[?#])/i.test(a.url) || /giphy\.com/i.test(a.url)) ? (
                                   <a key={idx} href={a.url} target="_blank" rel="noreferrer" className="block">
-                                    <img src={a.url} alt={a.name} className="max-w-[200px] max-h-[200px] rounded-lg" />
+                                    <img src={a.url} alt={a.name} className="max-w-[200px] max-h-[200px] rounded-2xl" />
                                   </a>
                                 ) : (
                                   <a
@@ -1671,7 +1674,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                               </div>
                             )}
                           </div>
-                          )}
+                          ); })()}
 
                           {/* Help articles a teammate shared: open in the help center */}
                           {Array.isArray(m.metadata?.articles) && m.metadata.articles.length > 0 && (

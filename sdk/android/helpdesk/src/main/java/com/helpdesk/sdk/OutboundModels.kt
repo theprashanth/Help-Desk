@@ -31,7 +31,10 @@ data class HDKnownIssue(val id: String, val notice: String, val updatedAt: Strin
 
 /** GET /api/messenger/gifs */
 @Serializable
-internal data class HDGif(val id: String, val title: String = "GIF", val preview: String, val url: String)
+internal data class HDGif(val id: String, val title: String = "GIF", val preview: String, val url: String, val width: Double? = null, val height: Double? = null) {
+    /** Width ÷ height, so a tile can be the GIF's own shape before it loads. */
+    val ratio: Float get() = if ((width ?: 0.0) > 0 && (height ?: 0.0) > 0) (width!! / height!!).toFloat() else 1f
+}
 @Serializable
 internal data class HDGifResult(val enabled: Boolean? = null, val gifs: List<HDGif>? = null)
 

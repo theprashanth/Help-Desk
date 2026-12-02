@@ -12,9 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -87,9 +88,10 @@ internal fun GifPickerSheet(store: MessengerStore, l: Localizer, onPick: (HDGif)
             )
             Box(Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 460.dp).padding(top = 10.dp)) {
                 if (!loading && gifs.isEmpty()) Text(l.t("noGifs"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.TopCenter).padding(top = 32.dp))
-                LazyVerticalGrid(GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Two columns of whole GIFs, each at its own shape (nothing cropped)
+                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalItemSpacing = 6.dp) {
                     items(gifs, key = { it.id }) { g ->
-                        RemoteImage(g.preview, Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp))
+                        RemoteImage(g.preview, Modifier.fillMaxWidth().aspectRatio(g.ratio).clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onPick(g) }, ContentScale.Crop)
                     }
                 }

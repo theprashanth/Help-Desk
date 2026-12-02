@@ -52,12 +52,16 @@ final class ImageLoader {
 struct RemoteImage: View {
     let url: URL
     var placeholderSize = CGSize(width: 160, height: 120)
+    /// Fill the frame it's given, cropping (GIF picker tiles); otherwise keep the whole picture.
+    var fill = false
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
         Group {
-            if let image {
+            if let image, fill {
+                AnimatedImage(image: image, fill: true)
+            } else if let image {
                 AnimatedImage(image: image).aspectRatio(image.size, contentMode: .fit)
             } else if failed {
                 Image(systemName: "photo").font(.title).foregroundStyle(.tertiary)
@@ -70,6 +74,8 @@ struct RemoteImage: View {
             if let hit = ImageLoader.shared.cached(url) { image = hit; return }
             image = await ImageLoader.shared.load(url)
             failed = image == nil
+            // It just grew from a spinner to the picture: an open chat may need to scroll to stay at the bottom
+            if image != nil { NotificationCenter.default.post(name: .helpDeskImageLoaded, object: nil) }
         }
     }
 }
@@ -77,9 +83,10 @@ struct RemoteImage: View {
 /// UIImageView: plays animated images; sized by SwiftUI rather than by the picture.
 private struct AnimatedImage: UIViewRepresentable {
     let image: UIImage
+    var fill = false
     func makeUIView(context: Context) -> UIImageView {
         let v = UIImageView()
-        v.contentMode = .scaleAspectFit
+        v.contentMode = fill ? .scaleAspectFill : .scaleAspectFit
         v.clipsToBounds = true
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         v.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
@@ -91,6 +98,10 @@ private struct AnimatedImage: UIViewRepresentable {
         if v.image !== image { v.image = image }
         if image.images != nil && !v.isAnimating { v.startAnimating() }
     }
+}
+
+extension Notification.Name {
+    static let helpDeskImageLoaded = Notification.Name("HelpDeskImageLoaded")
 }
 
 // MARK: - Mic (speech to text)
@@ -217,20 +228,26 @@ struct GifPicker: View {
                 if !loading && gifs.isEmpty {
                     Text(l.t("noGifs")).foregroundStyle(.secondary).padding(.top, 40)
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    ForEach(gifs) { g in
-                        Button { onPick(g); dismiss() } label: {
-                            Group {
-                                if let url = URL(string: g.preview) {
-                                    RemoteImage(url: url, placeholderSize: CGSize(width: 80, height: 80))
+                // Two columns of whole GIFs, each at its own shape (nothing cropped)
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(0..<2, id: \.self) { col in
+                        LazyVStack(spacing: 6) {
+                            ForEach(Array(gifs.enumerated()).filter { $0.offset % 2 == col }.map(\.element)) { g in
+                                Button { onPick(g); dismiss() } label: {
+                                    // The tile has the GIF's shape from the start, so the grid doesn't jump as GIFs load
+                                    Color(uiColor: .secondarySystemBackground)
+                                        .aspectRatio(g.ratio, contentMode: .fit)
+                                        .overlay {
+                                            if let url = URL(string: g.preview) {
+                                                RemoteImage(url: url, placeholderSize: CGSize(width: 40, height: 40), fill: true)
+                                            }
+                                        }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(g.title)
                             }
-                            .frame(maxWidth: .infinity).frame(height: 120)
-                            .background(Color(uiColor: .secondarySystemBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(g.title)
                     }
                 }
                 .padding(.horizontal, 12)

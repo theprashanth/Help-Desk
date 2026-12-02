@@ -14,6 +14,8 @@ struct ChatView: View {
     @State private var error: String?
     @State private var photo: PhotosPickerItem?
     @State private var showGifs = false
+    /// Until then, pictures that finish loading keep the chat scrolled to the bottom.
+    @State private var pinUntil = Date.distantPast
     @StateObject private var dictation = Dictation()
     /// The message box's text when the mic started: heard words go after it.
     @State private var dictationBase = ""
@@ -107,10 +109,14 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: messages.count) { _ in scrollToBottom(proxy) }
+                .onChange(of: messages.count) { _ in pinUntil = Date().addingTimeInterval(4); scrollToBottom(proxy) }
+                // Pictures and GIFs grow as they load: keep the end in view just after opening or a new message
+                .onReceive(NotificationCenter.default.publisher(for: .helpDeskImageLoaded)) { _ in
+                    if Date() < pinUntil { scrollToBottom(proxy, animated: false) }
+                }
                 .onChange(of: conversationId.flatMap { store.typing[$0] }) { _ in scrollToBottom(proxy) }
                 .onChange(of: flowButtons.count) { _ in scrollToBottom(proxy) }
-                .onAppear { scrollToBottom(proxy, animated: false) }
+                .onAppear { pinUntil = Date().addingTimeInterval(4); scrollToBottom(proxy, animated: false) }
             }
             if waiting {
                 HStack(spacing: 8) {
@@ -151,7 +157,9 @@ struct ChatView: View {
     }
 
     /// The composer's tools (paperclip, GIF, mic): one neutral grey, like Android, whatever the brand colour.
-    static let toolGray = Color(uiColor: .secondaryLabel)
+    static let toolGray = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0xCA / 255, green: 0xC4 / 255, blue: 0xD0 / 255, alpha: 1)    // Android's onSurfaceVariant, dark
+        : UIColor(red: 0x49 / 255, green: 0x45 / 255, blue: 0x4F / 255, alpha: 1) }) // and light
 
     private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available }
     private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true }
@@ -221,7 +229,7 @@ struct ChatView: View {
                     }
                     if showMic {
                         Button(action: toggleMic) {
-                            Image(systemName: dictation.listening ? "mic.fill" : "mic").font(.system(size: 19))
+                            Image(systemName: "mic.fill").font(.system(size: 19))
                                 .foregroundStyle(dictation.listening ? Color.red : Self.toolGray)
                                 .frame(width: 36, height: 36)
                                 .background(dictation.listening ? Color.red.opacity(0.12) : .clear, in: Circle())
@@ -341,7 +349,7 @@ struct MessageRow: View {
                     // GIFs play (AsyncImage would show only their first frame)
                     RemoteImage(url: url)
                         .frame(maxWidth: 240, maxHeight: 280)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(RoundedRectangle(cornerRadius: pictureOnly ? 18 : 12))
                 } else if let url = api.absolute(a.url) {
                     Link(destination: url) { Label(a.name, systemImage: "doc").font(.subheadline).lineLimit(1) }
                         .foregroundStyle(mine ? onAccent : accent)
@@ -356,9 +364,16 @@ struct MessageRow: View {
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .background(mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+        // Only pictures or GIFs: shown on their own, without the coloured bubble around them
+        .padding(.horizontal, pictureOnly ? 0 : 18).padding(.vertical, pictureOnly ? 0 : 14)
+        .background(pictureOnly ? Color.clear : mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
                     in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    /// No text, only pictures or GIFs.
+    private var pictureOnly: Bool {
+        let files = message.attachments ?? []
+        return message.content.isEmpty && !files.isEmpty && files.allSatisfy(\.isImage)
     }
 
     /// Replies may use **bold**, _italic_ and links.
