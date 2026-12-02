@@ -107,6 +107,12 @@
   .ic-nav-group {      /* collapsible group heading: "Fin for Service", "Workspace" */
     @apply flex items-center justify-between px-3 h-8 text-[13px] font-semibold text-ink;
   }
+  /* Sidebar labels in solid black like Intercom: normal (not thinned) font smoothing, pure black in light mode */
+  .ic-nav-item, .ic-nav-group {
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+  }
+  :root:not(.dark) .ic-nav-item, :root:not(.dark) .ic-nav-group { color: #000; }
 
   /* ---- Rail (far-left icon strip) ---- */
   .ic-rail-btn {
