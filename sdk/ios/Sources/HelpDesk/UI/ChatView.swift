@@ -150,6 +150,9 @@ struct ChatView: View {
         }
     }
 
+    /// The composer's tools (paperclip, GIF, mic): one neutral grey, like Android, whatever the brand colour.
+    static let toolGray = Color(uiColor: .secondaryLabel)
+
     private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available }
     private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true }
 
@@ -198,29 +201,32 @@ struct ChatView: View {
                 HStack {
                     if store.workspace?.messengerInputs?.files != false {
                         PhotosPicker(selection: $photo, matching: .images) {
-                            Image(systemName: uploading ? "hourglass" : "paperclip").font(.system(size: 20)).foregroundStyle(.secondary)
+                            Image(systemName: uploading ? "hourglass" : "paperclip").font(.system(size: 20)).foregroundStyle(Self.toolGray)
                                 .frame(width: 36, height: 36)
                         }
+                        .buttonStyle(.plain)
                         .disabled(uploading || botWaiting)
                         .accessibilityLabel("Attach a photo")
                     }
                     if showGifButton {
                         Button { showGifs = true } label: {
-                            Text(l.t("gif")).font(.system(size: 11, weight: .heavy)).foregroundStyle(.secondary)
+                            Text(l.t("gif")).font(.system(size: 11, weight: .heavy)).foregroundStyle(Self.toolGray)
                                 .padding(.horizontal, 4).padding(.vertical, 2)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary, lineWidth: 1.5))
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Self.toolGray, lineWidth: 1.5))
                                 .frame(width: 36, height: 36)
                         }
+                        .buttonStyle(.plain)
                         .disabled(botWaiting || sending)
                         .accessibilityLabel(l.t("searchGifs"))
                     }
                     if showMic {
                         Button(action: toggleMic) {
                             Image(systemName: dictation.listening ? "mic.fill" : "mic").font(.system(size: 19))
-                                .foregroundStyle(dictation.listening ? Color.red : Color.secondary)
+                                .foregroundStyle(dictation.listening ? Color.red : Self.toolGray)
                                 .frame(width: 36, height: 36)
                                 .background(dictation.listening ? Color.red.opacity(0.12) : .clear, in: Circle())
                         }
+                        .buttonStyle(.plain)
                         .disabled(botWaiting)
                         .accessibilityLabel(l.t("speak"))
                         .accessibilityAddTraits(dictation.listening ? .isSelected : [])
