@@ -48,6 +48,7 @@ export interface Workspace {
   integrations?: {
     slack?: SlackIntegration;
     webhook?: WebhookIntegration;
+    giphy?: GiphyIntegration;     // GIF search (Messenger, SDKs, reply box); the key stays on the server
   };
   // Settings > Messenger Live Chat
   messenger?: Partial<MessengerAppearance>;
@@ -211,6 +212,13 @@ export interface ApiToken {
   lastUsedAt?: string;
 }
 
+/** Settings › Integrations › GIPHY: the API key for GIF search, kept with the workspace (not in code or .env). */
+export interface GiphyIntegration {
+  apiKey: string;
+  connectedAt?: string;
+  connectedBy?: string;
+}
+
 export interface SlackIntegration {
   webhookUrl: string;              // https://hooks.slack.com/services/... (server-side only)
   enabled: boolean;
@@ -305,7 +313,7 @@ export interface IdentitySecretKey {
 export interface AttachmentPolicy {
   customerUploads: boolean;       // false = customers can't attach anything
   extraTypes: string[];           // extensions on top of the standard list, e.g. [".dwg", ".psd"]
-  inputs: { files: boolean; mic: boolean }; // Messenger buttons: paperclip, mic (speech to text)
+  inputs: { files: boolean; mic: boolean; gifs?: boolean }; // Messenger buttons: paperclip, mic (speech to text), GIFs (unset = on)
 }
 
 export interface CustomerSession {
@@ -592,23 +600,41 @@ export interface HelpArticle {
   updatedAt?: string;
 }
 
-/** Proactive (outbound) message shown in the Messenger: a chat message or a banner at the top of the page. */
+/** Where an outbound message shows: the website Messenger, or the iOS / Android SDK. */
+export type OutboundPlatform = 'web' | 'ios' | 'android';
+
+/** One screen of a mobile carousel. */
+export interface CarouselScreen {
+  title: string;
+  body: string;               // markdown
+  imageUrl?: string;          // https
+  button?: { label: string; url?: string }; // url: a web link or the app's own deep link (myapp://…); none = next screen / done
+}
+
+/**
+ * Proactive (outbound) message: a chat message or a banner (website and apps), or a mobile-only push
+ * notification or full-screen carousel.
+ */
 export interface OutboundMessage {
   id: string;
   workspaceId?: string;
   name: string;               // internal name
-  kind: 'chat' | 'banner';
-  body: string;               // markdown
+  kind: 'chat' | 'banner' | 'push' | 'carousel';
+  body: string;               // markdown (push: plain text)
+  title?: string;             // push: the notification's title
   senderId?: string;          // chat: teammate it comes from
-  link?: { label: string; url: string }; // banner: optional button
+  link?: { label: string; url: string }; // banner: optional button; push: url opened on tap (label unused)
   bannerStyle?: 'info' | 'promo';
+  screens?: CarouselScreen[]; // carousel: 1–5 screens
   audience: {
     people: 'everyone' | 'leads' | 'users';
-    pageUrl?: { op: 'contains' | 'equals' | 'starts_with'; value: string };
+    platforms?: OutboundPlatform[]; // unset = website only (messages made before the apps could show them)
+    pageUrl?: { op: 'contains' | 'equals' | 'starts_with'; value: string }; // website only
     attribute?: { key: string; value: string };
   };
   frequency: 'once' | 'every_page';  // once per person, or on every matching page until dismissed
   state: 'live' | 'paused';
+  sentAt?: string;            // push: when it went out (sent once, when first set live)
   stats?: { sent: number; opened: number; replied: number; dismissed: number };
   createdAt?: string;
   updatedAt?: string;

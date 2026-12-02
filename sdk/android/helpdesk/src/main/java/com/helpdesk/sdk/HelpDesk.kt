@@ -116,11 +116,26 @@ object HelpDesk {
     @JvmStatic
     fun isHelpDeskPush(data: Map<String, String>): Boolean = data["helpdesk"] == "1"
 
-    /** Open the Messenger at the conversation a help desk push is about. Returns false for other pushes. */
+    /**
+     * Handle a tapped help desk push: a reply opens the Messenger at its conversation; a push message from
+     * Settings › Proactive messages opens its link (a web page or your app's own deep link), if it has one.
+     * Returns false for other pushes.
+     */
     @JvmStatic
     fun handlePush(context: Context, data: Map<String, String>): Boolean {
         if (!isHelpDeskPush(data)) return false
         val s = requireSetup() ?: return false
+        data["outboundId"]?.let { id ->
+            s.outboundEvent(id, "opened")
+            data["url"]?.let { url ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                }.onFailure { Log.w("HelpDesk", "Couldn't open $url: ${it.message}") }
+            }
+            return true
+        }
         s.openRequest.value = data["conversationId"]
         present(context)
         return true

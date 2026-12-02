@@ -11,6 +11,9 @@ A native Messenger for your iOS app, built in SwiftUI and talking to your help d
 - **Push notifications** for teammate replies; tapping one opens the conversation
 - **Translations:** with Settings › Multilingual on, the Messenger's text follows the device language
 - Signed-in users with identity verification, so the same conversations follow them on every device
+- **Proactive messages** (Settings › Proactive messages, "Show on" iOS): chat messages and banners over your app, full-screen carousels, and push notifications sent to everyone in an audience
+- **Known issues** ("We're aware of…") on the home screen
+- **Mic** (speech to text in the message box) and **GIFs** (search and send; teammates' GIFs play)
 - An unread count for badging your own help button, and device details on the contact (OS, model, app and SDK version)
 
 Requires iOS 16 or later.
@@ -59,6 +62,19 @@ When Settings › Security › Messenger enforces identity verification, `userHa
 const userHash = crypto.createHmac('sha256', SECRET_KEY).update(userId).digest('hex');
 ```
 
+## Mic
+
+The message box's mic turns speech into text. It shows only when your app's Info.plist explains why it needs the microphone and speech recognition (iOS asks the person with these words):
+
+```xml
+<key>NSMicrophoneUsageDescription</key>
+<string>Speak your message instead of typing it.</string>
+<key>NSSpeechRecognitionUsageDescription</key>
+<string>Turns what you say into text in the message box.</string>
+```
+
+Settings › Security › Attachments › Messenger input types turns the mic (and GIFs) on or off for everyone.
+
 ## Push notifications
 
 1. In your Apple Developer account, create an APNs key (Certificates, IDs & Profiles › Keys) and turn on the Push Notifications capability for your app.
@@ -102,7 +118,7 @@ Debug builds register with Apple's sandbox, and App Store or TestFlight builds w
 | `HelpDeskMessenger()` | The Messenger as a SwiftUI view. |
 | `HelpDesk.unreadCount` / `onUnreadCountChange` | Unread replies across this person's conversations. |
 | `HelpDesk.setDeviceToken(_:)` | Register for push notifications (APNs device token). |
-| `HelpDesk.isHelpDeskPush(_:)` / `handlePush(_:)` | Recognise a help desk notification, and open its conversation. |
+| `HelpDesk.isHelpDeskPush(_:)` / `handlePush(_:)` | Recognise a help desk notification: a reply opens its conversation; a push message opens its link (a web page or your app's deep link). |
 
 ## Try it
 

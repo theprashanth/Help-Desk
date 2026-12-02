@@ -107,7 +107,7 @@ internal fun MessengerApp(store: MessengerStore, onClose: () -> Unit) {
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(openRequest) {
         val id = openRequest ?: return@LaunchedEffect
-        stack.clear(); stack.add(Route.Chat(id))
+        stack.clear(); stack.add(Route.Chat(if (id == MessengerStore.NEW_CONVERSATION) null else id))
         store.openRequest.value = null
     }
     BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
@@ -198,6 +198,7 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val types by store.ticketTypes.collectAsState()
     val blocked by store.blocked.collectAsState()
     val allMessages by store.messages.collectAsState()
+    val knownIssues by store.knownIssues.collectAsState()
     var helpTotal by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { helpTotal = runCatching { store.helpHome().total }.getOrDefault(0) }
 
@@ -253,6 +254,19 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                         if (helpTotal > 0) {
                             RowDivider()
                             HomeRow(l.t("help"), onClick = { onOpen(Route.Help) }) { Icon(Icons.Filled.Info, null, Modifier.size(22.dp)) }
+                        }
+                    }
+                }
+                // "We're aware of…" notices of open issues (the team writes them on the issue)
+                knownIssues.forEach { issue ->
+                    Spacer(Modifier.height(16.dp))
+                    Card {
+                        Column(Modifier.padding(18.dp)) {
+                            Text(l.t("knownIssue").uppercase(), color = Color(0xFFD97706), fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text(richText(issue.notice, theme.accent), style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(l.t("updated", mapOf("time" to timeLabel(issue.instant, l))), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

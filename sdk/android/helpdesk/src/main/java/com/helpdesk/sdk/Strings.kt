@@ -9,6 +9,15 @@ import java.util.Locale
 internal object Strings {
     val english = mapOf(
         "hello" to "Hello there!",
+        "knownIssue" to "Known issue",
+        "updated" to "Updated {time}",
+        "speak" to "Speak your message",
+        "micFailed" to "Couldn’t hear you. Please try again or type your message.",
+        "gif" to "GIF",
+        "searchGifs" to "Search GIFs",
+        "noGifs" to "No GIFs found",
+        "next" to "Next",
+        "done" to "Done",
         "hiUser" to "Hi {name} 👋",
         "startChat" to "Send us a message",
         "recentConversations" to "Recent conversations",

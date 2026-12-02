@@ -10,6 +10,9 @@ A native Messenger for your Android app, built with Kotlin and Jetpack Compose a
 - **Ratings (CSAT)** after a conversation is resolved
 - **Push notifications** through Firebase Cloud Messaging; tapping one opens the conversation
 - **Translations:** with Settings › Multilingual on, the Messenger's text follows the device language
+- **Proactive messages** (Settings › Proactive messages, "Show on" Android): chat messages and banners over your app, full-screen carousels, and push notifications sent to everyone in an audience
+- **Known issues** ("We're aware of…") on the home screen
+- **Mic** (speech to text in the message box, through the system's recognizer) and **GIFs** (search and send; teammates' GIFs play)
 - Signed-in users with identity verification, an unread count, and device details on the contact (OS, model, app and SDK version)
 
 It needs Android 7.0 (API 24) or later. Its dependencies are OkHttp, kotlinx.serialization, Coil and Jetpack Compose. It doesn't depend on Firebase: your app keeps its own FCM setup and passes the token to the SDK.
@@ -86,7 +89,7 @@ Help desk notifications carry `helpdesk = "1"` and `conversationId` in their dat
 | `HelpDesk.present(context)` | Open the Messenger. |
 | `HelpDesk.unreadCount` / `onUnreadCountChange` | Unread replies across this person's conversations. |
 | `HelpDesk.setPushToken(token)` | Register the FCM token for push notifications. |
-| `HelpDesk.isHelpDeskPush(data)` / `handlePush(context, data)` | Recognise a help desk notification, and open its conversation. |
+| `HelpDesk.isHelpDeskPush(data)` / `handlePush(context, data)` | Recognise a help desk notification: a reply opens its conversation; a push message opens its link (a web page or your app's deep link). |
 
 ## Try it
 

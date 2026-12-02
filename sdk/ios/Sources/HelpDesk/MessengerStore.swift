@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Everything the Messenger shows, kept up to date from the server and live events.
 @MainActor
@@ -19,8 +20,16 @@ final class MessengerStore: ObservableObject {
     @Published var banner: HDMessage?
     /// A conversation to open (a tapped notification or banner).
     @Published var openRequest: String?
-    /// True while the Messenger is on screen (no banner then).
-    var messengerVisible = false
+    /// True while the Messenger is on screen (no banner or proactive message over the app then).
+    @Published var messengerVisible = false
+    /// Open tracker issues' public notices, on the home screen.
+    @Published private(set) var knownIssues: [HDKnownIssue] = []
+    /// Proactive messages (Settings › Proactive messages) for this person, shown over the app.
+    @Published var outboundChat: HDOutbound?
+    @Published var outboundBanner: HDOutbound?
+    @Published var carousel: HDOutbound?
+    /// A proactive chat message the person tapped: the new conversation starts with it.
+    @Published var pendingOutbound: HDOutbound?
     var onUnreadCountChange: ((Int) -> Void)?
     private(set) var user: HelpDeskUser?
     let localizer = Localizer()
@@ -33,6 +42,7 @@ final class MessengerStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSent: Date = .distantPast
+    private var foregroundObserver: NSObjectProtocol?
 
     private var idKey: String { "helpdesk.\(appId).customerId" }
     private var userKey: String { "helpdesk.\(appId).userId" }
@@ -58,11 +68,20 @@ final class MessengerStore: ObservableObject {
         })
         realtime?.start()
         Task { await refresh(ping: true) }
+        // Back from the background: catch up on replies (the unread count) and proactive messages
+        foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                await self?.refresh()
+                await self?.checkOutbound()
+            }
+        }
     }
 
     func shutdown() {
         realtime?.stop()
         realtime = nil
+        if let o = foregroundObserver { NotificationCenter.default.removeObserver(o) }
+        foregroundObserver = nil
     }
 
     func login(_ user: HelpDeskUser?) {
@@ -83,6 +102,7 @@ final class MessengerStore: ObservableObject {
         conversations = []
         messages = [:]
         typing = [:]
+        outboundChat = nil; outboundBanner = nil; carousel = nil; pendingOutbound = nil
         recountUnread()
         joinRoom()
         Task { await refresh(ping: true) }
@@ -94,6 +114,7 @@ final class MessengerStore: ObservableObject {
         async let ws: HDWorkspace? = try? api.get("/api/workspace/public")
         async let convs: [HDConversation]? = try? api.get("/api/messenger/conversations")
         async let types: [HDTicketType]? = try? api.get("/api/messenger/ticket-types")
+        async let issues: [HDKnownIssue]? = try? api.get("/api/messenger/known-issues")
         if let w = await ws {
             let languageChanged = w.messenger?.autoLanguage != workspace?.messenger?.autoLanguage
             workspace = w
@@ -103,9 +124,13 @@ final class MessengerStore: ObservableObject {
         }
         if let c = await convs { conversations = c; recountUnread() }
         if let t = await types { ticketTypes = t }
+        if let k = await issues { knownIssues = k }
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
         if let latest = conversations.first, messages[latest.id] == nil { await loadMessages(latest.id) }
-        if ping { await registerPushToken() }
+        if ping {
+            await registerPushToken()
+            await checkOutbound()
+        }
     }
 
     private struct Ping: Encodable {
@@ -176,10 +201,13 @@ final class MessengerStore: ObservableObject {
         let initialAttachments: [HDAttachment]?
         let messageMetadata: [String: String]
         let session: [String: String]
+        let outboundId: String?
     }
 
     /// Start a conversation with its first message. Returns the new conversation.
+    /// After a tapped proactive chat message, that message opens the conversation (from its teammate).
     func startConversation(text: String, attachments: [HDAttachment] = []) async throws -> HDConversation {
+        let outbound = pendingOutbound
         let device = DeviceInfo.current
         let body = NewConversation(
             customerId: customerId, externalUserId: user?.userId, userHash: user?.userHash,
@@ -187,9 +215,11 @@ final class MessengerStore: ObservableObject {
             initialMessage: text, initialAttachments: attachments.isEmpty ? nil : attachments,
             messageMetadata: ["platform": "ios", "channel": "ios", "os": device.os],
             session: ["os": device.os, "device": device.model, "currentPage": DeviceInfo.appName,
-                      "timezone": TimeZone.current.identifier]
+                      "timezone": TimeZone.current.identifier],
+            outboundId: outbound?.id
         )
         let conv: HDConversation = try await api.post("/api/tickets", body)
+        if outbound != nil { pendingOutbound = nil }
         upsert(conv)
         await loadMessages(conv.id)
         await sendPing() // the contact exists now: record the app version, OS and visit
@@ -358,6 +388,46 @@ final class MessengerStore: ObservableObject {
         try? await api.postIgnoringResult("/api/messenger/push-token", ["customerId": oldCustomerId, "token": token, "remove": "true"])
     }
 
+    // MARK: - Proactive messages, GIFs
+
+    private struct OutboundQuery: Encodable { let customerId: String; let url: String; let platform: String }
+    private struct OutboundEvent: Encodable { let customerId: String; let event: String }
+
+    /// Live proactive messages for this person in the iOS app (on launch, sign-in and return to the app).
+    func checkOutbound() async {
+        guard !blocked,
+              let list: [HDOutbound] = try? await api.post("/api/messenger/outbound", OutboundQuery(customerId: customerId, url: "", platform: "ios"))
+        else { return }
+        if outboundChat == nil, let chat = list.first(where: { $0.kind == "chat" }), pendingOutbound?.id != chat.id { outboundChat = chat }
+        if outboundBanner == nil, let banner = list.first(where: { $0.kind == "banner" }) { outboundBanner = banner }
+        if carousel == nil, let c = list.first(where: { $0.kind == "carousel" && !($0.screens ?? []).isEmpty }) { carousel = c }
+    }
+
+    /// "opened" (tapped, or a carousel finished) or "dismissed".
+    func outboundEvent(_ id: String, _ event: String) {
+        let body = OutboundEvent(customerId: customerId, event: event)
+        Task { try? await api.postIgnoringResult("/api/messenger/outbound/\(id)/event", body) }
+    }
+
+    /// The proactive chat message was tapped: open the Messenger on a new conversation that starts with it.
+    func openOutboundChat() {
+        guard let chat = outboundChat else { return }
+        outboundEvent(chat.id, "opened")
+        pendingOutbound = chat
+        outboundChat = nil
+        openRequest = Self.newConversation
+    }
+
+    /// `openRequest` value for "a new conversation".
+    static let newConversation = "__new__"
+
+    /// GIF search (trending when `query` is empty). Nil when GIFs are off.
+    func searchGifs(_ query: String) async -> [HDGif]? {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        guard let r: HDGifResult = try? await api.get("/api/messenger/gifs?q=\(q)"), r.enabled != false else { return nil }
+        return r.gifs ?? []
+    }
+
     // MARK: - Live events
 
     private func handle(event: String, payload: JSONValue, raw: Data) {
@@ -395,7 +465,7 @@ final class MessengerStore: ObservableObject {
             } else {
                 typing[conv] = nil
             }
-        case "chatflow:updated", "availability:changed":
+        case "chatflow:updated", "availability:changed", "messenger:updated":
             Task { if let w: HDWorkspace = try? await api.get("/api/workspace/public") { workspace = w } }
         default:
             break

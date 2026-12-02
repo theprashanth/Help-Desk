@@ -168,7 +168,7 @@ async function sendFcm(s: FcmSettings, device: CustomerDevice, alert: { title: s
         token: device.token,
         notification: alert,
         data: { helpdesk: '1', ...data },
-        android: { priority: 'high', notification: { tag: data.conversationId || 'helpdesk' } },
+        android: { priority: 'high', notification: { tag: data.conversationId || data.outboundId || 'helpdesk' } },
       } }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -182,15 +182,15 @@ async function sendFcm(s: FcmSettings, device: CustomerDevice, alert: { title: s
 }
 
 /** Send a notification to every device of this person (iPhones through APNs, Android through FCM). Returns how many were delivered. */
-export async function pushToCustomer(ws: Workspace, customerId: string, alert: { title: string; body: string }, data: Record<string, string>): Promise<number> {
-  const devices = (await customerDevicesRepo.list()).filter(d => d.customerId === customerId);
+export async function pushToCustomer(ws: Workspace, customerId: string, alert: { title: string; body: string }, data: Record<string, string>, platforms?: ('ios' | 'android')[]): Promise<number> {
+  const devices = (await customerDevicesRepo.list()).filter(d => d.customerId === customerId && (!platforms || platforms.includes(d.platform || 'ios')));
   let delivered = 0;
   const apns = apnsOf(ws);
   const iphones = devices.filter(d => (d.platform || 'ios') === 'ios');
   if (iphones.length && apns?.enabled && apns.key && apns.keyId && apns.teamId) {
     let lastError: string | null = null; let ok = 0;
     for (const d of iphones) {
-      const r = await sendOne(apns, d, { aps: { alert, sound: 'default', 'thread-id': data.conversationId || 'helpdesk' }, helpdesk: data });
+      const r = await sendOne(apns, d, { aps: { alert, sound: 'default', 'thread-id': data.conversationId || data.outboundId || 'helpdesk' }, helpdesk: data });
       if (r.ok) ok++;
       else {
         lastError = `APNs ${r.status || ''} ${r.reason || ''}`.trim();

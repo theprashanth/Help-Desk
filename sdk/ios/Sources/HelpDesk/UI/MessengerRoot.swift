@@ -46,15 +46,20 @@ struct MessengerRoot: View {
             // Opened from a banner or notification: go to that conversation once the stack is ready
             if let id = store.openRequest {
                 store.openRequest = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { path = [.chat(id)] }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { path = [route(for: id)] }
             }
         }
         .onDisappear { store.messengerVisible = false }
         .onReceive(store.$openRequest.compactMap { $0 }) { id in
             guard store.messengerVisible else { return } // the onAppear above handles a closed Messenger
-            path = [.chat(id)]
+            path = [route(for: id)]
             store.openRequest = nil
         }
+    }
+
+    /// A conversation id, or a new conversation (after a tapped proactive message).
+    private func route(for request: String) -> Route {
+        request == MessengerStore.newConversation ? .chat(nil) : .chat(request)
     }
 }
 
@@ -190,6 +195,19 @@ struct HomeView: View {
                                 Divider().padding(.horizontal, 20)
                                 homeRow(l.t("help")) { path.append(.help) } trailing: { Image(systemName: "questionmark.circle.fill") }
                             }
+                        }
+                    }
+                    // "We're aware of…" notices of open issues (the team writes them on the issue)
+                    ForEach(store.knownIssues) { issue in
+                        card {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Label(l.t("knownIssue").uppercased(), systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption.weight(.bold)).foregroundStyle(Color.orange)
+                                Text(MessageRow.rich(issue.notice)).font(.subheadline).foregroundStyle(.primary).tint(theme.accent)
+                                Text(l.t("updated", ["time": timeLabel(issue.date, l)])).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     if let recent {

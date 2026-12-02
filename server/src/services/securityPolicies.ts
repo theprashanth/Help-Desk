@@ -25,6 +25,6 @@ export function attachmentPolicyOf(ws?: Workspace | null): AttachmentPolicy {
   return {
     customerUploads: p?.customerUploads !== false,
     extraTypes: Array.isArray(p?.extraTypes) ? p!.extraTypes.filter(x => !FORBIDDEN_UPLOAD_EXTENSIONS.includes(x)) : [],
-    inputs: { files: p?.inputs?.files !== false, mic: p?.inputs?.mic !== false },
+    inputs: { files: p?.inputs?.files !== false, mic: p?.inputs?.mic !== false, gifs: p?.inputs?.gifs !== false },
   };
 }

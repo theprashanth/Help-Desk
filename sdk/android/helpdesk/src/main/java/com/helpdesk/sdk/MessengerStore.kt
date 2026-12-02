@@ -49,6 +49,14 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     @Volatile var messengerVisible = false
     /** A teammate's new reply to show as a banner over the app while the Messenger is closed. */
     val banner = MutableStateFlow<HDMessage?>(null)
+    /** Open tracker issues' public notices, on the home screen. */
+    val knownIssues = MutableStateFlow<List<HDKnownIssue>>(emptyList())
+    /** Proactive messages (Settings › Proactive messages) for this person, shown over the app. */
+    val outboundChat = MutableStateFlow<HDOutbound?>(null)
+    val outboundBanner = MutableStateFlow<HDOutbound?>(null)
+    val carousel = MutableStateFlow<HDOutbound?>(null)
+    /** A proactive chat message the person tapped: the new conversation starts with it. */
+    val pendingOutbound = MutableStateFlow<HDOutbound?>(null)
 
     var user: HelpDeskUser? = null
         private set
@@ -83,6 +91,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         conversations.value = emptyList()
         messages.value = emptyMap()
         typing.value = emptyMap()
+        outboundChat.value = null; outboundBanner.value = null; carousel.value = null; pendingOutbound.value = null
         recountUnread()
         scope.launch {
             unregisterPush()            // the old person's device token, while their id is still in use
@@ -97,6 +106,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         val ws = scope.async { runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull() }
         val convs = scope.async { runCatching { api.get<List<HDConversation>>("/api/messenger/conversations") }.getOrNull() }
         val types = scope.async { runCatching { api.get<List<HDTicketType>>("/api/messenger/ticket-types") }.getOrNull() }
+        val issues = scope.async { runCatching { api.get<List<HDKnownIssue>>("/api/messenger/known-issues") }.getOrNull() }
         ws.await()?.let { w ->
             val languageChanged = w.messenger?.autoLanguage != workspace.value?.messenger?.autoLanguage
             workspace.value = w
@@ -106,7 +116,50 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
         conversations.value.firstOrNull()?.let { if (messages.value[it.id] == null) loadMessages(it.id) }
         types.await()?.let { ticketTypes.value = it }
-        if (ping) registerPush()
+        issues.await()?.let { knownIssues.value = it }
+        if (ping) { registerPush(); checkOutbound() }
+    }
+
+    /** The app came back to the foreground: catch up on replies (the unread count) and proactive messages. */
+    fun onForeground() {
+        scope.launch { refresh(); checkOutbound() }
+    }
+
+    // ── Proactive messages, GIFs ──
+
+    /** Live proactive messages for this person in the Android app (on launch, sign-in and return to the app). */
+    suspend fun checkOutbound() {
+        if (blocked.value) return
+        val body = buildJsonObject { put("customerId", customerId); put("url", ""); put("platform", "android") }
+        val list = runCatching { api.post<List<HDOutbound>>("/api/messenger/outbound", body) }.getOrNull() ?: return
+        if (outboundChat.value == null) list.firstOrNull { it.kind == "chat" }?.takeIf { it.id != pendingOutbound.value?.id }?.let { outboundChat.value = it }
+        if (outboundBanner.value == null) list.firstOrNull { it.kind == "banner" }?.let { outboundBanner.value = it }
+        if (carousel.value == null) list.firstOrNull { it.kind == "carousel" && !it.screens.isNullOrEmpty() }?.let { carousel.value = it }
+    }
+
+    /** "opened" (tapped, or a carousel finished) or "dismissed". */
+    fun outboundEvent(id: String, event: String) {
+        scope.launch { runCatching { api.sendJson("/api/messenger/outbound/$id/event", buildJsonObject { put("customerId", customerId); put("event", event) }) } }
+    }
+
+    /** The proactive chat message was tapped: open the Messenger on a new conversation that starts with it. */
+    fun openOutboundChat() {
+        val chat = outboundChat.value ?: return
+        outboundEvent(chat.id, "opened")
+        pendingOutbound.value = chat
+        outboundChat.value = null
+        openRequest.value = NEW_CONVERSATION
+    }
+
+    /** GIF search (trending when [query] is empty). Null when GIFs are off. */
+    internal suspend fun searchGifs(query: String): List<HDGif>? {
+        val r = runCatching { api.get<HDGifResult>("/api/messenger/gifs?q=${java.net.URLEncoder.encode(query, "UTF-8")}") }.getOrNull() ?: return null
+        return if (r.enabled == false) null else r.gifs.orEmpty()
+    }
+
+    companion object {
+        /** [openRequest] value for "a new conversation". */
+        const val NEW_CONVERSATION = "__new__"
     }
 
     private fun deviceJson() = buildJsonObject {
@@ -191,14 +244,18 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     private fun messageMetadata() = buildJsonObject { put("platform", "android"); put("channel", "android"); put("os", device.os) }
 
+    /** After a tapped proactive chat message, that message opens the conversation (from its teammate). */
     suspend fun startConversation(text: String, attachments: List<HDAttachment> = emptyList()): HDConversation {
+        val outbound = pendingOutbound.value
         val body = buildJsonObject {
             put("customerId", customerId); identityFields(this)
             put("initialMessage", text)
             if (attachments.isNotEmpty()) put("initialAttachments", attachmentsJson(attachments))
             put("messageMetadata", messageMetadata()); put("session", session())
+            outbound?.let { put("outboundId", it.id) }
         }
         val conv = api.post<HDConversation>("/api/tickets", body)
+        if (outbound != null) pendingOutbound.value = null
         upsert(conv); loadMessages(conv.id); sendPing()
         return conv
     }
@@ -355,7 +412,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
                     typingJobs[conv] = scope.launch { delay(6000); typing.update { it - conv } }
                 } else typing.update { it - conv }
             }
-            "chatflow:updated", "availability:changed" -> scope.launch {
+            "chatflow:updated", "availability:changed", "messenger:updated" -> scope.launch {
                 runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull()?.let { workspace.value = it }
             }
         }

@@ -14,7 +14,8 @@ type WebhookStatus = {
   connected: boolean; enabled: boolean; events: IntegrationEvent[]; urlHint?: string; hasSecret: boolean;
   connectedAt?: string; lastDeliveryAt?: string; lastError?: string | null;
 };
-type IntegrationsState = { slack: SlackStatus; webhook: WebhookStatus };
+type GiphyStatus = { connected: boolean; source: 'settings' | 'env' | null; keyHint?: string; connectedAt?: string };
+type IntegrationsState = { slack: SlackStatus; webhook: WebhookStatus; giphy?: GiphyStatus };
 type TestResult = { ok: boolean; status?: number; error?: string };
 
 const EVENT_OPTIONS: { id: IntegrationEvent; label: string; help: string }[] = [
@@ -203,6 +204,60 @@ function CardShell({ logo, name, description, right, children }: {
 }
 
 type Api = (path: string, init?: { method?: string; body?: unknown }) => Promise<any>;
+
+// ─── GIPHY ───────────────────────────────────────────────────────────────────
+
+/** GIF search for the Messenger, the mobile SDKs and the reply box. The key is kept with the workspace, so deploys and server moves keep it. */
+function GiphyCard({ status, isAdmin, api, onChange }: { status?: GiphyStatus; isAdmin: boolean; api: Api; onChange: (s: IntegrationsState) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saved = status?.source === 'settings';
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { onChange(await api('/api/integrations/giphy', { method: 'PUT', body: { apiKey: key.trim() } })); setEditing(false); setKey(''); }
+    catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!window.confirm('Remove the GIPHY key? GIF search turns off unless the server has GIPHY_API_KEY.')) return;
+    setBusy(true); setError(null);
+    try { onChange(await api('/api/integrations/giphy', { method: 'DELETE' })); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <CardShell
+      logo={<span className="text-[11px] font-black text-ink border-2 border-ink rounded px-1 leading-4">GIF</span>}
+      name="GIPHY"
+      description="GIF search in the Messenger (website, iOS and Android) and in the reply box. The key stays on the server and is kept with your workspace, so deploys and server moves keep it."
+      right={status?.connected ? <ConnectedBadge enabled /> : undefined}
+    >
+      {error && <ErrorBox>{error}</ErrorBox>}
+      {saved && !editing && (
+        <div className="flex items-center gap-3 text-[14px]">
+          <span className="text-muted">API key</span><span className="font-mono text-ink">{status?.keyHint}</span>
+          {status?.connectedAt && <span className="text-faint">· saved {relativeTime(status.connectedAt)}</span>}
+          {isAdmin && <><button className="ic-btn-secondary ml-auto" onClick={() => setEditing(true)} disabled={busy}>Change key</button>
+            <button className="ic-btn-ghost text-red-600 dark:text-red-400" onClick={remove} disabled={busy}>Remove</button></>}
+        </div>
+      )}
+      {!saved && !editing && (
+        <div className="flex items-center gap-3">
+          <p className="text-[14px] text-muted flex-1">
+            {status?.source === 'env' ? 'Using GIPHY_API_KEY from the server’s environment. Save it here to keep it with the workspace.' : 'Add a free API key from developers.giphy.com (Create an App › API).'}
+          </p>
+          {isAdmin && <button className="ic-btn-primary" onClick={() => setEditing(true)}>Add key</button>}
+        </div>
+      )}
+      {editing && (
+        <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); if (key.trim()) save(); }}>
+          <input className="ic-input flex-1 font-mono" type="password" autoComplete="off" placeholder="GIPHY API key" value={key} onChange={e => setKey(e.target.value)} autoFocus aria-label="GIPHY API key" />
+          <button type="submit" className="ic-btn-primary disabled:opacity-40" disabled={busy || !key.trim()}>{busy ? 'Checking…' : 'Save'}</button>
+          <button type="button" className="ic-btn-ghost" onClick={() => { setEditing(false); setKey(''); setError(null); }}>Cancel</button>
+        </form>
+      )}
+    </CardShell>
+  );
+}
 
 // ─── Slack ───────────────────────────────────────────────────────────────────
 
@@ -511,6 +566,7 @@ export default function IntegrationsSettings({ onBack }: { onBack: () => void })
             <>
               <SlackCard status={data.slack} isAdmin={isAdmin} api={api} onChange={setData} />
               <WebhookCard status={data.webhook} isAdmin={isAdmin} api={api} onChange={setData} />
+              <GiphyCard status={data.giphy} isAdmin={isAdmin} api={api} onChange={setData} />
             </>
           )}
 

@@ -1,5 +1,5 @@
 import { getChatFlow, saveChatFlowDraft, publishChatFlow, discardChatFlowDraft, startChatFlow, chatFlowAction, passToChatFlow } from '../controllers/chatFlow';
-import { searchGifs } from '../controllers/gifs';
+import { searchGifs, messengerGifs } from '../controllers/gifs';
 import { uploadMessengerLogo, importStyle } from '../controllers/messengerLook';
 import { getAssignment, updateAssignment } from '../controllers/assignment';
 import {
@@ -41,7 +41,7 @@ import {
 import { getAnalytics } from '../controllers/analytics';
 import { getOfficeHours, updateOfficeHours, getPublicWorkspace, getWorkspace, updateWorkspace } from '../controllers/workspace';
 import {
-  getIntegrations, updateSlack, disconnectSlack, testSlack, updateWebhook, disconnectWebhook, testWebhook
+  getIntegrations, updateSlack, disconnectSlack, testSlack, updateWebhook, disconnectWebhook, testWebhook, updateGiphy, disconnectGiphy
 } from '../controllers/integrations';
 import { resetDatabase, seedData, simulateActivity } from '../controllers/simulation';
 
@@ -163,6 +163,8 @@ router.post('/integrations/slack/test', authenticateJWT, testSlack);
 router.put('/integrations/webhook', authenticateJWT, updateWebhook);
 router.delete('/integrations/webhook', authenticateJWT, disconnectWebhook);
 router.post('/integrations/webhook/test', authenticateJWT, testWebhook);
+router.put('/integrations/giphy', authenticateJWT, updateGiphy);                  // admins: GIF search key
+router.delete('/integrations/giphy', authenticateJWT, disconnectGiphy);
 
 // --- Ticket / Conversation Routes ---
 // Messenger Live Chat (Settings) + the public boot ping the embedded Messenger sends
@@ -174,6 +176,7 @@ router.get('/messenger/identity-secret', authenticateJWT, getIdentitySecret);
 router.post('/messenger/identity-secret/rotate', authenticateJWT, rotateIdentitySecret);
 router.delete('/messenger/installations/:id', authenticateJWT, removeInstallation);
 router.post('/messenger/ping', publicWrites, requireKnownWorkspace, messengerPing);
+router.get('/messenger/gifs', publicWrites, requireKnownWorkspace, messengerGifs);  // public: customers' GIF picker
 router.post('/messenger/events', publicWrites, requireKnownWorkspace, logCustomerEvent); // public: mobile SDKs' logEvent
 router.post('/messenger/push-token', publicWrites, requireKnownWorkspace, registerCustomerPushToken); // public: iOS SDK device tokens
 router.get('/messenger/push', authenticateJWT, requireAdmin, getMobilePush);       // Settings › Messenger › Mobile

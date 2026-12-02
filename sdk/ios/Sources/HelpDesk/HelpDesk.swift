@@ -151,10 +151,17 @@ public enum HelpDesk {
         userInfo["helpdesk"] is [String: Any]
     }
 
-    /// Open the Messenger at the conversation a help desk notification is about. Returns false for other notifications.
+    /// Handle a tapped help desk notification: a reply opens the Messenger at its conversation; a push message
+    /// from Settings › Proactive messages opens its link (a web page or your app's own deep link), if it has one.
+    /// Returns false for other notifications.
     @discardableResult
     public static func handlePush(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let info = userInfo["helpdesk"] as? [String: Any] else { return false }
+        if let outboundId = info["outboundId"] as? String {
+            store?.outboundEvent(outboundId, "opened")
+            if let link = (info["url"] as? String).flatMap(URL.init(string:)) { UIApplication.shared.open(link) }
+            return true
+        }
         let conversationId = info["conversationId"] as? String
         Task { @MainActor in
             store?.openRequest = conversationId
@@ -169,7 +176,7 @@ public enum HelpDesk {
         return store
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         // The app's own window (never an overlay such as the message banner)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let windows = scenes.flatMap(\.windows).filter { $0.windowLevel == .normal && !$0.isHidden }

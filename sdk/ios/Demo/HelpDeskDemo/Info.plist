@@ -8,5 +8,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- The Messenger's mic (speech to text in the message box) -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Speak your message instead of typing it.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turns what you say into text in the message box.</string>
 </dict>
 </plist>
