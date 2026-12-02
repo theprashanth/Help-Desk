@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -273,7 +274,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 if (ws?.messengerInputs?.files != false) {
                     IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !uploading && !botWaiting) {
                         if (uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Add, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else Icon(PaperclipIcon, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(45f))
                     }
                 }
                 if (ws?.messengerInputs?.gifs == true) {
@@ -291,7 +292,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 val canSend = !botWaiting && !busy && !uploading && (draft.isNotBlank() || pending.isNotEmpty())
                 IconButton(onClick = { send() }, enabled = canSend) {
                     Box(Modifier.size(38.dp).clip(CircleShape).background(if (canSend) theme.accent else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.KeyboardArrowUp, "Send", tint = if (canSend) Color.White else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
+                        Icon(SendArrowIcon, "Send", tint = if (canSend) Color.White else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -318,6 +319,24 @@ private fun OutboundBubble(o: HDOutbound, store: MessengerStore, theme: Messenge
             Text(richText(o.body, theme.accent), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 24.sp)
         }
     }
+}
+
+/** A paperclip, as on iOS (material-icons-core has none); drawn upright and tilted where it's used. */
+private val PaperclipIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Paperclip", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+            "M16.5,6v11.5c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4V5c0,-1.38 1.12,-2.5 2.5,-2.5s2.5,1.12 2.5,2.5v10.5c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V6H10v9.5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V5c0,-2.21 -1.79,-4 -4,-4S7,2.79 7,5v12.5c0,3.04 2.46,5.5 5.5,5.5s5.5,-2.46 5.5,-5.5V6h-1.5z").toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black))
+    }.build()
+}
+
+/** The send button's arrow, as on iOS (an arrow, not a chevron). */
+private val SendArrowIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("SendArrow", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+            "M4,12l1.41,1.41L11,7.83V20h2V7.83l5.58,5.59L20,12l-8,-8 -8,8z").toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black))
+    }.build()
 }
 
 /** A microphone (material-icons-core has none). */
