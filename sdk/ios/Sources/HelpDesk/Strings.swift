@@ -52,6 +52,17 @@ enum Strings {
         "active": "Active",
         "askQuestion": "Ask a question…",
         "justNow": "Just now",
+        "knownIssue": "Known issue",
+        "updated": "Updated {time}",
+        "speak": "Speak your message",
+        "listening": "Listening… tap the mic when you’re done",
+        "micBlocked": "Allow microphone access to use the mic",
+        "micFailed": "Couldn’t hear you. Please try again or type your message.",
+        "gif": "GIF",
+        "searchGifs": "Search GIFs",
+        "noGifs": "No GIFs found",
+        "next": "Next",
+        "done": "Done",
     ]
 }
 

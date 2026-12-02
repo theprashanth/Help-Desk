@@ -70,7 +70,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
-import coil3.compose.AsyncImage
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.compose.runtime.DisposableEffect
+import com.helpdesk.sdk.HDOutbound
 import com.helpdesk.sdk.FlowButton
 import com.helpdesk.sdk.HDAttachment
 import com.helpdesk.sdk.HDConversation
@@ -106,12 +109,19 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val pendingOutbound by store.pendingOutbound.collectAsState()
+    var showGifs by remember { mutableStateOf(false) }
+    var micError by remember { mutableStateOf<String?>(null) }
+
+    // Left without replying: the proactive message isn't carried into the next new conversation
+    DisposableEffect(Unit) { onDispose { if (conversationId == null) store.pendingOutbound.value = null } }
 
     LaunchedEffect(conversationId) {
         val id = conversationId
         if (id == null) {
             // Chat flow on and nothing to ask: the bot starts the conversation with its menu
-            if (flow != null) runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
+            // (not when answering a proactive message: that conversation is with its teammate)
+            if (flow != null && store.pendingOutbound.value == null) runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
         } else {
             store.loadMessages(id); store.markSeen(id)
         }
@@ -139,19 +149,41 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         }
     }
 
-    fun send() {
-        val text = draft.trim()
-        val files = pending.toList()
+    // Mic: the system's speech recognizer (it asks for the microphone itself); the words go into the message box
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!heard.isNullOrEmpty()) { draft = if (draft.isEmpty() || draft.endsWith(" ")) draft + heard else "$draft $heard"; micError = null }
+        else if (result.resultCode != android.app.Activity.RESULT_CANCELED) micError = l.t("micFailed")
+    }
+    val speechIntent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, l.t("speak"))
+        }
+    }
+    val canDictate = remember { speechIntent.resolveActivity(context.packageManager) != null }
+
+    /** Send the message box, or just [only] (a picked GIF) leaving the typed text where it is. */
+    fun send(only: List<HDAttachment>? = null) {
+        val text = if (only == null) draft.trim() else ""
+        val files = only ?: pending.toList()
         if (text.isEmpty() && files.isEmpty()) return
-        busy = true; error = null; draft = ""; pending.clear()
+        busy = true; error = null
+        if (only == null) { draft = ""; pending.clear() }
         scope.launch {
             runCatching {
                 val id = conversationId
                 if (id != null) store.send(text, files, id) else conversationId = store.startConversation(text, files).id
-            }.onFailure { error = it.message; draft = text; pending.addAll(files) }
+            }.onFailure { error = it.message; if (only == null) { draft = text; pending.addAll(files) } }
             busy = false
         }
     }
+
+    if (showGifs) GifPickerSheet(store, l, onDismiss = { showGifs = false }, onPick = { g ->
+        showGifs = false
+        send(listOf(HDAttachment(name = if (g.title.isBlank() || g.title == "GIF") "GIF" else "${g.title.take(60)}.gif", url = g.url, type = "image")))
+    })
 
     // The teammate helping (the last one who replied), and whether they're online now
     val helper = messages.lastOrNull { it.isTeammateReply }?.sender
@@ -185,6 +217,9 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 Text(theme.welcome.ifBlank { theme.greeting }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
             }
+            // A tapped proactive message: it opens the conversation; the reply starts it
+            val outbound = pendingOutbound
+            if (conversationId == null && outbound != null) item { OutboundBubble(outbound, store, theme) }
             items(messages, key = { it.id }) { m ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (m.id in joinedAt) JoinedLine(m.sender.name, store.api.absolute(m.sender.avatar), theme, l)
@@ -215,6 +250,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
+            micError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(6.dp)) {
                 pending.forEach { a ->
@@ -240,9 +276,20 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                         else Icon(Icons.Filled.Add, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (ws?.messengerInputs?.gifs == true) {
+                    IconButton(onClick = { showGifs = true }, enabled = !botWaiting && !busy) {
+                        Text(l.t("gif"), fontSize = 11.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    }
+                }
+                if (canDictate && ws?.messengerInputs?.mic != false) {
+                    IconButton(onClick = { micError = null; runCatching { speech.launch(speechIntent) }.onFailure { micError = l.t("micFailed") } }, enabled = !botWaiting) {
+                        Icon(MicIcon, l.t("speak"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 val canSend = !botWaiting && !busy && !uploading && (draft.isNotBlank() || pending.isNotEmpty())
-                IconButton(onClick = ::send, enabled = canSend) {
+                IconButton(onClick = { send() }, enabled = canSend) {
                     Box(Modifier.size(38.dp).clip(CircleShape).background(if (canSend) theme.accent else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.KeyboardArrowUp, "Send", tint = if (canSend) Color.White else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
                     }
@@ -250,6 +297,36 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             }
         }
     }
+}
+
+/** The proactive message a new conversation answers, drawn like a teammate's reply. */
+@Composable
+private fun OutboundBubble(o: HDOutbound, store: MessengerStore, theme: MessengerTheme) {
+    val name = o.sender?.name ?: theme.brandName
+    Row(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(name, store.api.absolute(o.sender?.avatar), 24.dp, Color(0xFF1A1A1A), filled = true)
+                Spacer(Modifier.width(8.dp))
+                Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(richText(o.body, theme.accent), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 24.sp)
+        }
+    }
+}
+
+/** A microphone (material-icons-core has none). */
+private val MicIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Mic", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+            "M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z").toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black))
+    }.build()
 }
 
 /** "(R) Rishi joined the conversation" */
@@ -302,7 +379,8 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
             }
             m.attachments.orEmpty().forEach { a ->
                 val url = store.api.absolute(a.url)
-                if (a.isImage && url != null) AsyncImage(url, null, Modifier.widthIn(max = 240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
+                // GIFs play (through the SDK's own image loader)
+                if (a.isImage && url != null) RemoteImage(url, Modifier.widthIn(max = 240.dp).heightIn(max = 280.dp).clip(RoundedCornerShape(12.dp)))
                 else Text("📄 ${a.name}", color = if (mine) onAccent else theme.accent)
             }
             if (m.content.isNotEmpty()) Text(richText(m.content, if (mine) onAccent else theme.accent), color = if (mine) onAccent else MaterialTheme.colorScheme.onSurface,

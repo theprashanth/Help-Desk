@@ -6,6 +6,7 @@ import { MessengerTextProvider, useMessengerStrings } from './messengerText';
 import { MESSENGER_STRINGS, MessengerStringKey, fillString } from '../../../../../shared/src/messengerStrings';
 import TimeHover from '../ui/TimeHover';
 import { useDictation, dictationSupported } from '../../lib/dictation';
+import { MessengerGifPicker } from './MessengerGifPicker';
 import CsatCard from './CsatCard';
 import { createPortal } from 'react-dom';
 import { HelpCenter, HelpHomeCard, ArticleSuggestions, HelpView } from './HelpCenter';
@@ -90,7 +91,7 @@ type Availability = {
   onlineAgents?: { id: string; name: string; avatar?: string }[];
   headerAvatars?: { id: string; name: string; avatar?: string }[]; // Settings › Widget › Teammate avatars
   messenger?: Partial<MessengerAppearance>;
-  inputs?: { files: boolean; mic: boolean }; // Settings › Security › Attachments
+  inputs?: { files: boolean; mic: boolean; gifs?: boolean }; // Settings › Security › Attachments
   chatFlow?: LiveChatFlow | null;   // Settings › Chat flow (published), null when off
 };
 
@@ -181,6 +182,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [uploading, setUploading] = useState(false);
   // Files attached to the draft; sent together with the text when the customer presses Send
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
+  const [gifPicker, setGifPicker] = useState(false); // composer › GIF
   // True when the user clicked "Start New Chat" but hasn't sent a first message yet.
   // The actual ticket is created lazily on first send to avoid empty tickets.
   const [isPendingNewConv, setIsPendingNewConv] = useState(false);
@@ -1235,7 +1237,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [canDictate] = useState(dictationSupported);
   // Settings › Security › Attachments can turn off the paperclip (and pasting files)
   const canAttach = availability?.inputs?.files !== false;
-  useEffect(() => { dictation.cancel(); dictation.clearError(); }, [activeConv?.id, activeTab, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dictation.cancel(); dictation.clearError(); setGifPicker(false); }, [activeConv?.id, activeTab, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Bubble style helpers ─────────────────────────────────────────────────
   const senderBubbleStyle =
@@ -1801,6 +1803,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       </div>
                     )}
 
+                    {gifPicker && availability?.inputs?.gifs && (
+                      <MessengerGifPicker api={api} t={t} onClose={() => setGifPicker(false)} onPick={g => {
+                        setPendingAttachments(prev => [...prev, { name: g.title && g.title !== 'GIF' ? `${g.title.slice(0, 60)}.gif` : 'GIF', url: g.url, type: 'image' }]);
+                        setGifPicker(false);
+                        setTimeout(() => composerRef.current?.focus(), 0);
+                      }} />
+                    )}
                     <div
                       className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 transition-colors focus-within:border-[var(--composer-color)]"
                       style={{ ['--composer-color' as any]: themeColor }}
@@ -1850,6 +1859,17 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                             className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${dictation.listening ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
                           >
                             <Mic className={`w-[18px] h-[18px] ${dictation.listening ? 'animate-pulse' : ''}`} />
+                          </button>
+                        )}
+                        {availability?.inputs?.gifs && (
+                          <button
+                            onClick={() => setGifPicker(v => !v)}
+                            title={t('gif')}
+                            aria-label={t('searchGifs')}
+                            aria-pressed={gifPicker}
+                            className={`h-8 px-1.5 flex items-center justify-center rounded-lg transition-colors ${gifPicker ? 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                          >
+                            <span className="text-[11px] font-bold border-[1.5px] border-current rounded px-1 leading-[14px]">GIF</span>
                           </button>
                         )}
                         {(dictation.listening || dictation.errorCode) && (

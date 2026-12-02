@@ -1,0 +1,40 @@
+package com.helpdesk.sdk
+
+import kotlinx.serialization.Serializable
+
+/** A proactive message from Settings › Proactive messages (POST /api/messenger/outbound, platform "android"). */
+@Serializable
+data class HDOutbound(
+    val id: String,
+    val kind: String,                 // "chat", "banner" or "carousel"
+    val body: String = "",
+    val link: Link? = null,
+    val bannerStyle: String? = null,  // "info" or "promo"
+    val sender: Sender? = null,
+    val screens: List<HDCarouselScreen>? = null,
+) {
+    @Serializable data class Link(val label: String = "", val url: String)
+    @Serializable data class Sender(val name: String, val avatar: String? = null)
+}
+
+/** One full-screen card of a carousel. */
+@Serializable
+data class HDCarouselScreen(val title: String, val body: String = "", val imageUrl: String? = null, val button: Button? = null) {
+    @Serializable data class Button(val label: String, val url: String? = null)
+}
+
+/** GET /api/messenger/known-issues: "We're aware of…" notices on the home screen. */
+@Serializable
+data class HDKnownIssue(val id: String, val notice: String, val updatedAt: String) {
+    val instant get() = parseInstant(updatedAt)
+}
+
+/** GET /api/messenger/gifs */
+@Serializable
+internal data class HDGif(val id: String, val title: String = "GIF", val preview: String, val url: String)
+@Serializable
+internal data class HDGifResult(val enabled: Boolean? = null, val gifs: List<HDGif>? = null)
+
+/** A GIF (GIPHY or a .gif file): shown playing, not as a still picture. */
+val HDAttachment.isGif: Boolean
+    get() = isImage && (url.contains("giphy.com", ignoreCase = true) || url.substringBefore('?').endsWith(".gif", ignoreCase = true))

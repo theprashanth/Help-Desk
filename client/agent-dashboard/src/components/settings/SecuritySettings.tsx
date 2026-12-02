@@ -18,7 +18,7 @@ type Security = {
   sessionHours: number | null; google: { enabled: boolean; domains: string[] };
   yourIp: string; youHave2fa: boolean; teammatesWith2fa: number; teammates: number; googleConfigured: boolean;
 };
-type Attachments = { customerUploads: boolean; extraTypes: string[]; inputs: { files: boolean; mic: boolean }; standard: string[]; forbidden: string[] };
+type Attachments = { customerUploads: boolean; extraTypes: string[]; inputs: { files: boolean; mic: boolean; gifs?: boolean }; standard: string[]; forbidden: string[]; gifSearch?: boolean };
 type Draft = { require2fa: boolean; contactEmail: string; ipEnabled: boolean; ranges: string; sessionOn: boolean; sessionHours: number; googleEnabled: boolean; domains: string };
 
 const SESSION_CHOICES = [
@@ -61,7 +61,7 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
   const [sec, setSec] = useState<Security | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [att, setAtt] = useState<Attachments | null>(null);
-  const [attDraft, setAttDraft] = useState<{ customerUploads: boolean; extra: string; files: boolean; mic: boolean } | null>(null);
+  const [attDraft, setAttDraft] = useState<{ customerUploads: boolean; extra: string; files: boolean; mic: boolean; gifs: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -71,12 +71,12 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
   useEffect(() => {
     if (!isAdmin) return;
     api('/security').then((s: Security) => { setSec(s); setDraft(draftOf(s)); }).catch(e => setError(e.message));
-    api('/security/attachments').then((a: Attachments) => { setAtt(a); setAttDraft({ customerUploads: a.customerUploads, extra: a.extraTypes.join(', '), files: a.inputs.files, mic: a.inputs.mic }); }).catch(e => setError(e.message));
+    api('/security/attachments').then((a: Attachments) => { setAtt(a); setAttDraft({ customerUploads: a.customerUploads, extra: a.extraTypes.join(', '), files: a.inputs.files, mic: a.inputs.mic, gifs: a.inputs.gifs !== false }); }).catch(e => setError(e.message));
     api('/messenger/settings').then(m => setHealth({ enforced: !!m.identityVerification?.enforced, keys: m.identityVerification?.keys ?? (m.identityVerification?.secretConfigured ? 1 : 0), domains: (m.allowedDomains || []).length })).catch(() => {});
   }, [isAdmin, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const workspaceDirty = !!(sec && draft && JSON.stringify(draftOf(sec)) !== JSON.stringify(draft));
-  const attachmentsDirty = !!(att && attDraft && (att.customerUploads !== attDraft.customerUploads || att.extraTypes.join(', ') !== attDraft.extra.trim() || att.inputs.files !== attDraft.files || att.inputs.mic !== attDraft.mic));
+  const attachmentsDirty = !!(att && attDraft && (att.customerUploads !== attDraft.customerUploads || att.extraTypes.join(', ') !== attDraft.extra.trim() || att.inputs.files !== attDraft.files || att.inputs.mic !== attDraft.mic || (att.inputs.gifs !== false) !== attDraft.gifs));
   const dirty = tab === 'workspace' ? workspaceDirty : tab === 'attachments' ? attachmentsDirty : false;
 
   const flash = () => { setSaved(true); setTimeout(() => setSaved(false), 1800); };
@@ -93,9 +93,9 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
         setSec(s); setDraft(draftOf(s));
       } else if (tab === 'attachments' && attDraft) {
         const a: Attachments = await api('/security/attachments', { method: 'PUT', body: JSON.stringify({
-          customerUploads: attDraft.customerUploads, extraTypes: attDraft.extra, inputs: { files: attDraft.files, mic: attDraft.mic },
+          customerUploads: attDraft.customerUploads, extraTypes: attDraft.extra, inputs: { files: attDraft.files, mic: attDraft.mic, gifs: attDraft.gifs },
         }) });
-        setAtt(a); setAttDraft({ customerUploads: a.customerUploads, extra: a.extraTypes.join(', '), files: a.inputs.files, mic: a.inputs.mic });
+        setAtt(a); setAttDraft({ customerUploads: a.customerUploads, extra: a.extraTypes.join(', '), files: a.inputs.files, mic: a.inputs.mic, gifs: a.inputs.gifs !== false });
       }
       flash();
     } catch (e: any) { setError(e.message); }
@@ -230,6 +230,11 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
               <input type="checkbox" checked={attDraft.mic} onChange={e => setAttDraft({ ...attDraft, mic: e.target.checked })} />
               Mic (speech to text)
             </label>
+            <label className="flex items-center gap-2 text-[14px] text-ink cursor-pointer">
+              <input type="checkbox" checked={attDraft.gifs} onChange={e => setAttDraft({ ...attDraft, gifs: e.target.checked })} />
+              GIFs (search GIPHY)
+            </label>
+            {attDraft.gifs && att?.gifSearch === false && <p className="ic-help">GIF search needs a free GIPHY_API_KEY on the server; until then the GIF button stays hidden.</p>}
             {!attDraft.customerUploads && <p className="ic-help">The paperclip is hidden while customers can’t send attachments.</p>}
           </div>
           <div className="rounded-xl border border-line bg-surface p-3.5" aria-label="Preview">
@@ -237,6 +242,7 @@ export default function SecuritySettings({ onBack, tab, onTabChange, onOpenProfi
             <div className="flex items-center gap-3 text-muted">
               {attDraft.files && attDraft.customerUploads && <Paperclip className="w-[18px] h-[18px]" />}
               {attDraft.mic && <Mic className="w-[18px] h-[18px]" />}
+              {attDraft.gifs && <span className="text-[11px] font-bold border border-current rounded px-1 leading-4">GIF</span>}
               <span className="flex-1" />
               <Send className="w-[18px] h-[18px]" />
             </div>

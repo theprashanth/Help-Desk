@@ -111,7 +111,11 @@ data class HDHome(
 )
 
 @Serializable
-data class HDInputs(val files: Boolean? = null)
+data class HDInputs(
+    val files: Boolean? = null,
+    val mic: Boolean? = null,    // speech to text
+    val gifs: Boolean? = null,   // GIF search (also false when the server has no GIPHY key)
+)
 
 @Serializable
 data class HDFlowQuestion(val id: String, val type: String, val label: String, val placeholder: String? = null, val required: Boolean = false)

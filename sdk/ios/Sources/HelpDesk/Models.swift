@@ -103,6 +103,8 @@ public struct HDHome: Codable, Hashable, Sendable {
 /// Which Messenger inputs customers get (Settings › Security › Attachments).
 public struct HDInputs: Codable, Hashable, Sendable {
     public let files: Bool?
+    public let mic: Bool?    // speech to text
+    public let gifs: Bool?   // GIF search (also false when the server has no GIPHY key)
 }
 
 /// GET /api/workspace/public

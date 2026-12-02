@@ -128,7 +128,7 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
       replyTime: ws.replyTime || null,
       replyTimeNotice: ws.replyTimeNotice !== false,
       // Settings › Security › Attachments: which Messenger buttons customers get
-      messengerInputs: (() => { const p = attachmentPolicyOf(ws); return { files: p.customerUploads && p.inputs.files, mic: p.inputs.mic }; })(),
+      messengerInputs: (() => { const p = attachmentPolicyOf(ws); return { files: p.customerUploads && p.inputs.files, mic: p.inputs.mic, gifs: p.inputs.gifs !== false && !!process.env.GIPHY_API_KEY }; })(),
       officeHours: ws.officeHours || null,
       ...openStatus(ws),
       timezone: ws.timezone || ws.officeHours?.timezone || null,

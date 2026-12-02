@@ -13,6 +13,10 @@ struct ChatView: View {
     @State private var uploading = false
     @State private var error: String?
     @State private var photo: PhotosPickerItem?
+    @State private var showGifs = false
+    @StateObject private var dictation = Dictation()
+    /// The message box's text when the mic started: heard words go after it.
+    @State private var dictationBase = ""
     @FocusState private var focused: Bool
 
     private var theme: Theme { Theme(store.workspace, store.localizer) }
@@ -71,6 +75,10 @@ struct ChatView: View {
                         Text(theme.welcome.isEmpty ? theme.greeting : theme.welcome)
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity).padding(.bottom, 8)
+                        // A tapped proactive message: it opens the conversation; the reply starts it
+                        if conversationId == nil, let outbound = store.pendingOutbound {
+                            OutboundBubble(outbound: outbound, api: store.api, brand: theme.brandName)
+                        }
                         ForEach(messages) { m in
                             VStack(spacing: 12) {
                                 if joinedAt.contains(m.id) { JoinedLine(sender: m.sender, api: store.api, accent: theme.accent, l: l) }
@@ -117,7 +125,8 @@ struct ChatView: View {
         .task(id: conversationId) {
             guard let id = conversationId else {
                 // Chat flow on and nothing to ask: the bot starts the conversation with its menu
-                if store.workspace?.liveFlow != nil {
+                // (not when answering a proactive message: that conversation is with its teammate)
+                if store.workspace?.liveFlow != nil && store.pendingOutbound == nil {
                     do { conversationId = try await store.startChatFlow(answers: [:]).id } catch { self.error = error.localizedDescription }
                 } else {
                     focused = true
@@ -129,12 +138,38 @@ struct ChatView: View {
         }
         .onChange(of: messages.count) { _ in if let id = conversationId { store.markSeen(id) } }
         .onChange(of: photo) { item in if let item { Task { await attach(item) } } }
+        .onDisappear {
+            dictation.cancel()
+            // Left without replying: the proactive message isn't carried into the next new conversation
+            if conversationId == nil { store.pendingOutbound = nil }
+        }
+        .sheet(isPresented: $showGifs) {
+            GifPicker(store: store) { gif in
+                Task { await send(attachments: [HDAttachment(name: gif.title.isEmpty || gif.title == "GIF" ? "GIF" : "\(gif.title.prefix(60)).gif", url: gif.url, type: "image", size: nil)]) }
+            }
+        }
+    }
+
+    private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available }
+    private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true }
+
+    private func toggleMic() {
+        if !dictation.listening {
+            dictationBase = draft.isEmpty || draft.hasSuffix(" ") ? draft : draft + " "
+            dictation.onText = { heard in draft = dictationBase + heard }
+        }
+        dictation.toggle()
     }
 
     private var composer: some View {
         VStack(spacing: 6) {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if dictation.listening || dictation.errorKey != nil {
+                Text(dictation.listening ? l.t("listening") : l.t(dictation.errorKey ?? "micFailed"))
+                    .font(.footnote).foregroundStyle(dictation.errorKey != nil ? .red : .secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !pending.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -169,6 +204,27 @@ struct ChatView: View {
                         .disabled(uploading || botWaiting)
                         .accessibilityLabel("Attach a photo")
                     }
+                    if showGifButton {
+                        Button { showGifs = true } label: {
+                            Text(l.t("gif")).font(.system(size: 11, weight: .heavy)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 4).padding(.vertical, 2)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary, lineWidth: 1.5))
+                                .frame(width: 36, height: 36)
+                        }
+                        .disabled(botWaiting || sending)
+                        .accessibilityLabel(l.t("searchGifs"))
+                    }
+                    if showMic {
+                        Button(action: toggleMic) {
+                            Image(systemName: dictation.listening ? "mic.fill" : "mic").font(.system(size: 19))
+                                .foregroundStyle(dictation.listening ? Color.red : Color.secondary)
+                                .frame(width: 36, height: 36)
+                                .background(dictation.listening ? Color.red.opacity(0.12) : .clear, in: Circle())
+                        }
+                        .disabled(botWaiting)
+                        .accessibilityLabel(l.t("speak"))
+                        .accessibilityAddTraits(dictation.listening ? .isSelected : [])
+                    }
                     Spacer()
                     Button(action: { Task { await send() } }) {
                         Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(canSend ? .white : Color(uiColor: .tertiaryLabel))
@@ -192,12 +248,16 @@ struct ChatView: View {
         !botWaiting && !sending && !uploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
     }
 
-    private func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = pending
+    /// Send the message box, or just `attachments` (a picked GIF) leaving the typed text where it is.
+    private func send(attachments only: [HDAttachment]? = nil) async {
+        let text = only == nil ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let files = only ?? pending
         guard !text.isEmpty || !files.isEmpty else { return }
         sending = true; error = nil
-        draft = ""; pending = []
+        if only == nil {
+            dictation.cancel() // sent: stop listening, and late words don't start the next message
+            draft = ""; pending = []
+        }
         do {
             if let id = conversationId {
                 try await store.send(text: text, attachments: files, in: id)
@@ -207,7 +267,7 @@ struct ChatView: View {
             }
         } catch {
             self.error = error.localizedDescription
-            draft = text; pending = files
+            if only == nil { draft = text; pending = files }
         }
         sending = false
     }
@@ -272,7 +332,8 @@ struct MessageRow: View {
             }
             ForEach(message.attachments ?? [], id: \.url) { a in
                 if a.isImage, let url = api.absolute(a.url) {
-                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { ProgressView().frame(width: 160, height: 120) }
+                    // GIFs play (AsyncImage would show only their first frame)
+                    RemoteImage(url: url)
                         .frame(maxWidth: 240, maxHeight: 280)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 } else if let url = api.absolute(a.url) {
@@ -297,6 +358,30 @@ struct MessageRow: View {
     /// Replies may use **bold**, _italic_ and links.
     static func rich(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+/// The proactive message a new conversation answers, drawn like a teammate's reply.
+struct OutboundBubble: View {
+    let outbound: HDOutbound
+    let api: APIClient
+    let brand: String
+
+    var body: some View {
+        let name = outbound.sender?.name ?? brand
+        HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Avatar(name: name, url: api.absolute(outbound.sender?.avatar), size: 24, tint: Color(white: 0.1), filled: true)
+                    Text(name).font(.system(size: 15, weight: .medium))
+                }
+                Text(MessageRow.rich(outbound.body)).font(.system(size: 17)).lineSpacing(3)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+                        in: RoundedRectangle(cornerRadius: 22))
+            Spacer(minLength: 32)
+        }
     }
 }
 

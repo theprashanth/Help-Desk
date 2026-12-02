@@ -355,7 +355,7 @@ export async function deleteIdentityKey(req: AuthenticatedRequest, res: Response
 /** GET /api/security/attachments — any teammate. */
 export async function getAttachmentPolicy(req: AuthenticatedRequest, res: Response) {
   if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
-  return res.json({ ...attachmentPolicyOf(await loadWs(req)), standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS });
+  return res.json({ ...attachmentPolicyOf(await loadWs(req)), standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!process.env.GIPHY_API_KEY });
 }
 
 /** PUT /api/security/attachments — admins: { customerUploads?, extraTypes?, inputs? } */
@@ -381,8 +381,9 @@ export async function updateAttachmentPolicy(req: AuthenticatedRequest, res: Res
     if (typeof b.inputs !== 'object' || !b.inputs) return res.status(400).json({ error: 'inputs must be an object' });
     if (b.inputs.files !== undefined) next.inputs.files = !!b.inputs.files;
     if (b.inputs.mic !== undefined) next.inputs.mic = !!b.inputs.mic;
+    if (b.inputs.gifs !== undefined) next.inputs.gifs = !!b.inputs.gifs;
   }
   await saveWs(ws.id, { attachmentPolicy: next });
-  await logAudit(req, 'security.attachments', `Attachments: customer uploads ${next.customerUploads ? 'on' : 'off'}${next.extraTypes.length ? `, extra types ${next.extraTypes.join(' ')}` : ''}; Messenger buttons: files ${next.inputs.files ? 'on' : 'off'}, mic ${next.inputs.mic ? 'on' : 'off'}`);
-  return res.json({ ...next, standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS });
+  await logAudit(req, 'security.attachments', `Attachments: customer uploads ${next.customerUploads ? 'on' : 'off'}${next.extraTypes.length ? `, extra types ${next.extraTypes.join(' ')}` : ''}; Messenger buttons: files ${next.inputs.files ? 'on' : 'off'}, mic ${next.inputs.mic ? 'on' : 'off'}, GIFs ${next.inputs.gifs !== false ? 'on' : 'off'}`);
+  return res.json({ ...next, standard: STANDARD_UPLOAD_EXTENSIONS, forbidden: FORBIDDEN_UPLOAD_EXTENSIONS, gifSearch: !!process.env.GIPHY_API_KEY });
 }

@@ -1,5 +1,5 @@
 import { getChatFlow, saveChatFlowDraft, publishChatFlow, discardChatFlowDraft, startChatFlow, chatFlowAction, passToChatFlow } from '../controllers/chatFlow';
-import { searchGifs } from '../controllers/gifs';
+import { searchGifs, messengerGifs } from '../controllers/gifs';
 import { uploadMessengerLogo, importStyle } from '../controllers/messengerLook';
 import { getAssignment, updateAssignment } from '../controllers/assignment';
 import {
@@ -174,6 +174,7 @@ router.get('/messenger/identity-secret', authenticateJWT, getIdentitySecret);
 router.post('/messenger/identity-secret/rotate', authenticateJWT, rotateIdentitySecret);
 router.delete('/messenger/installations/:id', authenticateJWT, removeInstallation);
 router.post('/messenger/ping', publicWrites, requireKnownWorkspace, messengerPing);
+router.get('/messenger/gifs', publicWrites, requireKnownWorkspace, messengerGifs);  // public: customers' GIF picker
 router.post('/messenger/events', publicWrites, requireKnownWorkspace, logCustomerEvent); // public: mobile SDKs' logEvent
 router.post('/messenger/push-token', publicWrites, requireKnownWorkspace, registerCustomerPushToken); // public: iOS SDK device tokens
 router.get('/messenger/push', authenticateJWT, requireAdmin, getMobilePush);       // Settings › Messenger › Mobile

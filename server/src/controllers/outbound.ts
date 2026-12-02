@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { RecordRepository, StoredRecord } from '../repositories/records';
 import { logAudit } from '../services/audit';
-import { Customer, OutboundMessage } from '../../../shared/src/types';
+import { CarouselScreen, Customer, OutboundMessage, OutboundPlatform } from '../../../shared/src/types';
 
 /**
  * Proactive messages (Settings › Outbound): chat messages that pop up from the Messenger launcher,
@@ -15,45 +15,117 @@ type Receipt = StoredRecord & { messageId: string; customerId: string; openedAt?
 export const receiptsRepo = new RecordRepository<Receipt>('outbound_receipts', 'orc');
 
 const OPS = ['contains', 'equals', 'starts_with'];
+const KINDS = ['chat', 'banner', 'push', 'carousel'];
+const PLATFORMS: OutboundPlatform[] = ['web', 'ios', 'android'];
+/** Push notifications and carousels only exist in the apps. */
+const APP_ONLY = (kind: string) => kind === 'push' || kind === 'carousel';
+
+/** Where a message shows. Messages made before the apps could show them have no list: website only. */
+export function platformsOf(m: Pick<OutboundMessage, 'kind' | 'audience'>): OutboundPlatform[] {
+  const list = m.audience?.platforms?.length ? m.audience.platforms : (APP_ONLY(m.kind) ? ['ios', 'android'] as OutboundPlatform[] : ['web'] as OutboundPlatform[]);
+  return APP_ONLY(m.kind) ? list.filter(p => p !== 'web') : list;
+}
+
+/** A web link, or (where the app opens it) the app's own deep link such as myapp://orders. Never javascript: and friends. */
+function linkOk(url: string, allowApp: boolean): boolean {
+  if (/^https?:\/\/\S+$/i.test(url)) return true;
+  if (!allowApp) return false;
+  const scheme = url.match(/^([a-z][a-z0-9+.-]*):\/\/\S+$/i)?.[1]?.toLowerCase();
+  return !!scheme && !['javascript', 'data', 'file', 'vbscript', 'about', 'blob'].includes(scheme);
+}
+/** Carousel pictures: an https image, or one uploaded here (/uploads/…). */
+const imageOk = (url: string) => /^https:\/\/\S+$/i.test(url) || /^(https?:\/\/[^\s/]+)?\/uploads\/[\w.\-]+$/i.test(url);
+
+function cleanScreens(raw: unknown): { screens?: CarouselScreen[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: 'A carousel needs at least one screen' };
+  if (raw.length > 5) return { error: 'A carousel can have up to 5 screens' };
+  const screens: CarouselScreen[] = [];
+  for (const [i, x] of raw.entries()) {
+    const n = i + 1;
+    const title = String(x?.title ?? '').trim();
+    const body = String(x?.body ?? '').trim();
+    if (!title) return { error: `Screen ${n} needs a title` };
+    if (title.length > 80) return { error: `Screen ${n}: titles can be up to 80 characters` };
+    if (body.length > 600) return { error: `Screen ${n}: text can be up to 600 characters` };
+    const imageUrl = String(x?.imageUrl ?? '').trim();
+    if (imageUrl && !imageOk(imageUrl)) return { error: `Screen ${n}: the picture must be an https link or an upload` };
+    let button: CarouselScreen['button'];
+    const label = String(x?.button?.label ?? '').trim();
+    const url = String(x?.button?.url ?? '').trim();
+    if (label || url) {
+      if (!label) return { error: `Screen ${n}: the button needs a label` };
+      if (label.length > 30) return { error: `Screen ${n}: button labels can be up to 30 characters` };
+      if (url && !linkOk(url, true)) return { error: `Screen ${n}: the button's link must start with https:// or your app's scheme (myapp://)` };
+      button = { label, ...(url ? { url } : {}) };
+    }
+    screens.push({ title, body, ...(imageUrl ? { imageUrl } : {}), ...(button ? { button } : {}) });
+  }
+  return { screens };
+}
 
 async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<OutboundMessage, 'id'>; error?: string }> {
   const name = b.name !== undefined ? String(b.name).trim() : cur?.name;
   if (!name) return { error: 'Give the message a name' };
   const kind = b.kind ?? cur?.kind ?? 'chat';
-  if (!['chat', 'banner'].includes(kind)) return { error: 'kind must be chat or banner' };
+  if (!KINDS.includes(kind)) return { error: 'kind must be chat, banner, push or carousel' };
   const body = b.body !== undefined ? String(b.body).trim() : cur?.body || '';
-  if (!body) return { error: 'Write the message' };
-  if (body.length > (kind === 'banner' ? 300 : 2000)) return { error: kind === 'banner' ? 'Banners can be up to 300 characters' : 'Messages can be up to 2000 characters' };
+  if (kind !== 'carousel' && !body) return { error: 'Write the message' };
+  const maxBody = kind === 'banner' ? 300 : kind === 'push' ? 240 : 2000;
+  if (body.length > maxBody) return { error: kind === 'banner' ? 'Banners can be up to 300 characters' : kind === 'push' ? 'Push notifications can be up to 240 characters' : 'Messages can be up to 2000 characters' };
+  const title = b.title !== undefined ? String(b.title || '').trim() : cur?.title || '';
+  if (title.length > 60) return { error: 'Titles can be up to 60 characters' };
   let senderId = b.senderId !== undefined ? b.senderId || undefined : cur?.senderId;
   if (kind === 'chat' && senderId && !(await RepositoryFactory.getUserRepository().findById(senderId))) return { error: 'That teammate no longer exists' };
   let link = b.link !== undefined ? b.link : cur?.link;
   if (link) {
     const label = String(link.label || '').trim().slice(0, 40);
     const url = String(link.url || '').trim();
-    if (!label && !url) link = undefined;
-    else if (!label || !/^https?:\/\/\S+$/i.test(url)) return { error: 'A button needs a label and a link starting with https://' };
+    if (kind === 'push') {
+      if (!url) link = undefined;
+      else if (!linkOk(url, true)) return { error: 'The link must start with https:// or your app\'s scheme (myapp://)' };
+      else link = { label: '', url };
+    } else if (!label && !url) link = undefined;
+    else if (!label || !linkOk(url, platformsOf({ kind, audience: b.audience ?? cur?.audience ?? { people: 'everyone' } }).every(p => p !== 'web'))) return { error: 'A button needs a label and a link starting with https://' };
     else link = { label, url };
+  }
+  let screens: CarouselScreen[] | undefined;
+  if (kind === 'carousel') {
+    const r = cleanScreens(b.screens !== undefined ? b.screens : cur?.screens);
+    if (r.error) return { error: r.error };
+    screens = r.screens;
   }
   const a = b.audience ?? cur?.audience ?? { people: 'everyone' };
   if (!['everyone', 'leads', 'users'].includes(a.people)) return { error: 'Audience must be everyone, leads or users' };
-  let pageUrl = a.pageUrl && String(a.pageUrl.value || '').trim() ? { op: a.pageUrl.op, value: String(a.pageUrl.value).trim().slice(0, 300) } : undefined;
+  let platforms: OutboundPlatform[] | undefined;
+  if (a.platforms !== undefined) {
+    if (!Array.isArray(a.platforms) || a.platforms.some((p: unknown) => !PLATFORMS.includes(p as OutboundPlatform))) return { error: 'Show on must be web, ios and/or android' };
+    platforms = PLATFORMS.filter(p => a.platforms.includes(p));
+    if (APP_ONLY(kind) && platforms.includes('web')) return { error: `${kind === 'push' ? 'Push notifications' : 'Carousels'} only show in the iOS and Android apps` };
+    if (!platforms.length) return { error: 'Choose where the message shows' };
+  }
+  const shown = platformsOf({ kind, audience: { people: a.people, platforms } });
+  let pageUrl = shown.includes('web') && a.pageUrl && String(a.pageUrl.value || '').trim() ? { op: a.pageUrl.op, value: String(a.pageUrl.value).trim().slice(0, 300) } : undefined;
   if (pageUrl && !OPS.includes(pageUrl.op)) return { error: 'Page rule must be contains, equals or starts_with' };
   const attribute = a.attribute && String(a.attribute.key || '').trim() ? { key: String(a.attribute.key).trim(), value: String(a.attribute.value ?? '').trim() } : undefined;
   if (attribute) {
     const defs = (await RepositoryFactory.getWorkspaceRepository().findById((await import('../context/tenant.context')).getActiveWorkspaceId()))?.customerAttributes || [];
     if (!defs.some(d => d.key === attribute.key)) return { error: 'Unknown attribute in the audience' };
   }
-  const frequency = b.frequency ?? cur?.frequency ?? 'once';
+  // Push notifications go out once; a carousel shows once per person
+  const frequency = APP_ONLY(kind) ? 'once' : b.frequency ?? cur?.frequency ?? 'once';
   if (!['once', 'every_page'].includes(frequency)) return { error: 'frequency must be once or every_page' };
   const state = b.state ?? cur?.state ?? 'paused';
   if (!['live', 'paused'].includes(state)) return { error: 'state must be live or paused' };
   return {
     value: {
-      name: name.slice(0, 80), kind, body, ...(kind === 'chat' && senderId ? { senderId } : {}),
-      ...(kind === 'banner' && link ? { link } : {}),
+      name: name.slice(0, 80), kind, body, ...(kind === 'push' && title ? { title } : {}),
+      ...(kind === 'chat' && senderId ? { senderId } : {}),
+      ...((kind === 'banner' || kind === 'push') && link ? { link } : {}),
       ...(kind === 'banner' ? { bannerStyle: (b.bannerStyle ?? cur?.bannerStyle) === 'promo' ? 'promo' as const : 'info' as const } : {}),
-      audience: { people: a.people, ...(pageUrl ? { pageUrl } : {}), ...(attribute ? { attribute } : {}) },
-      frequency, state, stats: cur?.stats || { sent: 0, opened: 0, replied: 0, dismissed: 0 },
+      ...(screens ? { screens } : {}),
+      audience: { people: a.people, ...(platforms ? { platforms } : cur?.audience?.platforms && cur.kind === kind ? { platforms: cur.audience.platforms } : {}), ...(pageUrl ? { pageUrl } : {}), ...(attribute ? { attribute } : {}) },
+      frequency, state, ...(cur?.sentAt ? { sentAt: cur.sentAt } : {}),
+      stats: cur?.stats || { sent: 0, opened: 0, replied: 0, dismissed: 0 },
     },
   };
 }
@@ -66,7 +138,7 @@ export async function createOutbound(req: AuthenticatedRequest, res: Response) {
   if (error || !value) return res.status(400).json({ error });
   const m = await outboundRepo.create(value);
   await logAudit(req, 'outbound.created', `Created the ${m.kind} message “${m.name}”${m.state === 'live' ? ' (live)' : ''}`, { target: m.name });
-  return res.status(201).json(m);
+  return res.status(201).json(await sendIfPushGoesLive(req, m));
 }
 export async function updateOutbound(req: AuthenticatedRequest, res: Response) {
   const cur = await outboundRepo.get(req.params.id);
@@ -75,7 +147,7 @@ export async function updateOutbound(req: AuthenticatedRequest, res: Response) {
   if (error || !value) return res.status(400).json({ error });
   const m = await outboundRepo.update(cur.id, value);
   if (cur.state !== value.state) await logAudit(req, 'outbound.state', `${value.state === 'live' ? 'Set live' : 'Paused'} the message “${value.name}”`, { target: value.name });
-  return res.json(m);
+  return res.json(m ? await sendIfPushGoesLive(req, m) : m);
 }
 export async function deleteOutbound(req: AuthenticatedRequest, res: Response) {
   const cur = await outboundRepo.get(req.params.id);
@@ -97,11 +169,13 @@ function pageMatches(rule: OutboundMessage['audience']['pageUrl'], url: string):
   return u.includes(v);
 }
 
-function audienceMatches(m: OutboundMessage, customer: Customer | null, url: string): boolean {
+/** Does this person fit the audience? `url` is the website page; the apps have none (page rules are website-only). */
+function audienceMatches(m: OutboundMessage, customer: Customer | null, platform: OutboundPlatform, url: string): boolean {
+  if (!platformsOf(m).includes(platform)) return false;
   const isUser = !!(customer?.email || customer?.externalId);
   if (m.audience.people === 'users' && !isUser) return false;
   if (m.audience.people === 'leads' && isUser) return false;
-  if (!pageMatches(m.audience.pageUrl, url)) return false;
+  if (platform === 'web' && !pageMatches(m.audience.pageUrl, url)) return false;
   if (m.audience.attribute) {
     const v = customer?.attributes?.[m.audience.attribute.key];
     if (v === undefined || String(v).toLowerCase() !== m.audience.attribute.value.toLowerCase()) return false;
@@ -117,19 +191,24 @@ async function bumpStat(id: string, key: keyof NonNullable<OutboundMessage['stat
   await outboundRepo.update(id, { stats });
 }
 
-/** POST /api/messenger/outbound { customerId, url } → the live messages this person should see now. */
+/**
+ * POST /api/messenger/outbound { customerId, url, platform? } → the live messages this person should see now.
+ * platform: 'web' (default, the website Messenger), 'ios' or 'android' (the SDKs, which also get carousels).
+ */
 export async function matchOutbound(req: AuthenticatedRequest, res: Response) {
   const customerId = typeof req.body?.customerId === 'string' ? req.body.customerId.slice(0, 100) : '';
   const url = typeof req.body?.url === 'string' ? req.body.url.slice(0, 2000) : '';
+  const platform: OutboundPlatform = req.body?.platform === 'ios' || req.body?.platform === 'android' ? req.body.platform : 'web';
   if (!customerId) return res.json([]);
-  const live = (await outboundRepo.list()).filter(m => m.state === 'live');
+  // Push notifications are sent, never fetched; carousels only show in the apps
+  const live = (await outboundRepo.list()).filter(m => m.state === 'live' && m.kind !== 'push' && (m.kind !== 'carousel' || platform !== 'web'));
   if (!live.length) return res.json([]);
   const customer = await RepositoryFactory.getCustomerRepository().findById(customerId);
   if (customer?.blocked) return res.json([]);
   const mine = (await receiptsRepo.list()).filter(r => r.customerId === customerId);
   const out = [];
   for (const m of live) {
-    if (!audienceMatches(m, customer, url)) continue;
+    if (!audienceMatches(m, customer, platform, url)) continue;
     const r = mine.find(x => x.messageId === m.id);
     if (r?.dismissedAt || r?.repliedAt) continue;
     if (r && m.frequency === 'once' && (m.kind === 'chat' ? r.openedAt : true)) continue;
@@ -138,6 +217,7 @@ export async function matchOutbound(req: AuthenticatedRequest, res: Response) {
     out.push({
       id: m.id, kind: m.kind, body: m.body, link: m.link, bannerStyle: m.bannerStyle || 'info',
       sender: sender ? { name: sender.name, avatar: sender.avatar } : null,
+      ...(m.kind === 'carousel' ? { screens: m.screens || [] } : {}),
     });
   }
   return res.json(out.slice(0, 3));
@@ -166,7 +246,10 @@ export async function outboundForReply(id: unknown, customerId: string): Promise
   const r = (await receiptsRepo.list()).find(x => x.messageId === id && x.customerId === customerId);
   if (!r) return null; // only someone it was shown to can reply to it
   const sender = m.senderId ? await RepositoryFactory.getUserRepository().findById(m.senderId) : null;
-  return { message: m, senderName: sender?.name || 'Team', senderId: sender?.id || 'bot', senderAvatar: sender?.avatar };
+  // No teammate chosen: it comes from the team, by the name customers see (as the Messenger showed it)
+  const ws = sender ? null : await RepositoryFactory.getWorkspaceRepository().findById((await import('../context/tenant.context')).getActiveWorkspaceId());
+  const team = ws?.customerFacingName?.trim() || ws?.name || 'Team';
+  return { message: m, senderName: sender?.name || team, senderId: sender?.id || 'bot', senderAvatar: sender?.avatar };
 }
 export async function markOutboundReplied(id: string, customerId: string, conversationId: string) {
   const r = (await receiptsRepo.list()).find(x => x.messageId === id && x.customerId === customerId);
@@ -174,4 +257,51 @@ export async function markOutboundReplied(id: string, customerId: string, conver
     await receiptsRepo.update(r.id, { repliedAt: new Date().toISOString(), conversationId });
     await bumpStat(id, 'replied');
   }
+}
+
+// ── Push campaigns (mobile) ───────────────────────────────────────────────
+
+/** A push message was just created or set live and hasn't gone out: send it now, in the background. */
+async function sendIfPushGoesLive(req: AuthenticatedRequest, m: OutboundMessage): Promise<OutboundMessage> {
+  if (m.kind !== 'push' || m.state !== 'live' || m.sentAt) return m;
+  const sentAt = new Date().toISOString();
+  const marked = (await outboundRepo.update(m.id, { sentAt })) || { ...m, sentAt };
+  const who = req.user?.id;
+  setImmediate(async () => {
+    try {
+      const n = await sendPushCampaign(marked);
+      await logAudit(req, 'outbound.sent', `Sent the push notification “${m.name}” to ${n} ${n === 1 ? 'person' : 'people'}`, { target: m.name });
+    } catch (err: any) {
+      console.error(`[outbound push] “${m.name}” (by ${who}) failed:`, err?.message || err);
+    }
+  });
+  return marked;
+}
+
+/** Send a push campaign to everyone in its audience who has the app with notifications on. Returns how many people got it. */
+export async function sendPushCampaign(m: OutboundMessage): Promise<number> {
+  const { customerDevicesRepo, pushToCustomer } = await import('../services/customerPush');
+  const ws = await RepositoryFactory.getWorkspaceRepository().findById((await import('../context/tenant.context')).getActiveWorkspaceId());
+  if (!ws) return 0;
+  const platforms = platformsOf(m);
+  const devices = (await customerDevicesRepo.list()).filter(d => platforms.includes(d.platform || 'ios'));
+  const already = new Set((await receiptsRepo.list()).filter(r => r.messageId === m.id).map(r => r.customerId));
+  const customers = RepositoryFactory.getCustomerRepository();
+  const title = m.title?.trim() || ws.customerFacingName?.trim() || ws.name;
+  let people = 0;
+  for (const customerId of new Set(devices.map(d => d.customerId))) {
+    if (already.has(customerId)) continue;
+    const customer = await customers.findById(customerId);
+    if (!customer || customer.blocked) continue;
+    const mine = devices.filter(d => d.customerId === customerId);
+    if (!mine.some(d => audienceMatches(m, customer, (d.platform || 'ios') as OutboundPlatform, ''))) continue;
+    const data: Record<string, string> = { outboundId: m.id, ...(m.link?.url ? { url: m.link.url } : {}) };
+    const delivered = await pushToCustomer(ws, customerId, { title, body: m.body }, data, platforms.filter(p => p !== 'web') as ('ios' | 'android')[]);
+    if (delivered > 0) {
+      await receiptsRepo.create({ messageId: m.id, customerId });
+      await bumpStat(m.id, 'sent');
+      people++;
+    }
+  }
+  return people;
 }
