@@ -142,6 +142,9 @@ function cell(r: Row, id: ColumnId): React.ReactNode {
     case 'browser': return r.browser || dash;
     case 'os': return r.os || dash;
     case 'platform': return r.platform || dash;
+    case 'device': return r.device || dash;
+    case 'appVersion': return r.appVersion || dash;
+    case 'sdkVersion': return r.sdkVersion || dash;
     case 'externalId': return r.externalId || dash;
     default: {
       if (id.startsWith('attr.')) {
@@ -619,10 +622,24 @@ const ContactDetail: React.FC<{
               {c.externalId && <InfoRow label="User id" value={c.externalId} />}
               <InfoRow label="Contact id" value={c.id} />
               {c.session?.country && <InfoRow label="Country" value={c.session.country} />}
-              {(c.session?.browser || c.session?.os) && <InfoRow label="Device" value={[c.session.browser, c.session.os].filter(Boolean).join(' · ')} />}
+              {c.session?.appVersion || c.session?.platform === 'ios' || c.session?.platform === 'android'
+                ? <InfoRow label="Device" value={[c.session.device, c.session.os].filter(Boolean).join(' · ') || '—'} />
+                : (c.session?.browser || c.session?.os) && <InfoRow label="Device" value={[c.session.browser, c.session.os].filter(Boolean).join(' · ')} />}
+              {c.session?.appVersion && <InfoRow label="App version" value={c.session.appVersion} />}
+              {c.session?.sdkVersion && <InfoRow label="SDK version" value={c.session.sdkVersion} />}
               <InfoRow label="First seen" value={c.session?.firstSeen ? new Date(c.session.firstSeen).toLocaleString() : '—'} />
               <InfoRow label="Last seen" value={c.session?.lastSeen ? new Date(c.session.lastSeen).toLocaleString() : '—'} />
             </section>
+
+            {/* Things your app logged with the mobile SDKs' logEvent, most recent first */}
+            {!!c.events && Object.keys(c.events).length > 0 && (
+              <section className="flex flex-col gap-1">
+                <h3 className="text-[13px] font-semibold text-ink mb-1">Events</h3>
+                {Object.entries(c.events).sort((x, y) => y[1].last.localeCompare(x[1].last)).slice(0, 20).map(([name, e]) => (
+                  <InfoRow key={name} label={name} value={`${e.count}× · last ${new Date(e.last).toLocaleString()}`} />
+                ))}
+              </section>
+            )}
 
             <section className="ic-card p-4">
               <h2 className="text-[14px] font-semibold text-ink mb-2 flex items-center gap-2"><Building2 className="w-4 h-4 text-muted" /> Company and attributes</h2>

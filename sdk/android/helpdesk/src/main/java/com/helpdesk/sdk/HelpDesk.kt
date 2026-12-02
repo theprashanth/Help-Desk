@@ -59,13 +59,29 @@ object HelpDesk {
     @JvmStatic
     fun loginUnidentifiedUser() { requireSetup()?.login(null) }
 
-    /** Update the signed-in user's name, email or phone. */
+    /**
+     * Update the signed-in user's name, email or phone, and/or custom attributes.
+     *
+     * Attributes work for signed-in users and anonymous visitors. Values are text, numbers or true/false, and only
+     * attributes set up in the dashboard (Settings › People data) are kept, e.g.
+     * `HelpDesk.updateUser(attributes = mapOf("plan" to "pro", "seats" to 5))`.
+     */
     @JvmStatic
-    fun updateUser(email: String? = null, name: String? = null, phone: String? = null) {
+    @JvmOverloads
+    fun updateUser(email: String? = null, name: String? = null, phone: String? = null, attributes: Map<String, Any?>? = null) {
         val s = requireSetup() ?: return
+        if (!attributes.isNullOrEmpty()) s.updateAttributes(attributes)
+        if (email == null && name == null && phone == null) return
         val u = s.user ?: return
         s.login(u.copy(email = email ?: u.email, name = name ?: u.name, phone = phone ?: u.phone))
     }
+
+    /**
+     * Record that something happened in your app, e.g. `HelpDesk.logEvent("checkout_failed")`. The contact in the
+     * dashboard shows each event's count and when it last happened.
+     */
+    @JvmStatic
+    fun logEvent(name: String) { requireSetup()?.logEvent(name) }
 
     /** Someone signed out: forget them on this device and start over as a new visitor. */
     @JvmStatic

@@ -5,6 +5,26 @@ import UIKit
 /// A signed-in user of your app. `userId` is your own id for them; `userHash` is the HMAC-SHA256 of
 /// `userId` made on your server with a key from Settings › Security › Messenger (required when
 /// identity verification is enforced).
+/// A custom attribute value: text, a number or true/false. Literals work: `["plan": "pro", "seats": 5, "trial": false]`.
+public enum HelpDeskAttributeValue: Encodable, Sendable, Equatable,
+    ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral {
+    case text(String), number(Double), bool(Bool)
+
+    public init(stringLiteral value: String) { self = .text(value) }
+    public init(integerLiteral value: Int) { self = .number(Double(value)) }
+    public init(floatLiteral value: Double) { self = .number(value) }
+    public init(booleanLiteral value: Bool) { self = .bool(value) }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .text(let s): try c.encode(s)
+        case .number(let n): try c.encode(n)
+        case .bool(let b): try c.encode(b)
+        }
+    }
+}
+
 public struct HelpDeskUser: Sendable, Equatable {
     public var userId: String
     public var email: String?
@@ -64,13 +84,25 @@ public enum HelpDesk {
         requireSetup()?.login(nil)
     }
 
-    /// Update the signed-in user's name, email or phone.
-    public static func updateUser(email: String? = nil, name: String? = nil, phone: String? = nil) {
-        guard let store = requireSetup(), var user = store.user else { return }
+    /// Update the signed-in user's name, email or phone, and/or custom attributes.
+    ///
+    /// Attributes work for signed-in users and anonymous visitors. Only attributes set up in the dashboard
+    /// (Settings › People data) are kept, e.g. `HelpDesk.updateUser(attributes: ["plan": "pro", "seats": 5])`.
+    public static func updateUser(email: String? = nil, name: String? = nil, phone: String? = nil,
+                                  attributes: [String: HelpDeskAttributeValue]? = nil) {
+        guard let store = requireSetup() else { return }
+        if let attributes, !attributes.isEmpty { store.updateAttributes(attributes) }
+        guard email != nil || name != nil || phone != nil, var user = store.user else { return }
         if let email { user.email = email }
         if let name { user.name = name }
         if let phone { user.phone = phone }
         store.login(user)
+    }
+
+    /// Record that something happened in your app, e.g. `HelpDesk.logEvent("checkout_failed")`. The contact
+    /// in the dashboard shows each event's count and when it last happened.
+    public static func logEvent(_ name: String) {
+        requireSetup()?.logEvent(name)
     }
 
     /// Someone signed out of your app: forget them on this device and start over as a new visitor.

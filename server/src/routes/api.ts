@@ -50,7 +50,7 @@ import { getStateCounts, bulkUpdate } from '../controllers/bulk';
 import { searchConversations } from '../controllers/search';
 import {
   requireKnownWorkspace, getMessengerSettings, updateMessengerSettings, getIdentitySecret,
-  rotateIdentitySecret, removeInstallation, messengerPing, myConversations, knownIssues, messengerI18n
+  rotateIdentitySecret, removeInstallation, messengerPing, myConversations, knownIssues, messengerI18n, logCustomerEvent
 } from '../controllers/messenger';
 
 const router = Router();
@@ -174,6 +174,7 @@ router.get('/messenger/identity-secret', authenticateJWT, getIdentitySecret);
 router.post('/messenger/identity-secret/rotate', authenticateJWT, rotateIdentitySecret);
 router.delete('/messenger/installations/:id', authenticateJWT, removeInstallation);
 router.post('/messenger/ping', publicWrites, requireKnownWorkspace, messengerPing);
+router.post('/messenger/events', publicWrites, requireKnownWorkspace, logCustomerEvent); // public: mobile SDKs' logEvent
 router.post('/messenger/push-token', publicWrites, requireKnownWorkspace, registerCustomerPushToken); // public: iOS SDK device tokens
 router.get('/messenger/push', authenticateJWT, requireAdmin, getMobilePush);       // Settings › Messenger › Mobile
 router.put('/messenger/push', authenticateJWT, requireAdmin, saveMobilePush);

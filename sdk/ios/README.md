@@ -94,7 +94,8 @@ Debug builds register with Apple's sandbox, and App Store or TestFlight builds w
 | `HelpDesk.setup(appId:server:)` | Start the SDK. Call once at launch. |
 | `HelpDesk.loginUser(_:)` | Sign in a user (your user id, plus optional email, name, phone and userHash). |
 | `HelpDesk.loginUnidentifiedUser()` | Continue without a signed-in user (the default). |
-| `HelpDesk.updateUser(email:name:phone:)` | Change the signed-in user's details. |
+| `HelpDesk.updateUser(email:name:phone:attributes:)` | Change the signed-in user's details, and/or set custom attributes, e.g. `HelpDesk.updateUser(attributes: ["plan": "pro", "seats": 5])`. Attributes also work for anonymous visitors; only ones set up in Settings › People data are kept. |
+| `HelpDesk.logEvent(_:)` | Record that something happened, e.g. `HelpDesk.logEvent("checkout_failed")`. The contact shows each event's count and last time. |
 | `HelpDesk.logout()` | Forget this person on this device. |
 | `HelpDesk.present()` / `present(from:)` | Open the Messenger. |
 | `HelpDesk.messengerViewController()` | The Messenger as a view controller, to present or embed yourself. |

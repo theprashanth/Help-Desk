@@ -143,7 +143,7 @@ export async function removeInstallation(req: AuthenticatedRequest, res: Respons
 export async function messengerPing(req: AuthenticatedRequest, res: Response) {
   const ws = await RepositoryFactory.getWorkspaceRepository().findById(wsIdOf(req));
   if (!ws) return res.status(404).json({ error: 'Unknown app id' });
-  const { host, url, kind, platform, userId, userHash, customerId, name, email, phone } = req.body || {};
+  const { host, url, kind, platform, userId, userHash, customerId, name, email, phone, attributes } = req.body || {};
   // Mobile SDKs report the device: { os: "iOS 18.1", model: "iPhone 16 Pro", appVersion: "2.4.1 (118)", sdkVersion: "ios 0.1.0" }
   const rawDevice = req.body?.device && typeof req.body.device === 'object' ? req.body.device : {};
   const devStr = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -187,6 +187,11 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
         const now = new Date();
         const last = c.session?.lastSeen ? Date.parse(c.session.lastSeen) : 0;
         const newVisit = !last || now.getTime() - last > 30 * 60_000;
+        // Custom attributes your app sent (mobile SDKs: updateUser(attributes:)); only ones set up in Settings › People data
+        if (attributes && typeof attributes === 'object' && !Array.isArray(attributes)) {
+          const next = await appAttributes(ws, attributes, c.attributes || {});
+          if (JSON.stringify(next) !== JSON.stringify(c.attributes || {})) await custRepo.update(c.id, { attributes: next });
+        }
         const deviceChanged = (Object.keys(device) as (keyof typeof device)[]).some(k => (c.session as any)?.[k] !== device[k]);
         if (newVisit || now.getTime() - last > 60_000 || deviceChanged) {
           await custRepo.update(c.id, { session: {
@@ -210,6 +215,44 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
     verified: identity === 'verified',
   });
   return res.json({ allowed: true, identity, enforced: ident.identityRequired(ws), ...(canonicalId ? { customerId: canonicalId } : {}), ...(known ? { known } : {}) });
+}
+
+/**
+ * Custom attributes from your app: keys that aren't set up in Settings › People data (or are archived), and
+ * values of the wrong type, are skipped rather than failing the whole update.
+ */
+async function appAttributes(ws: Workspace, input: Record<string, unknown>, current: Record<string, any>) {
+  const { cleanAttributeValues } = await import('./org');
+  const defs = ws.customerAttributes || [];
+  let out = { ...current };
+  for (const [key, value] of Object.entries(input).slice(0, 50)) {
+    if (!defs.some(d => d.key === key && !d.archived)) continue;
+    const r = await cleanAttributeValues({ [key]: value }, out);
+    if (r.value) out = r.value;
+  }
+  return out;
+}
+
+const MAX_EVENT_KINDS = 100;
+/**
+ * POST /messenger/events  (public, mobile SDKs: logEvent) — { customerId, name }. Keeps, per contact and event
+ * name, how many times it happened and when first and last, e.g. "checkout_failed".
+ */
+export async function logCustomerEvent(req: AuthenticatedRequest, res: Response) {
+  const { customerId, name } = req.body || {};
+  const event = typeof name === 'string' ? name.trim().slice(0, 60) : '';
+  if (!event || !/^[\w .:/-]+$/.test(event)) return res.status(400).json({ error: 'Event names use letters, numbers, spaces and _ . : / -' });
+  if (typeof customerId !== 'string' || !customerId) return res.status(400).json({ error: 'customerId is required' });
+  const repo = RepositoryFactory.getCustomerRepository();
+  const c = await repo.findById(customerId);
+  if (!c) return res.status(404).json({ error: 'Unknown customer' });
+  const events = { ...(c.events || {}) };
+  const now = new Date().toISOString();
+  const prev = events[event];
+  if (!prev && Object.keys(events).length >= MAX_EVENT_KINDS) return res.json({ ok: false, reason: 'too many event names' });
+  events[event] = { count: (prev?.count || 0) + 1, first: prev?.first || now, last: now };
+  await repo.update(c.id, { events });
+  res.json({ ok: true });
 }
 
 // ── Messenger (public): this visitor's conversations, known issues, translated text ──
