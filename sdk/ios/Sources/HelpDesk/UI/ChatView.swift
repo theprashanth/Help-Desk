@@ -406,11 +406,13 @@ struct JoinedLine: View {
 }
 
 extension UIColor {
-    /// Perceived brightness above the middle.
+    /// Light enough for dark text: relative luminance above 0.6, the same rule as the Android SDK
+    /// (so amber or orange bubbles get white text on both).
     var isLight: Bool {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
+        func linear(_ c: CGFloat) -> CGFloat { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)) > 0.6
     }
 }
 
