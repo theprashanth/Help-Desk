@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.helpdesk.sdk.HDMessage
 import com.helpdesk.sdk.HDOutbound
 import com.helpdesk.sdk.HelpDesk
@@ -79,15 +80,27 @@ internal class InAppBanner(private val app: Application, private val store: Mess
     private var top: WeakReference<ComposeView>? = null
     private var bottomIsOutbound = false
     private var hideJob: Job? = null
+    /** A teammate's reply still waiting to be seen: stays (and follows the app from screen to screen) until it's opened or swiped away. */
+    private var waitingReply: HDMessage? = null
     private var started = 0
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
 
-    fun start() {
+    internal val currentActivity: Activity? get() = current?.get()
+
+    fun start(showing: Activity? = null) {
+        if (showing != null && !showing.isFinishing) current = WeakReference(showing)
         app.registerActivityLifecycleCallbacks(this)
         scope.launch { store.banner.collect { msg -> if (msg != null) showReply(msg) } }
         scope.launch { store.outboundChat.collect { showOutboundChat(it) } }
         scope.launch { store.outboundBanner.collect { showTopBanner(it) } }
         scope.launch { store.carousel.collect { if (it != null) showCarousel() } }
+        // HelpDesk.setInAppMessageVisibility: hidden on some screens, back when the app shows them again
+        scope.launch {
+            HelpDesk.inAppVisible.collect { visible ->
+                if (!visible) { removeBottom(); removeTop() }
+                else { showWaitingBottom(); showTopBanner(store.outboundBanner.value); if (store.carousel.value != null) showCarousel() }
+            }
+        }
     }
 
     fun stop() {
@@ -97,34 +110,37 @@ internal class InAppBanner(private val app: Application, private val store: Mess
 
     private fun hostActivity(): Activity? {
         val a = current?.get() ?: return null
-        return if (a is MessengerActivity || a is CarouselActivity || store.messengerVisible || a.isFinishing) null else a
+        return if (a is MessengerActivity || a is CarouselActivity || store.messengerVisible || !HelpDesk.inAppVisible.value || a.isFinishing) null else a
     }
 
     // ── Bottom card ──
 
     private fun showReply(msg: HDMessage) {
         store.banner.value = null
+        if (store.messengerVisible) return
+        waitingReply = msg
+        showWaitingBottom()
+    }
+
+    /** What belongs at the bottom now: a waiting reply first, else a proactive message. */
+    private fun showWaitingBottom() {
+        val msg = waitingReply ?: return showOutboundChat(store.outboundChat.value)
         val activity = hostActivity() ?: return
         val theme = MessengerTheme(store.workspace.value, store.localizer)
         addBottom(activity) { remove ->
             Card(name = msg.sender.name, avatar = msg.sender.avatar, text = msg.content.ifBlank { "📎" },
                 detail = "${msg.sender.name} • ${timeLabel(msg.instant, store.localizer)}", accent = theme.accent, showsClose = false,
-                onTap = { remove(); store.openRequest.value = msg.conversationId; HelpDesk.present(activity) },
-                onDismiss = { remove() })
+                onTap = { waitingReply = null; remove(); store.openRequest.value = msg.conversationId; HelpDesk.present(activity) },
+                // Swiped away: a proactive message that was waiting under it comes back
+                onDismiss = { waitingReply = null; remove(); scope.launch { delay(400); showOutboundChat(store.outboundChat.value) } })
         }
         bottomIsOutbound = false
-        hideJob = scope.launch {
-            delay(12_000)
-            removeBottom()
-            // A proactive message that was waiting under the reply comes back
-            showOutboundChat(store.outboundChat.value)
-        }
     }
 
     /** A proactive chat message stays until it's opened or dismissed (no timer). */
     private fun showOutboundChat(chat: HDOutbound?) {
         if (chat == null) { if (bottomIsOutbound) removeBottom(); return }
-        if (bottom?.get() != null && !bottomIsOutbound) return // a reply is showing; this comes back after it
+        if (waitingReply != null) return // a reply is waiting; this comes back after it
         val activity = hostActivity() ?: return
         val theme = MessengerTheme(store.workspace.value, store.localizer)
         val name = chat.sender?.name ?: theme.brandName
@@ -232,15 +248,16 @@ internal class InAppBanner(private val app: Application, private val store: Mess
     override fun onActivityResumed(activity: Activity) {
         val previous = current?.get()
         current = WeakReference(activity)
+        if (activity is MessengerActivity) waitingReply = null // the Messenger is open: the reply is seen there
         if (activity is MessengerActivity || activity is CarouselActivity) { removeBottom(); removeTop(); return }
         // The overlays live in one activity's views: move them to the one now showing
         if (previous !== activity) { removeBottom(); top?.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }; top = null }
-        showOutboundChat(store.outboundChat.value)
+        showWaitingBottom()
         showTopBanner(store.outboundBanner.value)
         if (store.carousel.value != null) showCarousel()
     }
     override fun onActivityPaused(activity: Activity) {
-        if (current?.get() === activity && !bottomIsOutbound) removeBottom()
+        if (current?.get() === activity) removeBottom() // comes back on the next screen
     }
     override fun onActivityStarted(activity: Activity) {
         // Back from the background: catch up on replies (the unread count) and proactive messages
@@ -265,16 +282,19 @@ private fun Card(name: String, avatar: String?, text: String, detail: String, ac
             Modifier.fillMaxWidth()
                 .pointerInput(Unit) { detectVerticalDragGestures { _, drag -> if (drag > 12) onDismiss() } }
                 .clickable(onClick = onTap),
-            shape = RoundedCornerShape(18.dp), color = Color.White, shadowElevation = 10.dp,
+            shape = RoundedCornerShape(14.dp), color = Color.White, shadowElevation = 10.dp,
         ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                Avatar(name, api?.absolute(avatar), 40.dp, accent)
-                Spacer(Modifier.width(12.dp))
+            // Sized like Intercom's: 36dp avatar, 16sp text on up to two lines, 15sp grey name and time
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
+                // Neutral grey with a dark letter (like Intercom), whatever the brand colour
+                Avatar(name, api?.absolute(avatar), 36.dp, Color(0xFF3C3C43))
+                Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(richText(text, accent), color = Color(0xFF111111), maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyLarge)
-                    Text(detail, color = Color(0xFF8A8A8E), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Normal,
-                        modifier = Modifier.padding(top = 4.dp))
+                    // One flowing preview: line breaks become spaces, two lines at most
+                    Text(richText(text.replace(Regex("\\s+"), " ").trim(), accent), color = Color(0xFF111111), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        fontSize = 16.sp, lineHeight = 21.sp)
+                    Text(detail, color = Color(0xFF999999), fontSize = 15.sp, fontWeight = FontWeight.Normal,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }

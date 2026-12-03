@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -62,6 +63,13 @@ public enum HelpDesk {
 
     static var store: MessengerStore?
     private static var banner: InAppBanner?
+
+    static let inAppVisible = CurrentValueSubject<Bool, Never>(true)
+
+    /// Show or hide in-app messages (a teammate's new reply at the bottom, proactive banners and carousels) over your app.
+    /// Visible by default, on every screen. Hide them on screens where they'd get in the way (checkout, a video player…)
+    /// and show them again when the person leaves: anything that arrived meanwhile then appears.
+    public static func setInAppMessageVisibility(_ visible: Bool) { inAppVisible.send(visible) }
 
     /// Call once at launch with your App ID (Settings › Messenger › Install) and your help desk's address.
     public static func setup(appId: String, server: URL) {
