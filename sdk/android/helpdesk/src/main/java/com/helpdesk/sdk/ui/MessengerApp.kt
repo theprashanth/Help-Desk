@@ -49,6 +49,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.font.FontWeight
@@ -176,9 +179,9 @@ internal fun Bar(title: String, onBack: (() -> Unit)? = null, onClose: (() -> Un
 internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
+            .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
             .then(modifier),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
     ) { content() }
 }
@@ -237,47 +240,70 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         // Brand colour at the top, fading into the page
         Box(Modifier.fillMaxWidth().height(460.dp).background(Brush.verticalGradient(0f to theme.home, 0.55f to theme.home, 1f to bg)))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.statusBars)) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Spacing measured from Intercom's home: cards 16dp from the edges and 12dp apart, text 18dp inside
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
                 val logo = store.api.absolute(ws?.messenger?.logoUrl)
                 if (logo != null) AsyncImage(model = logo, contentDescription = null, modifier = Modifier.height(32.dp))
                 Spacer(Modifier.weight(1f))
                 val people = ws?.headerAvatars ?: ws?.onlineAgents.orEmpty()
                 Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { people.take(3).forEach { p -> Avatar(p.name, store.api.absolute(p.avatar), 32.dp, theme.onHome) } }
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(44.dp).clip(CircleShape).background(theme.onHome.copy(alpha = 0.22f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Close, "Close", tint = theme.onHome)
+                // A dark ✕ on a soft grey circle, like Intercom
+                Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.4f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, "Close", tint = Color(0xFF141414), modifier = Modifier.size(22.dp))
                 }
             }
             Spacer(Modifier.height(48.dp))
-            if (home?.showHeading != false) Column(Modifier.padding(horizontal = 24.dp)) {
+            val loaded by store.loaded.collectAsState()
+            val wsReady by store.workspace.collectAsState()
+            if (wsReady == null) Column(Modifier.padding(horizontal = 34.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Still loading (a slow connection or server): placeholder lines for the greeting
+                SkeletonBar(170.dp, 28.dp, theme.onHome.copy(alpha = 0.25f)); SkeletonBar(250.dp, 28.dp, theme.onHome.copy(alpha = 0.25f))
+            } else if (home?.showHeading != false) Column(Modifier.padding(horizontal = 34.dp)) { // lines up with the text inside the cards
                 Text(heading, color = theme.onHome, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
                 Text(subheading, color = theme.onHome, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
             if (blocked) {
                 Text("The Messenger isn’t available in this app.", Modifier.padding(16.dp))
+            } else if (!loaded) {
+                // Skeleton of the cards below, until the first load finishes
+                Column(Modifier.pulse(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Card { Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) { SkeletonBar(110.dp); SkeletonBar(90.dp) } }
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            SkeletonBar(140.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(32.dp).clip(CircleShape).background(skeletonColor()))
+                                Spacer(Modifier.width(13.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SkeletonBar(90.dp, 12.dp); SkeletonBar(200.dp, 12.dp) }
+                            }
+                        }
+                    }
+                    Card { Box(Modifier.fillMaxWidth().padding(18.dp)) { SkeletonBar(150.dp) } }
+                }
             } else {
                 // Messages · Tickets · Help
                 Card {
                     Column {
                         HomeRow(l.t("messages"), onClick = { onOpen(Route.Messages) }) {
-                            if (unread > 0) RedCount(unread) else Icon(Icons.Filled.Email, null, Modifier.size(22.dp))
+                            if (unread > 0) RedCount(unread) else Icon(MessagesIcon, null, Modifier.size(20.dp))
                         }
                         if (showTickets) {
                             RowDivider()
                             HomeRow(l.t("tickets"), onClick = { onOpen(Route.Tickets) }) {
-                                Box { Icon(TicketIcon, null, Modifier.size(24.dp)); if (tickets.any { it.unread > 0 }) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp)) { RedDot() } }
+                                Box { Icon(TicketIcon, null, Modifier.size(20.dp)); if (tickets.any { it.unread > 0 }) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-2).dp)) { RedDot() } }
                             }
                         }
                         if (helpTotal > 0) {
                             RowDivider()
-                            HomeRow(l.t("help"), onClick = { onOpen(Route.Help) }) { Icon(Icons.Filled.Info, null, Modifier.size(22.dp)) }
+                            HomeRow(l.t("help"), onClick = { onOpen(Route.Help) }) { Icon(Icons.Filled.Info, null, Modifier.size(20.dp)) }
                         }
                     }
                 }
                 // "We're aware of…" notices of open issues (the team writes them on the issue)
                 knownIssues.forEach { issue ->
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     Card {
                         Column(Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,20 +319,23 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     }
                 }
                 if (recent != null) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     Card(Modifier.clickable { onOpen(Route.Chat(recent.id)) }) {
-                        Column(Modifier.padding(20.dp)) {
-                            Text(l.t("recentMessage"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.padding(top = 17.dp, bottom = 21.dp)) {
+                            Text(l.t("recentMessage"), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 18.dp))
                             Spacer(Modifier.height(14.dp))
-                            RecentRow(store, recent, allMessages[recent.id].orEmpty().lastOrNull { it.isTeammateReply }?.sender, theme, l)
+                            // Intercom sets the avatar further out than the title
+                            Box(Modifier.padding(start = 9.dp, end = 18.dp)) {
+                                RecentRow(store, recent, allMessages[recent.id].orEmpty().lastOrNull { it.isTeammateReply }?.sender, theme, l)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Card(Modifier.clickable { onOpen(newConversationRoute(store)) }) {
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(l.t("startChat"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(22.dp))
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(l.t("startChat"), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
                     }
                 }
             }
@@ -321,12 +350,12 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
 }
 
 @Composable
-private fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+private fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
 @Composable
 private fun HomeRow(title: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -334,16 +363,19 @@ private fun HomeRow(title: String, onClick: () -> Unit, trailing: @Composable ()
 /** "R  Rishi  Just now / Hi there! Thanks for…  •" (the teammate who replied, or the brand before anyone has) */
 @Composable
 internal fun RecentRow(store: MessengerStore, c: HDConversation, who: HDSender?, theme: MessengerTheme, l: Localizer) {
+    // Intercom: a solid dark circle with a white letter (a lighter grey in dark mode so it stays visible)
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val soft = if (dark) Color(0xFF999999) else Color(0xFF9C9C9C)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Avatar(who?.name ?: theme.brandName, store.api.absolute(who?.avatar), 44.dp, theme.accent)
-        Spacer(Modifier.width(12.dp))
+        Avatar(who?.name ?: theme.brandName, store.api.absolute(who?.avatar), 32.dp, avatarFill(), filled = true)
+        Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(who?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(who?.name ?: theme.brandName, fontSize = 17.sp, maxLines = 1)
                 Spacer(Modifier.width(8.dp))
-                Text(timeLabel(c.updated, l), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(timeLabel(c.updated, l), fontSize = 17.sp, color = soft)
             }
-            Text(c.preview.ifEmpty { " " }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(c.preview.ifEmpty { " " }, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = soft)
         }
         if (c.unread > 0) { Spacer(Modifier.width(8.dp)); RedDot() }
     }
@@ -360,7 +392,18 @@ internal fun ConversationsScreen(store: MessengerStore, theme: MessengerTheme, l
         Bar(l.t("messages"), onBack = onBack) {
             IconButton(onClick = { onOpen(newConversationRoute(store)) }) { Icon(Icons.Filled.Create, l.t("startChat")) }
         }
-        if (list.isEmpty()) EmptyState(l.t("noConversations"))
+        val loaded by store.loaded.collectAsState()
+        if (!loaded) Column(Modifier.padding(20.dp).pulse(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            // Skeleton rows until the first load finishes
+            repeat(4) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(skeletonColor()))
+                    Spacer(Modifier.width(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SkeletonBar(120.dp, 12.dp); SkeletonBar(220.dp, 12.dp) }
+                }
+            }
+        }
+        else if (list.isEmpty()) EmptyState(l.t("noConversations"))
         else LazyColumn {
             items(list, key = { it.id }) { c ->
                 Box(Modifier.clickable { onOpen(Route.Chat(c.id)) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -416,6 +459,19 @@ internal fun TicketStateBadge(state: String, l: Localizer) {
 }
 
 /** A ticket (the Material "confirmation number" shape), drawn here so the SDK doesn't need the extended icon set. */
+/** Intercom's Messages icon: a filled speech bubble with two lines, its tail at the bottom right. */
+internal val MessagesIcon: ImageVector by lazy {
+    ImageVector.Builder("Messages", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black), pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd) {
+            moveTo(5f, 3f); lineTo(19f, 3f); quadTo(21f, 3f, 21f, 5f); lineTo(21f, 22f); lineTo(16.5f, 17.5f); lineTo(5f, 17.5f)
+            quadTo(3f, 17.5f, 3f, 15.5f); lineTo(3f, 5f); quadTo(3f, 3f, 5f, 3f); close()
+            // Two lines cut out of it (the second shorter, to the right)
+            moveTo(8f, 7.5f); lineTo(16f, 7.5f); quadTo(17f, 7.5f, 17f, 8.5f); quadTo(17f, 9.5f, 16f, 9.5f); lineTo(8f, 9.5f); quadTo(7f, 9.5f, 7f, 8.5f); quadTo(7f, 7.5f, 8f, 7.5f); close()
+            moveTo(12f, 11.5f); lineTo(16f, 11.5f); quadTo(17f, 11.5f, 17f, 12.5f); quadTo(17f, 13.5f, 16f, 13.5f); lineTo(12f, 13.5f); quadTo(11f, 13.5f, 11f, 12.5f); quadTo(11f, 11.5f, 12f, 11.5f); close()
+        }
+    }.build()
+}
+
 internal val TicketIcon: ImageVector by lazy {
     ImageVector.Builder("Ticket", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black)) {
@@ -431,4 +487,36 @@ internal val TicketIcon: ImageVector by lazy {
             moveTo(13f, 8.5f); horizontalLineToRelative(-2f); verticalLineToRelative(-2f); horizontalLineToRelative(2f); close()
         }
     }.build()
+}
+
+// ── Loading ──
+
+@Composable
+internal fun skeletonColor(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+
+/** A grey placeholder line, for skeleton screens. */
+@Composable
+internal fun SkeletonBar(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp = 16.dp, color: Color = skeletonColor()) {
+    Box(Modifier.width(width).height(height).clip(RoundedCornerShape(height / 2)).background(color))
+}
+
+/** Gently fades a skeleton in and out so it reads as "loading". */
+@Composable
+internal fun Modifier.pulse(): Modifier {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+    val a by t.animateFloat(1f, 0.45f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "alpha")
+    return this.alpha(a)
+}
+
+/** Three dots bouncing in turn: shown when a chat takes over a second to load. */
+@Composable
+internal fun LoadingDots(color: Color) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
+    val phase by t.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "phase")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(3) { i ->
+            val v = kotlin.math.max(0f, kotlin.math.sin(phase - i * 0.8f))
+            Box(Modifier.offset(y = (-5 * v).dp).size(9.dp).alpha(0.4f + 0.6f * v).clip(CircleShape).background(color))
+        }
+    }
 }

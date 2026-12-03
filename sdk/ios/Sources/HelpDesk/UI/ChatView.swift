@@ -28,6 +28,11 @@ struct ChatView: View {
     private var inIntake: Bool { conversationId == nil && !intakeQuestionsLeft.isEmpty }
     /// Until then, pictures that finish loading keep the chat scrolled to the bottom.
     @State private var pinUntil = Date.distantPast
+    /// Hidden until the chat has scrolled to its last message, so opening it doesn't flash the top first
+    @State private var settled = false
+    /// The chat's messages took over a second to arrive: show the loading animation
+    @State private var slow = false
+    private var loadingMessages: Bool { conversationId.map { store.messages[$0] == nil } ?? false }
     @StateObject private var dictation = Dictation()
     /// The message box's text when the mic started: heard words go after it.
     @State private var dictationBase = ""
@@ -60,18 +65,22 @@ struct ChatView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             RoundButton(systemImage: "chevron.left", label: "Back") { dismiss() }
+            // The teammate only while they're online (like Intercom); otherwise your logo and company name
+            let person = helperActive ? helper : nil
             ZStack(alignment: .bottomTrailing) {
-                if let helper {
-                    Avatar(name: helper.name, url: store.api.absolute(helper.avatar), size: 36, tint: Color(white: 0.1), filled: true)
+                if let person {
+                    Avatar(name: person.name, url: store.api.absolute(person.avatar), size: 36, tint: Theme.avatarFill, filled: true)
+                } else if let logo = store.api.absolute(store.workspace?.messenger?.logoUrl) {
+                    Avatar(name: theme.brandName, url: logo, size: 36, tint: theme.accent)
                 } else {
-                    Avatar(name: theme.brandName, url: store.api.absolute(store.workspace?.messenger?.logoUrl), size: 36, tint: theme.accent)
+                    Avatar(name: theme.brandName, url: nil, size: 36, tint: Theme.avatarFill, filled: true)
                 }
                 if helperActive {
                     Circle().fill(Color.green).frame(width: 10, height: 10).overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(helper?.name ?? theme.brandName).font(.headline).lineLimit(1)
+                Text(person?.name ?? theme.brandName).font(.headline).lineLimit(1)
                 // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
                 // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
                 let closed = conversation?.status == "resolved" || conversation?.status == "closed"
@@ -126,7 +135,7 @@ struct ChatView: View {
                             .id(m.id)
                         }
                         if !flowButtons.isEmpty, let id = conversationId {
-                            FlowButtonsView(buttons: flowButtons, accent: theme.accent, busy: flowBusy) { b in
+                            FlowButtonsView(buttons: flowButtons, accent: theme.accent, accentIsLight: theme.accentIsLight, busy: flowBusy) { b in
                                 Task {
                                     flowBusy = true
                                     do { try await store.flowAction(b, in: id) } catch { self.error = error.localizedDescription }
@@ -142,14 +151,25 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: messages.count) { _ in pinUntil = Date().addingTimeInterval(4); scrollToBottom(proxy) }
+                .opacity(settled || conversationId == nil ? 1 : 0)
+                .overlay { if slow && loadingMessages { LoadingDots(color: theme.accentIsLight ? .secondary : theme.accent) } }
+                .onChange(of: messages.count) { _ in
+                    pinUntil = Date().addingTimeInterval(4)
+                    // Messages arriving after the loading animation: jump to the end, don't scroll through them
+                    if slow { slow = false; settled = false; settle(proxy) } else if settled { scrollToBottom(proxy) } else { settle(proxy) }
+                }
                 // Pictures and GIFs grow as they load: keep the end in view just after opening or a new message
                 .onReceive(NotificationCenter.default.publisher(for: .helpDeskImageLoaded)) { _ in
                     if Date() < pinUntil { scrollToBottom(proxy, animated: false) }
                 }
                 .onChange(of: conversationId.flatMap { store.typing[$0] }) { _ in scrollToBottom(proxy) }
                 .onChange(of: flowButtons.count) { _ in scrollToBottom(proxy) }
-                .onAppear { pinUntil = Date().addingTimeInterval(4); scrollToBottom(proxy, animated: false) }
+                .onAppear {
+                    pinUntil = Date().addingTimeInterval(4)
+                    if !messages.isEmpty { settle(proxy) }
+                    // Never stay hidden (e.g. a chat whose messages don't load)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { settled = true; slow = loadingMessages }
+                }
             }
             if waiting {
                 HStack(spacing: 8) {
@@ -383,6 +403,14 @@ struct ChatView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { scrollNow(proxy, animated: animated) }
     }
 
+    /// First jump to the end, without animation, then show the chat.
+    private func settle(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            scrollNow(proxy, animated: false)
+            DispatchQueue.main.async { settled = true }
+        }
+    }
+
     private func scrollNow(_ proxy: ScrollViewProxy, animated: Bool) {
         let target: String? = (conversationId.flatMap { store.typing[$0] } != nil) ? "typing" : !flowButtons.isEmpty ? "flow" : messages.last?.id
         guard let target else { return }
@@ -418,7 +446,7 @@ struct MessageRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if !mine {
                 HStack(spacing: 8) {
-                    Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 24, tint: Color(white: 0.1), filled: true)
+                    Avatar(name: message.sender.name, url: api.absolute(message.sender.avatar), size: 24, tint: Theme.avatarFill, filled: true)
                     Text("\(message.sender.name) • \(timeLabel(message.date, l))").font(.system(size: 15, weight: .medium))
                 }
             }
@@ -574,7 +602,7 @@ struct BotLine: View {
         HStack {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Avatar(name: name, url: nil, size: 24, tint: Color(white: 0.1), filled: true)
+                    Avatar(name: name, url: nil, size: 24, tint: Theme.avatarFill, filled: true)
                     Text(name).font(.system(size: 15, weight: .medium))
                 }
                 Text(MessageRow.rich(text)).font(.system(size: 17)).lineSpacing(3)
@@ -610,7 +638,7 @@ struct OutboundBubble: View {
         HStack {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Avatar(name: name, url: api.absolute(outbound.sender?.avatar), size: 24, tint: Color(white: 0.1), filled: true)
+                    Avatar(name: name, url: api.absolute(outbound.sender?.avatar), size: 24, tint: Theme.avatarFill, filled: true)
                     Text(name).font(.system(size: 15, weight: .medium))
                 }
                 Text(MessageRow.rich(outbound.body)).font(.system(size: 17)).lineSpacing(3)
@@ -635,7 +663,7 @@ struct JoinedLine: View {
         var attributed = AttributedString(text)
         if let r = attributed.range(of: sender.name) { attributed[r].font = .subheadline.weight(.semibold); attributed[r].foregroundColor = .primary }
         return HStack(spacing: 8) {
-            Avatar(name: sender.name, url: api.absolute(sender.avatar), size: 24, tint: Color(white: 0.1), filled: true)
+            Avatar(name: sender.name, url: api.absolute(sender.avatar), size: 24, tint: Theme.avatarFill, filled: true)
             Text(attributed).font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -681,6 +709,8 @@ struct TypingRow: View {
 struct FlowButtonsView: View {
     let buttons: [FlowButton]
     let accent: Color
+    /// A light brand colour (e.g. yellow) can't be read as text: dark text on a soft tint of it instead
+    var accentIsLight = false
     let busy: Bool
     let onTap: (FlowButton) -> Void
 
@@ -690,8 +720,9 @@ struct FlowButtonsView: View {
                 Button { onTap(b) } label: {
                     Text(b.label).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
                         .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(accentIsLight ? accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 18))
                         .overlay(RoundedRectangle(cornerRadius: 18).stroke(accent, lineWidth: 1.2))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(accentIsLight ? Color.primary : accent)
                 }
                 .disabled(busy)
             }

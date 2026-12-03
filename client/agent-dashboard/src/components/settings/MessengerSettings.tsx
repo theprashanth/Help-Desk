@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import MobilePushCard, { AndroidPushCard } from './MobilePushCard';
 import {
   AlertCircle, Check, Copy, Globe, Inbox, MoreHorizontal, Palette,
   ShieldCheck, Smartphone, Trash2, X, Plus, MessageSquare as MessageSquareIcon, Moon, Sun, Upload, Wand2, ChevronDown, ArrowLeft, ArrowUp, Loader2, ChevronUp,
+  ChevronLeft,
 } from 'lucide-react';
 import { CORNER_RADIUS, DEFAULT_HOME_CARDS, LAUNCHER_ICONS, MESSENGER_FONTS, fontFamily, headerBackground, launcherIcon, loadFont } from '../../lib/messengerLook';
 import { useStore } from '../../store/useStore';
@@ -158,6 +159,53 @@ function CustomerDataStatus({ inst }: { inst: MessengerInstallation }) {
 
 export type PreviewScreen = 'home' | 'chat';
 export type PreviewAudience = 'visitors' | 'users';
+export type PreviewPlatform = 'web' | 'app';
+
+/** Dark text goes on a light background (same test as the Messenger and the SDKs). */
+function isLightColor(hex: string) {
+  const h = (hex || '').replace('#', '');
+  if (h.length !== 6) return false;
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7;
+}
+
+/** Keeps the live preview column within the visible area of the page and shrinks the preview to fit it. */
+function PreviewColumn({ controls, children }: { controls: React.ReactNode; children: React.ReactNode }) {
+  const col = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const measure = () => {
+      // The settings page scrolls inside its own box: the column is as tall as that box's visible inside
+      let box = col.current?.parentElement || null;
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      if (box) {
+        const cs = getComputedStyle(box);
+        setHeight(box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+      }
+      if (area.current && inner.current) {
+        const natural = inner.current.offsetHeight;
+        setScale(natural ? Math.min(1, area.current.clientHeight / natural) : 1);
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (area.current) ro.observe(area.current);
+    if (inner.current) ro.observe(inner.current);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return (
+    <div ref={col} className="hidden xl:flex flex-col gap-3 sticky top-0 self-start w-80 shrink-0" style={{ height }}>
+      {controls}
+      <div ref={area} className="flex-1 min-h-0 overflow-hidden">
+        <div ref={inner} style={{ transform: `scale(${scale})`, transformOrigin: 'top center' }}>{children}</div>
+      </div>
+    </div>
+  );
+}
 
 /** Static mock of the Messenger, driven by the (unsaved) draft. */
 function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
@@ -174,10 +222,14 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
   const c = dark
     ? { body: '#020617', card: '#0f172a', line: '#1e293b', text: '#f1f5f9', muted: '#94a3b8', bubble: '#1e293b' }
     : { body: '#f8fafc', card: '#ffffff', line: '#e2e8f0', text: '#0f172a', muted: '#64748b', bubble: '#ffffff' };
+  // Settings › Header colour: the website header on home and in chats (your messages and buttons keep the primary colour)
+  const headerColor = a.homeColor || color;
+  const homeLight = isLightColor(headerColor);
   return (
     <div className="flex flex-col gap-3" style={{ alignItems: left ? 'flex-start' : 'flex-end', fontFamily: fontFamily(a.font) }}>
       <div className="w-72 h-[460px] overflow-hidden shadow-card border flex flex-col" style={{ borderRadius: radius, background: c.body, borderColor: c.line }}>
-        <div className="p-5 text-white shrink-0" style={{ background: headerBackground(color, a.headerStyle, a.headerGradient) }}>
+        <div className={`p-5 shrink-0 ${homeLight ? 'text-slate-900 [&_.text-white\/80]:!text-slate-600 [&_.text-white\/90]:!text-slate-700' : 'text-white'}`}
+          style={{ background: headerBackground(headerColor, a.headerStyle, a.headerGradient) }}>
           <div className="flex items-center gap-2.5">
             {screen === 'chat' && <ArrowLeft className="w-4 h-4 text-white/90 shrink-0" />}
             {a.logoUrl
@@ -273,6 +325,114 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
       ) : (
         <p className="text-[12px] text-faint w-72" style={{ textAlign: left ? 'left' : 'right' }}>Launcher hidden — opened from your own button</p>
       )}
+    </div>
+  );
+}
+
+// The SDKs' own icons (Messages bubble, ticket, send arrow), drawn the same way
+const MessagesGlyph = () => (
+  <svg viewBox="0 0 24 24" className="w-[14px] h-[14px]" fill="currentColor" fillRule="evenodd" aria-hidden>
+    <path d="M5 3h14q2 0 2 2v17l-4.5-4.5H5q-2 0-2-2V5q0-2 2-2zM8 7.5h8a1 1 0 0 1 0 2H8a1 1 0 0 1 0-2zM12 11.5h4a1 1 0 0 1 0 2h-4a1 1 0 0 1 0-2z" />
+  </svg>
+);
+const TicketGlyph = () => (
+  <svg viewBox="0 0 24 24" className="w-[14px] h-[14px]" fill="currentColor" aria-hidden>
+    <path d="M22 10V6c0-1.11-.9-2-2-2H4c-1.1 0-1.99.89-1.99 2v4c1.1 0 1.99.9 1.99 2s-.89 2-2 2v4c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-9 7.5h-2v-2h2v2zm0-4.5h-2v-2h2v2zm0-4.5h-2v-2h2v2z" />
+  </svg>
+);
+const SendGlyph = () => (
+  <svg viewBox="0 0 24 24" className="w-[12px] h-[12px]" fill="currentColor" aria-hidden><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" /></svg>
+);
+
+/** Static mock of the iOS / Android Messenger (both SDKs look the same), driven by the (unsaved) draft. */
+function AppPreview({ a, brandName, screen, audience, dark }: {
+  a: MessengerAppearance; brandName: string; screen: PreviewScreen; audience: PreviewAudience; dark: boolean;
+}) {
+  const accent = (dark && a.themeColorDark) || a.themeColor;
+  const home = a.homeColor || accent;
+  const onHome = isLightColor(home) ? '#1a1a1a' : '#ffffff';
+  const onAccent = isLightColor(accent) ? '#1a1a1a' : '#ffffff';
+  const c = dark
+    ? { page: '#000000', card: '#1c1c1e', line: '#38383a', text: '#ffffff', muted: '#98989f', soft: '#999999', faint: '#636366', bubble: '#2c2c2e', round: '#2c2c2e' }
+    : { page: '#ffffff', card: '#ffffff', line: '#e5e5ea', text: '#000000', muted: '#6c6c70', soft: '#9c9c9c', faint: '#aeaeb2', bubble: '#f2f2f7', round: '#f2f2f7' };
+  const cardStyle = { background: c.card, boxShadow: dark ? 'none' : '0 2px 8px rgba(0,0,0,0.08)', border: dark ? `1px solid ${c.line}` : 'none' };
+  // Same lines as the SDKs: greeting (or heading), then the second line (default "How can we help?")
+  const line1 = audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!');
+  const line2 = a.home?.subheading?.trim() || 'How can we help?';
+  return (
+    <div className="flex justify-center">
+      <div className="relative w-72 h-[560px] rounded-[44px] border-[6px] border-slate-900 dark:border-slate-700 overflow-hidden flex flex-col shadow-card"
+        style={{ background: c.page, fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, sans-serif' }}>
+        {screen === 'home' ? (
+          <>
+            {/* Home background at the top, fading into the page (as in the SDKs) */}
+            <div className="absolute inset-x-0 top-0 h-[330px]" style={{ background: `linear-gradient(to bottom, ${home} 0%, ${home} 55%, ${c.page} 100%)` }} />
+            <div className="relative flex flex-col flex-1 min-h-0">
+              <div className="flex items-center justify-between px-6 pt-2.5 text-[11px] font-semibold" style={{ color: onHome }}>
+                <span>9:41</span><span className="w-16 h-5 rounded-full bg-black" /><span className="w-6" />
+              </div>
+              {/* Sizes are the SDKs' (Intercom's) points × 0.72, the phone's scale here */}
+              <div className="flex items-center justify-between pl-[14px] pr-[12px] pt-[18px]">
+                {a.logoUrl ? <img src={a.logoUrl} alt="" className="h-[23px] max-w-[70px] object-contain" /> : <span className="h-[23px]" />}
+                <span className="w-[30px] h-[30px] rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.4)', color: '#141414' }}><X className="w-[15px] h-[15px]" strokeWidth={1.75} /></span>
+              </div>
+              {a.home?.showHeading !== false && (
+                <div className="px-[24px] pt-[34px] text-[21.5px] font-bold leading-[26px]" style={{ color: onHome }}>
+                  <p>{line1}</p>{line2 && <p>{line2}</p>}
+                </div>
+              )}
+              <div className="flex flex-col gap-[9px] px-[12px] pt-[22px] overflow-hidden">
+                <div className="rounded-[9px]" style={cardStyle}>
+                  <div className="flex items-center justify-between px-[13px] py-[9px] text-[12.5px] font-semibold" style={{ color: c.text }}>Messages <MessagesGlyph /></div>
+                  <div className="mx-[13px] h-px" style={{ background: c.line }} />
+                  <div className="flex items-center justify-between px-[13px] py-[9px] text-[12.5px] font-semibold" style={{ color: c.text }}>Tickets <TicketGlyph /></div>
+                </div>
+                {audience === 'users' && (
+                  <div className="rounded-[9px] pt-[12px] pb-[15px]" style={cardStyle}>
+                    <p className="px-[13px] text-[12.5px] font-semibold mb-[10px]" style={{ color: c.text }}>Recent message</p>
+                    {/* Intercom: a solid dark circle with a white letter, set further out than the title (lighter grey in dark mode) */}
+                    <div className="flex items-center gap-[9px] pl-[6.5px] pr-[13px]">
+                      <span className="w-[23px] h-[23px] rounded-full flex items-center justify-center text-[10px] text-white shrink-0" style={{ background: dark ? '#525252' : '#101216' }}>R</span>
+                      <div className="min-w-0 text-[12.5px] leading-[16px]">
+                        <p><span style={{ color: c.text }}>Rishi</span> <span className="ml-0.5" style={{ color: c.soft }}>15m</span></p>
+                        <p className="truncate" style={{ color: c.soft }}>Thanks for your help!</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className="rounded-[9px] flex items-center justify-between px-[13px] py-[11.5px] text-[12.5px] font-semibold" style={{ ...cardStyle, color: c.text }}>
+                  Send us a message <SendGlyph />
+                </div>
+              </div>
+              <p className="mt-auto py-3 text-center text-[10px]" style={{ color: c.faint }}>Powered by Chai Shots</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between px-6 pt-2.5 text-[11px] font-semibold" style={{ color: c.text }}>
+              <span>9:41</span><span className="w-16 h-5 rounded-full bg-black" /><span className="w-6" />
+            </div>
+            <div className="flex items-center gap-2.5 px-3 py-2.5 border-b" style={{ borderColor: c.line }}>
+              <span className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: c.round, color: c.text }}><ChevronLeft className="w-4 h-4" /></span>
+              <span className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold text-white shrink-0" style={{ background: '#1f2937' }}>{brandName.charAt(0).toUpperCase()}</span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold truncate" style={{ color: c.text }}>{brandName}</p>
+                <p className="text-[11px] truncate" style={{ color: c.muted }}>{a.greeting || 'We reply in a few minutes'}</p>
+              </div>
+            </div>
+            <div className="flex-1 p-3 flex flex-col gap-2 text-[13px] overflow-hidden">
+              <div className="self-start max-w-[80%] px-3 py-2 rounded-2xl" style={{ background: c.bubble, color: c.text }}>Hi! How can we help today?</div>
+              <div className="self-end max-w-[80%] px-3 py-2 rounded-2xl" style={{ background: accent, color: onAccent }}>Where is my order #1042?</div>
+              <div className="self-start max-w-[80%] px-3 py-2 rounded-2xl" style={{ background: c.bubble, color: c.text }}>It ships today — you'll get a tracking link by email.</div>
+            </div>
+            <div className="px-3 pb-5 pt-2">
+              <div className="h-10 rounded-full border flex items-center justify-between pl-4 pr-1 text-[12px]" style={{ borderColor: c.line, color: c.muted }}>
+                Message… <span className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: accent, color: onAccent }}><ArrowUp className="w-4 h-4" /></span>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -904,6 +1064,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const [widgetSub, setWidgetSub] = useState<'content' | 'appearance'>('content');
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({ import: true, theme: true });
   const [previewScreen, setPreviewScreen] = useState<PreviewScreen>('home');
+  const [previewPlatform, setPreviewPlatform] = useState<PreviewPlatform>('web');
   const [previewAudience, setPreviewAudience] = useState<PreviewAudience>('users');
   const [previewDark, setPreviewDark] = useState<boolean | null>(null); // null = follow the colour scheme
   const [teammates, setTeammates] = useState<{ id: string; name: string; avatar?: string }[]>([]);
@@ -1584,12 +1745,12 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           <div>
             <p className="ic-label">{draft.colorScheme === 'light' || !draft.colorScheme ? 'Primary colour' : 'Primary colour (light)'}</p>
             <ColorPicker value={draft.themeColor} disabled={!isAdmin} onChange={v => setA('themeColor', v || draft.themeColor)} />
-            <p className="ic-help">Chats: your messages, buttons and links.</p>
+            <p className="ic-help">Your messages, buttons and links.</p>
           </div>
           <div>
-            <p className="ic-label">Home background</p>
+            <p className="ic-label">Header colour</p>
             <ColorPicker value={draft.homeColor || ''} allowEmpty="Same as primary" disabled={!isAdmin} onChange={v => setA('homeColor', v)} />
-            <p className="ic-help">The top of the home screen, e.g. black with a yellow primary colour (website, iOS and Android).</p>
+            <p className="ic-help">The website header on the home screen and in chats, and the top of the home screen in iOS and Android, e.g. black with a yellow primary colour. Header, Direction and Gradient blends into below shape it on the website.</p>
           </div>
           {draft.colorScheme && draft.colorScheme !== 'light' && (
             <div>
@@ -1750,20 +1911,26 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
         </>}
       </div>
 
-      <div className="hidden xl:flex flex-col gap-3 sticky top-0 self-start w-80">
+      <PreviewColumn controls={<>
         <p className="text-[13px] font-medium text-muted">Live preview{appearanceDirty ? ' · unsaved changes' : ''}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented options={[{ id: 'home', label: 'Home' }, { id: 'chat', label: 'Conversation' }]} value={previewScreen} onChange={setPreviewScreen} />
+          <Segmented options={[{ id: 'web', label: 'Website' }, { id: 'app', label: 'iOS & Android' }]} value={previewPlatform} onChange={setPreviewPlatform} />
           <button type="button" title={previewIsDark ? 'Show light' : 'Show dark'} aria-label={previewIsDark ? 'Show light' : 'Show dark'}
             onClick={() => setPreviewDark(!previewIsDark)} className="w-9 h-9 rounded-full bg-subtle flex items-center justify-center text-muted hover:text-ink">
             {previewIsDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented options={[{ id: 'home', label: 'Home' }, { id: 'chat', label: 'Conversation' }]} value={previewScreen} onChange={setPreviewScreen} />
           {previewScreen === 'home' && (
             <Segmented options={[{ id: 'users', label: 'Users' }, { id: 'visitors', label: 'Visitors' }]} value={previewAudience} onChange={setPreviewAudience} />
           )}
         </div>
-        <WidgetPreview a={draft} brandName={previewName} screen={previewScreen} audience={previewAudience} dark={previewIsDark} faces={previewFaces} />
-      </div>
+      </>}>
+        {previewPlatform === 'web'
+          ? <WidgetPreview a={draft} brandName={previewName} screen={previewScreen} audience={previewAudience} dark={previewIsDark} faces={previewFaces} />
+          : <AppPreview a={draft} brandName={previewName} screen={previewScreen} audience={previewAudience} dark={previewIsDark} />}
+      </PreviewColumn>
     </div>
   );
 

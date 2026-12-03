@@ -23,6 +23,8 @@ struct Theme {
     }
 
     let accent: Color
+    /// A light brand colour (yellow, pale tints): text on it or in it should be dark
+    let accentIsLight: Bool
     /// Home screen background (Settings › Messenger › Home background), else the brand colour
     let home: Color
     /// Dark text on a light home background, white otherwise
@@ -33,9 +35,11 @@ struct Theme {
 
     @MainActor init(_ ws: HDWorkspace?, _ l: Localizer) {
         accent = Color(hex: ws?.messenger?.themeColor)
+        accentIsLight = Theme.isLight(ws?.messenger?.themeColor)
         let homeHex = ws?.messenger?.homeColor ?? ws?.messenger?.themeColor
-        home = Color(hex: homeHex)
-        onHome = Theme.isLight(homeHex) ? Color(white: 0.1) : .white
+        // Neutral grey until the workspace has loaded (no flash of a default colour behind the skeleton)
+        home = ws == nil ? Color(white: 0.9) : Color(hex: homeHex)
+        onHome = ws == nil || Theme.isLight(homeHex) ? Color(white: 0.1) : .white
         brandName = ws?.messenger?.brandName ?? ws?.name ?? "Support"
         welcome = ws?.messenger?.welcome ?? "Ask us anything, or share your feedback."
         if ws?.isOpenNow == false {
@@ -51,6 +55,13 @@ struct Theme {
             }
         }
     }
+}
+
+extension Theme {
+    /// The solid circle behind a teammate's initial: near-black, a lighter grey in dark mode
+    static let avatarFill = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.32, alpha: 1) : UIColor(red: 16 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1) })
+    /// Intercom's soft grey for times and previews
+    static let softText = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.6, alpha: 1) : UIColor(white: 0.61, alpha: 1) })
 }
 
 /// A teammate's photo, or their initial.
@@ -80,7 +91,7 @@ struct Avatar: View {
         ZStack {
             Circle().fill(filled ? tint : tint.opacity(0.18))
             Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.42, weight: .semibold))
+                .font(.system(size: size * 0.42, weight: filled ? .regular : .semibold))
                 .foregroundStyle(filled ? .white : tint)
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -45,8 +46,11 @@ internal fun parseColor(hex: String?): Color {
 /** Colours and texts from Settings › Messenger (and the brand, when there is one). */
 internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     val accent = parseColor(ws?.messenger?.themeColor)
+    /** A light brand colour (yellow, pale tints): text on it or in it should be dark */
+    val accentIsLight = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue > 0.7f
     /** Home screen background (Settings › Messenger › Home background), else the brand colour */
-    val home = parseColor(ws?.messenger?.homeColor ?: ws?.messenger?.themeColor)
+    // Neutral grey until the workspace has loaded (no flash of a default colour behind the skeleton)
+    val home = if (ws == null) Color(0xFFE5E5EA) else parseColor(ws.messenger?.homeColor ?: ws.messenger?.themeColor)
     /** Dark text on a light home background, white otherwise */
     val onHome = if (0.299f * home.red + 0.587f * home.green + 0.114f * home.blue > 0.7f) Color(0xFF1A1A1A) else Color.White
     val brandName = ws?.messenger?.brandName ?: ws?.name ?: "Support"
@@ -61,12 +65,16 @@ internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     }
 }
 
+/** The solid circle behind a teammate's initial: near-black, a lighter grey in dark mode so it stays visible */
+@Composable
+internal fun avatarFill(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF525252) else Color(0xFF101216)
+
 /** A teammate's photo, or their initial. */
 @Composable
 internal fun Avatar(name: String, url: String?, size: Dp = 32.dp, tint: Color = Color.Gray, filled: Boolean = false) {
     // filled: a solid circle with a white letter (chat bubbles), instead of a pale tint
     Box(Modifier.size(size).clip(CircleShape).background(if (filled) tint else tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), color = if (filled) Color.White else tint, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
+        Text(name.take(1).uppercase(), color = if (filled) Color.White else tint, fontSize = (size.value * 0.42f).sp, fontWeight = if (filled) FontWeight.Normal else FontWeight.SemiBold)
         if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
     }
 }
