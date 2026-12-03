@@ -41,6 +41,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val typing = MutableStateFlow<Map<String, String>>(emptyMap())
     val ticketTypes = MutableStateFlow<List<HDTicketType>>(emptyList())
     val blocked = MutableStateFlow(false)
+    /** The first load (workspace and conversations) has finished: until then the screens show skeletons */
+    val loaded = MutableStateFlow(false)
     val unreadCount = MutableStateFlow(0)
     /** Bumps when translations arrive, so screens redraw their text. */
     val textVersion = MutableStateFlow(0)
@@ -115,10 +117,12 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             if ((languageChanged || ping) && w.messenger?.autoLanguage == true) { localizer.load(api); textVersion.update { it + 1 } }
         }
         convs.await()?.let { conversations.value = it.sortedByDescending { c -> c.updated }; recountUnread() }
+        issues.await()?.let { knownIssues.value = it }
+        // The header and greeting show as soon as the workspace is in; the cards wait for this
+        if (workspace.value != null) loaded.value = true
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
         conversations.value.firstOrNull()?.let { if (messages.value[it.id] == null) loadMessages(it.id) }
         types.await()?.let { ticketTypes.value = it }
-        issues.await()?.let { knownIssues.value = it }
         if (ping) { registerPush(); checkOutbound() }
     }
 

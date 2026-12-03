@@ -145,7 +145,8 @@ struct HomeView: View {
         let heading = first.map { l.t("hiUser", ["name": $0]) } ?? (home?.heading?.isEmpty == false ? home!.heading! : l.t("hello"))
         let subheading = home?.subheading?.isEmpty == false ? home!.subheading! : l.t("howCanWeHelp")
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            // Spacing measured from Intercom's iOS home: cards 16pt from the edges and 12pt apart, text 18pt inside
+            VStack(alignment: .leading, spacing: 0) {
                 // Logo · teammates · close
                 HStack {
                     if let logo = store.api.absolute(store.workspace?.messenger?.logoUrl) {
@@ -157,44 +158,71 @@ struct HomeView: View {
                         ForEach(people.prefix(3)) { p in Avatar(name: p.name, url: store.api.absolute(p.avatar), size: 32, tint: theme.onHome) }
                     }
                     Button(action: close) {
-                        Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(theme.onHome)
-                            .frame(width: 44, height: 44).background(theme.onHome.opacity(0.22), in: Circle())
+                        // A dark ✕ on a soft grey circle, like Intercom
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .regular)).foregroundStyle(Color(white: 0.08))
+                            .frame(width: 42, height: 42).background(Color.white.opacity(0.4), in: Circle())
                     }
                     .accessibilityLabel("Close")
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
+                .padding(.leading, 20)
+                .padding(.trailing, 16)
+                .padding(.top, 30)
 
-                if home?.showHeading != false {
-                VStack(alignment: .leading, spacing: 2) {
+                if store.workspace == nil {
+                    // Still loading (a slow connection or server): placeholder lines for the greeting
+                    VStack(alignment: .leading, spacing: 12) {
+                        SkeletonBar(width: 170, height: 28, color: theme.onHome.opacity(0.25))
+                        SkeletonBar(width: 250, height: 28, color: theme.onHome.opacity(0.25))
+                    }
+                    .padding(.horizontal, 34).padding(.top, 48)
+                } else if home?.showHeading != false {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(heading)
                     Text(subheading)
                 }
                 .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(theme.onHome)
-                .padding(.horizontal, 24)
-                .padding(.top, 36)
-                .padding(.bottom, 12)
+                .padding(.horizontal, 34) // lines up with the text inside the cards
+                .padding(.top, 48)
                 }
+                Spacer().frame(height: 30)
 
                 if store.blocked {
                     Text("The Messenger isn’t available in this app.").foregroundStyle(.secondary).padding()
+                } else if !store.loaded {
+                    // Skeleton of the cards below, until the first load finishes
+                    VStack(alignment: .leading, spacing: 12) {
+                        card { VStack(alignment: .leading, spacing: 22) { SkeletonBar(width: 110); SkeletonBar(width: 90) }.padding(18).frame(maxWidth: .infinity, alignment: .leading) }
+                        card {
+                            VStack(alignment: .leading, spacing: 16) {
+                                SkeletonBar(width: 140)
+                                HStack(spacing: 13) {
+                                    Circle().fill(Color.secondary.opacity(0.18)).frame(width: 32, height: 32)
+                                    VStack(alignment: .leading, spacing: 8) { SkeletonBar(width: 90, height: 12); SkeletonBar(width: 200, height: 12) }
+                                }
+                            }
+                            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        card { SkeletonBar(width: 150).padding(18).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                    .modifier(Pulse())
                 } else {
+                  VStack(alignment: .leading, spacing: 12) {
                     // Messages · Tickets · Help
                     card {
                         VStack(spacing: 0) {
                             homeRow(l.t("messages")) { path.append(.messages) } trailing: {
-                                if unread > 0 { RedCount(n: unread) } else { Image(systemName: "envelope.fill") }
+                                if unread > 0 { RedCount(n: unread) } else { MessagesIcon() }
                             }
                             if showTickets {
-                                Divider().padding(.horizontal, 20)
+                                Divider().padding(.horizontal, 18)
                                 homeRow(l.t("tickets")) { path.append(.tickets) } trailing: {
-                                    TicketIcon().overlay(alignment: .topTrailing) { if tickets.contains(where: { $0.unread > 0 }) { RedDot().offset(x: 4, y: -4) } }
+                                    TicketIcon(size: 20).overlay(alignment: .topTrailing) { if tickets.contains(where: { $0.unread > 0 }) { RedDot().offset(x: 4, y: -2) } }
                                 }
                             }
                             if helpTotal > 0 {
-                                Divider().padding(.horizontal, 20)
-                                homeRow(l.t("help")) { path.append(.help) } trailing: { Image(systemName: "questionmark.circle.fill") }
+                                Divider().padding(.horizontal, 18)
+                                homeRow(l.t("help")) { path.append(.help) } trailing: { Image(systemName: "questionmark.circle.fill").font(.system(size: 17)) }
                             }
                         }
                     }
@@ -216,9 +244,12 @@ struct HomeView: View {
                             Button { path.append(.chat(recent.id)) } label: {
                                 VStack(alignment: .leading, spacing: 14) {
                                     Text(l.t("recentMessage")).font(.headline).foregroundStyle(.primary)
+                                        .padding(.horizontal, 18)
+                                    // Intercom sets the avatar further out than the title
                                     RecentRow(store: store, conversation: recent, theme: theme, l: l)
+                                        .padding(.leading, 9).padding(.trailing, 18)
                                 }
-                                .padding(20)
+                                .padding(.top, 17).padding(.bottom, 21)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
@@ -230,13 +261,14 @@ struct HomeView: View {
                             HStack {
                                 Text(l.t("startChat")).font(.headline).foregroundStyle(.primary)
                                 Spacer()
-                                SendArrow().fill(Color.primary).frame(width: 22, height: 22)
+                                SendArrow().fill(Color.primary).frame(width: 16, height: 16)
                             }
-                            .padding(20)
+                            .padding(.horizontal, 18).padding(.vertical, 16)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
+                  }
                 }
             }
         }
@@ -265,8 +297,8 @@ struct HomeView: View {
 
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         content()
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
-            .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
             .padding(.horizontal, 16)
     }
 
@@ -277,7 +309,7 @@ struct HomeView: View {
                 Spacer()
                 trailing().foregroundStyle(.primary)
             }
-            .padding(.horizontal, 20).padding(.vertical, 18)
+            .padding(.horizontal, 18).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -293,14 +325,15 @@ struct RecentRow: View {
 
     var body: some View {
         let who = store.messages[conversation.id]?.last(where: \.isTeammateReply)?.sender
-        HStack(spacing: 12) {
-            Avatar(name: who?.name ?? theme.brandName, url: store.api.absolute(who?.avatar), size: 44, tint: theme.accent)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 13) {
+            // Intercom: a solid dark circle with a white letter (a lighter grey in dark mode so it stays visible)
+            Avatar(name: who?.name ?? theme.brandName, url: store.api.absolute(who?.avatar), size: 32, tint: Theme.avatarFill, filled: true)
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(who?.name ?? theme.brandName).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    Text(timeLabel(conversation.updated, l)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(who?.name ?? theme.brandName).font(.body).foregroundStyle(.primary).lineLimit(1)
+                    Text(timeLabel(conversation.updated, l)).font(.body).foregroundStyle(Theme.softText)
                 }
-                Text(conversation.preview.isEmpty ? " " : conversation.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(conversation.preview.isEmpty ? " " : conversation.preview).font(.body).foregroundStyle(Theme.softText).lineLimit(1)
             }
             Spacer(minLength: 0)
             if conversation.unread > 0 { RedDot() }
@@ -319,7 +352,21 @@ struct ConversationListView: View {
         let theme = Theme(store.workspace, l)
         let list = store.conversations.filter { !$0.isTicket && !$0.isUntouchedFlow }
         Group {
-            if list.isEmpty {
+            if !store.loaded {
+                // Skeleton rows until the first load finishes
+                VStack(spacing: 22) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            Circle().fill(Color.secondary.opacity(0.18)).frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 8) { SkeletonBar(width: 120, height: 12); SkeletonBar(width: 220, height: 12) }
+                            Spacer()
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(20)
+                .modifier(Pulse())
+            } else if list.isEmpty {
                 ContentUnavailableLike(icon: "bubble.left.and.bubble.right", text: l.t("noConversations"))
             } else {
                 List(list) { c in
@@ -390,6 +437,37 @@ struct ContentUnavailableLike: View {
 }
 
 /// A ticket (notched sides, perforation down the middle), the same shape as the Android SDK's icon.
+/// Intercom's Messages icon: a filled speech bubble with two lines, its tail at the bottom right.
+struct MessagesIcon: View {
+    var size: CGFloat = 20
+    var body: some View {
+        MessagesShape().fill(style: FillStyle(eoFill: true)).frame(width: size, height: size)
+    }
+}
+
+private struct MessagesShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = rect.width / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        // Bubble with the tail going down at the bottom right
+        path.move(to: p(5, 3))
+        path.addLine(to: p(19, 3))
+        path.addQuadCurve(to: p(21, 5), control: p(21, 3))
+        path.addLine(to: p(21, 22))
+        path.addLine(to: p(16.5, 17.5))
+        path.addLine(to: p(5, 17.5))
+        path.addQuadCurve(to: p(3, 15.5), control: p(3, 17.5))
+        path.addLine(to: p(3, 5))
+        path.addQuadCurve(to: p(5, 3), control: p(3, 3))
+        path.closeSubpath()
+        // Two lines cut out of it (the second shorter, to the right)
+        path.addRoundedRect(in: CGRect(origin: p(7, 7.5), size: CGSize(width: 10 * s, height: 2 * s)), cornerSize: CGSize(width: s, height: s))
+        path.addRoundedRect(in: CGRect(origin: p(11, 11.5), size: CGSize(width: 6 * s, height: 2 * s)), cornerSize: CGSize(width: s, height: s))
+        return path
+    }
+}
+
 struct TicketIcon: View {
     var size: CGFloat = 24
     var body: some View {
@@ -460,5 +538,41 @@ struct SendArrow: Shape {
         path.move(to: p(2.01, 21)); path.addLine(to: p(23, 12)); path.addLine(to: p(2.01, 3))
         path.addLine(to: p(2, 10)); path.addLine(to: p(17, 12)); path.addLine(to: p(2, 14)); path.closeSubpath()
         return path
+    }
+}
+
+// MARK: - Loading
+
+/// A grey placeholder line, for skeleton screens.
+struct SkeletonBar: View {
+    var width: CGFloat
+    var height: CGFloat = 16
+    var color: Color = Color.secondary.opacity(0.18)
+    var body: some View { RoundedRectangle(cornerRadius: height / 2).fill(color).frame(width: width, height: height) }
+}
+
+/// Gently fades a skeleton in and out so it reads as "loading".
+struct Pulse: ViewModifier {
+    @State private var dim = false
+    func body(content: Content) -> some View {
+        content.opacity(dim ? 0.45 : 1)
+            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true } }
+    }
+}
+
+/// Three dots bouncing in turn: shown when a chat takes over a second to load.
+struct LoadingDots: View {
+    var color: Color = .secondary
+    @State private var phase = 0.0
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3) { i in
+                Circle().fill(color).frame(width: 9, height: 9)
+                    .offset(y: -5 * max(0, sin(phase - Double(i) * 0.8)))
+                    .opacity(0.4 + 0.6 * max(0, sin(phase - Double(i) * 0.8)))
+            }
+        }
+        .onAppear { withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { phase = .pi * 2 } }
+        .accessibilityLabel("Loading")
     }
 }

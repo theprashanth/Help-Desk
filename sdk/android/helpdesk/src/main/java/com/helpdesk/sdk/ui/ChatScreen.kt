@@ -147,12 +147,20 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         }
     }
     // Keep the latest message in view: whenever the list grows (opening, new messages, bot buttons, typing)
+    // Hidden until the chat has scrolled to its last message, so opening it doesn't flash the top first
+    var settled by remember(conversationId) { mutableStateOf(conversationId == null) }
+    // The chat's messages took over a second to arrive: show the loading animation
+    val loadingMessages = conversationId != null && allMessages[conversationId] == null
+    var slow by remember(conversationId) { mutableStateOf(false) }
+    LaunchedEffect(conversationId) { kotlinx.coroutines.delay(1000); settled = true; slow = true } // never stay hidden
     LaunchedEffect(conversationId) {
         var first = true
         snapshotFlow { listState.layoutInfo.totalItemsCount }.collect { n ->
             if (n <= 1) return@collect
+            // Still loading (only the loading animation is listed): the first real scroll comes with the messages
+            if (conversationId != null && store.messages.value[conversationId] == null) return@collect
             conversationId?.let { store.markSeen(it) }
-            if (first) listState.scrollToItem(n - 1) else listState.animateScrollToItem(n - 1)
+            if (first) { listState.scrollToItem(n - 1); listState.scrollBy(100_000f); settled = true } else listState.animateScrollToItem(n - 1)
             first = false
         }
     }
@@ -271,14 +279,18 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(12.dp))
+            // The teammate only while they're online (like Intercom); otherwise your logo and company name
+            val person = if (active) helper else null
+            val logo = store.api.absolute(ws?.messenger?.logoUrl)
             Box {
-                if (helper != null) Avatar(helper.name, store.api.absolute(helper.avatar), 36.dp, Color(0xFF1A1A1A), filled = true)
-                else Avatar(theme.brandName, store.api.absolute(ws?.messenger?.logoUrl), 36.dp, theme.accent)
+                if (person != null) Avatar(person.name, store.api.absolute(person.avatar), 36.dp, avatarFill(), filled = true)
+                else if (logo != null) Avatar(theme.brandName, logo, 36.dp, theme.accent)
+                else Avatar(theme.brandName, null, 36.dp, avatarFill(), filled = true)
                 if (active) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF16A34A)))
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(helper?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(person?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
                 // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
                 val closed = conversation?.status == "resolved" || conversation?.status == "closed"
@@ -288,7 +300,12 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             }
             RoundButton(Icons.Filled.Close, "Close", onClose)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().alpha(if (settled) 1f else 0f).padding(horizontal = 14.dp), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (slow && loadingMessages) item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 120.dp), contentAlignment = Alignment.Center) {
+                    LoadingDots(if (theme.accentIsLight) MaterialTheme.colorScheme.onSurfaceVariant else theme.accent)
+                }
+            }
             item {
                 Text(theme.welcome.ifBlank { theme.greeting }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
@@ -485,7 +502,7 @@ private fun BotLine(name: String, text: String, theme: MessengerTheme) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(name, null, 24.dp, Color(0xFF1A1A1A), filled = true)
+                Avatar(name, null, 24.dp, avatarFill(), filled = true)
                 Spacer(Modifier.width(8.dp))
                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
@@ -516,7 +533,7 @@ private fun OutboundBubble(o: HDOutbound, store: MessengerStore, theme: Messenge
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(name, store.api.absolute(o.sender?.avatar), 24.dp, Color(0xFF1A1A1A), filled = true)
+                Avatar(name, store.api.absolute(o.sender?.avatar), 24.dp, avatarFill(), filled = true)
                 Spacer(Modifier.width(8.dp))
                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
@@ -556,7 +573,7 @@ private val MicIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
 @Composable
 private fun JoinedLine(name: String, avatar: String?, theme: MessengerTheme, l: Localizer) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Avatar(name, avatar, 24.dp, Color(0xFF1A1A1A), filled = true)
+        Avatar(name, avatar, 24.dp, avatarFill(), filled = true)
         Spacer(Modifier.width(8.dp))
         val text = l.t("joined", mapOf("name" to name))
         val i = text.indexOf(name)
@@ -600,7 +617,7 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!mine) Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 24.dp, Color(0xFF1A1A1A), filled = true)
+                Avatar(m.sender.name, store.api.absolute(m.sender.avatar), 24.dp, avatarFill(), filled = true)
                 Spacer(Modifier.width(8.dp))
                 Text("${m.sender.name} • ${timeLabel(m.instant, l)}", fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
             }
@@ -621,8 +638,11 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
 private fun FlowButtons(buttons: List<FlowButton>, theme: MessengerTheme, busy: Boolean, onTap: (FlowButton) -> Unit) {
     Column(Modifier.fillMaxWidth().alpha(if (busy) 0.5f else 1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         buttons.filter { !it.isNav }.forEach { b ->
-            Text(b.label, color = theme.accent, fontWeight = FontWeight.Medium, textAlign = TextAlign.End,
-                modifier = Modifier.clip(RoundedCornerShape(18.dp)).border(1.2.dp, theme.accent, RoundedCornerShape(18.dp))
+            // A light brand colour (e.g. yellow) can't be read as text: dark text on a soft tint of it instead
+            Text(b.label, color = if (theme.accentIsLight) MaterialTheme.colorScheme.onSurface else theme.accent, fontWeight = FontWeight.Medium, textAlign = TextAlign.End,
+                modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                    .background(if (theme.accentIsLight) theme.accent.copy(alpha = 0.18f) else Color.Transparent)
+                    .border(1.2.dp, theme.accent, RoundedCornerShape(18.dp))
                     .clickable(enabled = !busy) { onTap(b) }.padding(horizontal = 14.dp, vertical = 9.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

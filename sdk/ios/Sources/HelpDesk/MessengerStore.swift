@@ -10,6 +10,8 @@ final class MessengerStore: ObservableObject {
     @Published private(set) var messages: [String: [HDMessage]] = [:]
     @Published private(set) var typing: [String: String] = [:]   // conversationId → teammate name
     @Published private(set) var blocked = false
+    /// The first load (workspace and conversations) has finished: until then the screens show skeletons
+    @Published private(set) var loaded = false
     @Published private(set) var connected = false
     @Published private(set) var unreadCount = 0 {
         didSet { if unreadCount != oldValue { onUnreadCountChange?(unreadCount) } }
@@ -148,8 +150,10 @@ final class MessengerStore: ObservableObject {
             }
         }
         if let c = await convs { conversations = c; recountUnread() }
-        if let t = await types { ticketTypes = t }
         if let k = await issues { knownIssues = k }
+        // The header and greeting show as soon as the workspace is in; the cards wait for this
+        if workspace != nil && !loaded { loaded = true }
+        if let t = await types { ticketTypes = t }
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
         if let latest = conversations.first, messages[latest.id] == nil { await loadMessages(latest.id) }
         if ping {
