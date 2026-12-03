@@ -1231,7 +1231,10 @@ export default function ChatFlowSettings({ onBack }: { onBack: () => void }) {
       </SettingsFormSection>
       <SettingsFormSection title="Bot identity" description="Shown in the Messenger header while the bot is talking.">
         <TextField id="cf-bot-name" label="Bot name" value={f.botName} onChange={v => set('botName', v)} max={60} disabled={readOnly} placeholder="e.g. Acme Support" />
-        <TextField id="cf-bot-sub" label="Subtitle" value={f.botSubtitle} onChange={v => set('botSubtitle', v)} max={80} disabled={readOnly} placeholder="e.g. Here to help, anytime." help="Optional." />
+        <div>
+          <p className="ic-label">Subtitle</p>
+          <p className="ic-help">Moved to Settings › Messenger Live Chat › Widget › Content › Chat header (“The bot is answering”), with the other header lines.</p>
+        </div>
       </SettingsFormSection>
       <SettingsFormSection title="Welcome message" description="The first message visitors see.">
         <TextField id="cf-welcome" label="Message" value={f.welcome} onChange={v => set('welcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={4} />

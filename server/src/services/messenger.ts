@@ -14,6 +14,31 @@ export const DEFAULT_APPEARANCE: MessengerAppearance = {
 
 export const appearanceOf = (ws: Workspace | null): MessengerAppearance => ({ ...DEFAULT_APPEARANCE, ...(ws?.messenger || {}) });
 
+/** Translation keys for the owner's own chat header texts (see messengerI18n) */
+export const CHAT_HEADER_KEYS = { bot: 'chBot', active: 'chActive', lastSeen: 'chLastSeen', waiting: 'chWaiting', away: 'chAway', closed: 'chClosed' } as const;
+type ChatHeaderState = keyof typeof CHAT_HEADER_KEYS;
+
+/**
+ * Settings › Messenger › Chat header, filled in: each state's switch and text. Unset states carry over the
+ * old settings (Chat flow › Subtitle, Chat header text, Show reply time). Empty text = the built-in wording.
+ */
+export function chatHeaderOf(ws: Workspace | null, botSubtitle?: string) {
+  const look = appearanceOf(ws);
+  const h = look.chatHeader || {};
+  const line = (k: ChatHeaderState, carried = '', show = true) => {
+    const text = (h[k]?.text ?? carried ?? '').trim();
+    return { show: h[k]?.show ?? show, text, ...(text ? { key: CHAT_HEADER_KEYS[k] } : {}) };
+  };
+  return {
+    bot: line('bot', botSubtitle),
+    active: line('active'),
+    lastSeen: { ...line('lastSeen'), handBack: h.lastSeen?.handBack ?? 30 },
+    waiting: { ...line('waiting', ws?.messenger?.greeting), replyTime: h.waiting?.replyTime ?? look.conversation?.showReplyTime !== false },
+    away: line('away'),
+    closed: line('closed', '', false), // closed chats showed nothing before
+  };
+}
+
 /** Where the dashboard itself runs (its in-app preview must always be allowed to load the Messenger). */
 export const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5173';
 export const dashboardHost = () => { try { return new URL(DASHBOARD_URL).host; } catch { return 'localhost:5173'; } };

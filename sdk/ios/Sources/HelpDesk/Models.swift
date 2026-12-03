@@ -86,6 +86,8 @@ public struct HDLook: Codable, Hashable, Sendable {
     public let brandName: String?
     public let themeColor: String?
     public let homeColor: String?
+    /// Settings › Messenger › Chat bubble colors: nil/"brand", "sky-blue" or "classic"
+    public let bubbleStyle: String?
     public let greeting: String?
     public let welcome: String?
     public let logoUrl: String?
@@ -126,7 +128,26 @@ public struct HDWorkspace: Codable, Hashable, Sendable {
     public let attributionText: String?
     public let chatFlow: HDChatFlow?
     public let messengerInputs: HDInputs?
+    /// Settings › Messenger › Chat header: bot, active, lastSeen, waiting, away, closed
+    public let chatHeader: [String: HDHeaderLine]?
+    /// Teammates' presence, for "Active now" / "Active 15m ago" (ids and times only)
+    public let teammates: [String: HDPresence]?
     var liveFlow: HDChatFlow? { chatFlow?.enabled == true ? chatFlow : nil }
+}
+
+/// One line of the chat header: its switch and the owner's text (empty = built-in wording; key = its translation)
+public struct HDHeaderLine: Codable, Hashable, Sendable {
+    public let show: Bool?
+    public let text: String?
+    public let key: String?
+    public let replyTime: Bool?
+    /// Line 3: minutes after which a waiting customer sees your company instead (0 = never)
+    public let handBack: Int?
+}
+
+public struct HDPresence: Codable, Hashable, Sendable {
+    public let online: Bool?
+    public let lastSeen: String?
 }
 
 /// POST /api/messenger/ping

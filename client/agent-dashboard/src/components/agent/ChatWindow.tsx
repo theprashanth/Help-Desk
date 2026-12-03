@@ -2246,7 +2246,7 @@ export const ChatWindow: React.FC = () => {
             onChange={handleInputChange}
             onPasteFiles={stageFiles}
             placeholder={isInternal ? 'Add an internal note — only teammates can see this' : 'Write a reply…'}
-            className="block w-full bg-transparent px-4 pt-2 pb-1 min-h-[52px] max-h-[180px] text-[15px] leading-relaxed text-ink focus:outline-none"
+            className="block w-full bg-transparent px-4 pt-2 pb-1 min-h-[52px] max-h-[180px] text-[15px] leading-[1.4] text-ink focus:outline-none"
           />
 
           {/* Staged attachments (sent together with the text) */}

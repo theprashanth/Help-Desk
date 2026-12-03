@@ -123,6 +123,7 @@ export interface MessengerAppearance {
   // ── Appearance (Settings › Messenger › Widget › Appearance). Unset = how the Messenger always looked ──
   colorScheme?: 'light' | 'dark' | 'system'; // light (default) · dark · follow the customer's device
   themeColorDark?: string;   // primary colour in the dark theme (default: themeColor)
+  bubbleStyle?: 'brand' | 'sky-blue' | 'classic'; // chat bubbles in the Inbox and every Messenger (default: brand colour)
   homeColor?: string;        // home screen background, e.g. black (default: themeColor); chats keep themeColor
   logoUrl?: string;          // header logo, instead of the first letter
   launcherLogoUrl?: string;  // image on the launcher, instead of the icon
@@ -141,6 +142,19 @@ export interface MessengerAppearance {
   home?: MessengerHome;
   conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean };
   visibility?: MessengerVisibility;
+  chatHeader?: ChatHeaderSettings;
+}
+/** Settings › Messenger › Chat header: the line under the name at the top of a chat (website, iOS, Android).
+ *  Empty text = the built-in wording, translated with the rest of the Messenger. Unset = carried over from the old settings. */
+export interface ChatHeaderLine { show?: boolean; text?: string }
+export interface ChatHeaderSettings {
+  bot?: ChatHeaderLine;       // 1 · the chat flow bot is answering (was Chat flow › Subtitle)
+  active?: ChatHeaderLine;    // 2 · the teammate who replied is online (or left < 5 minutes ago): "Active now"
+  lastSeen?: ChatHeaderLine & { handBack?: number }; // 3 · the teammate who replied went offline: "Active {time} ago"; the customer
+                              //     waiting that many minutes after they left → your company and line 4/5 instead (default 30, 0 = never)
+  waiting?: ChatHeaderLine & { replyTime?: boolean }; // 4 · no teammate has replied yet (was Chat header text + Show reply time)
+  away?: ChatHeaderLine;      // 5 · as 4, outside office hours
+  closed?: ChatHeaderLine;    // 6 · the conversation is closed or resolved
 }
 export type MessengerHomeCard = 'issues' | 'start' | 'tickets' | 'help' | 'recent' | 'links';
 export interface MessengerHome {

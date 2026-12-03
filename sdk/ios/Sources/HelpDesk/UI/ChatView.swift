@@ -51,7 +51,39 @@ struct ChatView: View {
 
     /// The teammate helping (the last one who replied), and whether they're online now.
     private var helper: HDSender? { messages.last(where: \.isTeammateReply)?.sender }
-    private var helperActive: Bool { helper.map { h in store.workspace?.onlineAgents?.contains { $0.id == h.id } ?? false } ?? false }
+    /// When the helper went offline (nil while online, or unknown)
+    private var helperLastSeen: Date? {
+        guard let h = helper, let iso = store.workspace?.teammates?[h.id]?.lastSeen else { return nil }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+    /// Online now, or left less than 5 minutes ago ("Active now", like Intercom)
+    private var helperActive: Bool {
+        guard let h = helper else { return false }
+        if let p = store.workspace?.teammates?[h.id] {
+            if p.online == true { return true }
+            return helperLastSeen.map { Date().timeIntervalSince($0) < 300 } ?? false
+        }
+        return store.workspace?.onlineAgents?.contains { $0.id == h.id } ?? false
+    }
+    /// The customer wrote after the teammate's last reply, and the teammate left long ago (Chat header › 3):
+    /// show your company and line 4/5 instead of "Active 2h ago"
+    private var handedBack: Bool {
+        guard helper != nil, !helperActive,
+              let lastReply = messages.lastIndex(where: \.isTeammateReply),
+              messages[(lastReply + 1)...].contains(where: { $0.isFromCustomer && $0.metadataType == nil }) else { return false }
+        let minutes = store.workspace?.chatHeader?["lastSeen"]?.handBack ?? 30
+        guard minutes > 0 else { return false }
+        return helperLastSeen.map { Date().timeIntervalSince($0) >= Double(minutes * 60) } ?? true
+    }
+
+    /// 15m, 2h, 3d
+    private func agoShort(_ since: Date) -> String {
+        let min = max(1, Int(Date().timeIntervalSince(since) / 60))
+        if min < 60 { return "\(min)m" }
+        let h = min / 60
+        return h < 24 ? "\(h)h" : "\(h / 24)d"
+    }
     /// Each teammate's first reply gets "Rishi joined the conversation" above it.
     private var joinedAt: Set<String> {
         var seen = Set<String>()
@@ -65,8 +97,10 @@ struct ChatView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             RoundButton(systemImage: "chevron.left", label: "Back") { dismiss() }
-            // The teammate only while they're online (like Intercom); otherwise your logo and company name
-            let person = helperActive ? helper : nil
+            // Settings › Messenger › Chat header: the bot, the teammate who replied last, or your logo and company name
+            let closed = conversation?.status == "resolved" || conversation?.status == "closed"
+            let botChat = conversation.map(\.botActive) ?? (store.workspace?.liveFlow != nil)
+            let person = botChat || (!closed && handedBack) ? nil : helper
             ZStack(alignment: .bottomTrailing) {
                 if let person {
                     Avatar(name: person.name, url: store.api.absolute(person.avatar), size: 36, tint: Theme.avatarFill, filled: true)
@@ -75,18 +109,22 @@ struct ChatView: View {
                 } else {
                     Avatar(name: theme.brandName, url: nil, size: 36, tint: Theme.avatarFill, filled: true)
                 }
-                if helperActive {
+                if helperActive && person != nil && !closed {
                     Circle().fill(Color.green).frame(width: 10, height: 10).overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(person?.name ?? theme.brandName).font(.headline).lineLimit(1)
-                // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
-                // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
-                let closed = conversation?.status == "resolved" || conversation?.status == "closed"
-                let botChat = conversation.map { $0.bot != nil && $0.bot?.state != "handoff" } ?? (store.workspace?.liveFlow != nil)
-                let sub = helperActive ? l.t("active") : closed ? "" : botChat ? (store.workspace?.liveFlow?.botSubtitle ?? "") : theme.greeting
-                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                // 1 bot · 6 closed · 2 teammate online · 3 teammate offline ("Active 15m ago") · 4/5 waiting / away
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    let ws = store.workspace
+                    let sub: String? = botChat ? l.headerLine(ws, "bot", builtIn: ws?.liveFlow?.botSubtitle ?? "")
+                        : closed ? l.headerLine(ws, "closed", builtIn: l.t("headerClosed"), showByDefault: false)
+                        : helper != nil && !handedBack ? (helperActive ? l.headerLine(ws, "active", builtIn: l.t("headerActive"))
+                            : helperLastSeen.flatMap { since in l.headerLine(ws, "lastSeen", builtIn: l.t("headerLastSeen")).map { $0.replacingOccurrences(of: "{time}", with: agoShort(since)) } })
+                        : theme.greeting
+                    if let sub, !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                }
             }
             Spacer()
             RoundButton(systemImage: "xmark", label: "Close", action: close)
@@ -112,7 +150,7 @@ struct ChatView: View {
                             if let w = flow.welcome, !w.isEmpty { BotLine(name: flow.botName, text: w, api: store.api) }
                             ForEach(Array(intake.enumerated()), id: \.offset) { _, step in
                                 BotLine(name: flow.botName, text: step.question.label, api: store.api)
-                                HStack { Spacer(minLength: 48); MineLine(text: step.answer ?? l.t("skip"), accent: theme.accent) }
+                                HStack { Spacer(minLength: 48); MineLine(text: step.answer ?? l.t("skip"), accent: theme.bubble) }
                             }
                             // The question being asked: a card with its own box, so it's clear an answer is needed
                             if let q = intakeQuestionsLeft.first {
@@ -129,7 +167,7 @@ struct ChatView: View {
                                 if m.metadataType == "csat_request", let conv = conversation {
                                     RatingCard(store: store, conversation: conv, accent: theme.accent)
                                 } else {
-                                    MessageRow(message: m, accent: theme.accent, api: store.api, l: l)
+                                    MessageRow(message: m, accent: theme.bubble, api: store.api, l: l, classic: theme.bubbleClassic)
                                 }
                             }
                             .id(m.id)
@@ -426,6 +464,8 @@ struct MessageRow: View {
     let accent: Color
     let api: APIClient
     let l: Localizer
+    /// Classic bubble colours: white teammate bubbles with a thin border
+    var classic = false
 
     var body: some View {
         if message.isSystemLine {
@@ -472,8 +512,9 @@ struct MessageRow: View {
         }
         // Only pictures or GIFs: shown on their own, without the coloured bubble around them
         .padding(.horizontal, pictureOnly ? 0 : 18).padding(.vertical, pictureOnly ? 0 : 14)
-        .background(pictureOnly ? Color.clear : mine ? accent : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+        .background(pictureOnly ? Color.clear : mine ? accent : classic ? Color(uiColor: .systemBackground) : Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
                     in: RoundedRectangle(cornerRadius: 22))
+        .overlay { if classic && !mine && !pictureOnly { RoundedRectangle(cornerRadius: 22).stroke(Color(uiColor: .separator)) } }
     }
 
     /// No text, only pictures or GIFs.

@@ -95,6 +95,8 @@ data class HDLook(
     val brandName: String? = null,
     val themeColor: String? = null,
     val homeColor: String? = null,
+    /** Settings › Messenger › Chat bubble colors: null/"brand", "sky-blue" or "classic" */
+    val bubbleStyle: String? = null,
     val greeting: String? = null,
     val welcome: String? = null,
     val logoUrl: String? = null,
@@ -193,9 +195,20 @@ data class HDWorkspace(
     val attributionText: String? = null,
     val chatFlow: HDChatFlow? = null,
     val messengerInputs: HDInputs? = null,
+    /** Settings › Messenger › Chat header: bot, active, lastSeen, waiting, away, closed */
+    val chatHeader: Map<String, HDHeaderLine>? = null,
+    /** Teammates' presence, for "Active now" / "Active 15m ago" (ids and times only) */
+    val teammates: Map<String, HDPresence>? = null,
 ) {
     internal val liveFlow get() = chatFlow?.takeIf { it.enabled }
 }
+
+/** One line of the chat header: its switch and the owner's text (empty = built-in wording; key = its translation) */
+@Serializable
+data class HDHeaderLine(val show: Boolean? = null, val text: String? = null, val key: String? = null, val replyTime: Boolean? = null, val handBack: Int? = null)
+
+@Serializable
+data class HDPresence(val online: Boolean? = null, val lastSeen: String? = null)
 
 @Serializable
 data class HDTicketField(val key: String, val label: String, val type: String, val options: List<String>? = null, val required: Boolean? = null)

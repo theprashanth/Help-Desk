@@ -370,7 +370,11 @@ struct ConversationListView: View {
                 ContentUnavailableLike(icon: "bubble.left.and.bubble.right", text: l.t("noConversations"))
             } else {
                 List(list) { c in
-                    Button { path.append(.chat(c.id)) } label: { RecentRow(store: store, conversation: c, theme: theme, l: l) }
+                    Button { path.append(.chat(c.id)) } label: {
+                        // The whole row opens the chat, not only the text
+                        RecentRow(store: store, conversation: c, theme: theme, l: l)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
                         .buttonStyle(.plain)
                         .padding(.vertical, 6)
                 }

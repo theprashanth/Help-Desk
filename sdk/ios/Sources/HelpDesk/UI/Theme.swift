@@ -23,6 +23,10 @@ struct Theme {
     }
 
     let accent: Color
+    /// The customer's own bubbles (Settings › Messenger › Chat bubble colors): brand colour, sky blue or violet
+    let bubble: Color
+    /// Classic: white teammate bubbles with a thin border
+    let bubbleClassic: Bool
     /// A light brand colour (yellow, pale tints): text on it or in it should be dark
     let accentIsLight: Bool
     /// Home screen background (Settings › Messenger › Home background), else the brand colour
@@ -36,23 +40,32 @@ struct Theme {
     @MainActor init(_ ws: HDWorkspace?, _ l: Localizer) {
         accent = Color(hex: ws?.messenger?.themeColor)
         accentIsLight = Theme.isLight(ws?.messenger?.themeColor)
+        switch ws?.messenger?.bubbleStyle {
+        case "sky-blue": bubble = Color(hex: "#0284c7")
+        case "classic": bubble = Color(hex: "#7c3aed")
+        default: bubble = accent
+        }
+        bubbleClassic = ws?.messenger?.bubbleStyle == "classic"
         let homeHex = ws?.messenger?.homeColor ?? ws?.messenger?.themeColor
         // Neutral grey until the workspace has loaded (no flash of a default colour behind the skeleton)
         home = ws == nil ? Color(white: 0.9) : Color(hex: homeHex)
         onHome = ws == nil || Theme.isLight(homeHex) ? Color(white: 0.1) : .white
         brandName = ws?.messenger?.brandName ?? ws?.name ?? "Support"
         welcome = ws?.messenger?.welcome ?? "Ask us anything, or share your feedback."
+        // Chat header › 5 (outside office hours) or 4 (waiting for a teammate): the reply time if switched on, else your own text
         if ws?.isOpenNow == false {
-            greeting = l.t("away")
-        } else {
-            // Under the name in the chat header: the reply time (if shown), else your own text (Availability greeting)
-            switch ws?.messenger?.conversation?.showReplyTime == false ? nil : ws?.replyTime {
+            greeting = l.headerLine(ws, "away", builtIn: l.t("away")) ?? ""
+        } else if let waiting = l.headerLine(ws, "waiting", builtIn: ws?.chatHeader == nil ? (ws?.messenger?.greeting ?? l.t("replyAsap")) : l.t("replyAsap")) {
+            let replyTimeOn = ws?.chatHeader?["waiting"]?.replyTime ?? (ws?.messenger?.conversation?.showReplyTime != false)
+            switch replyTimeOn ? ws?.replyTime : nil {
             case "asap": greeting = l.t("replyAsap")
             case "minutes": greeting = l.t("replyMinutes")
             case "hours": greeting = l.t("replyHours")
             case "day": greeting = l.t("replyDay")
-            default: greeting = ws?.messenger?.greeting ?? l.t("replyMinutes")
+            default: greeting = waiting
             }
+        } else {
+            greeting = ""
         }
     }
 }

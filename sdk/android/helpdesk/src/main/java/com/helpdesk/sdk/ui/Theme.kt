@@ -48,6 +48,10 @@ internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     val accent = parseColor(ws?.messenger?.themeColor)
     /** A light brand colour (yellow, pale tints): text on it or in it should be dark */
     val accentIsLight = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue > 0.7f
+    /** The customer's own bubbles (Settings › Messenger › Chat bubble colors): brand colour, sky blue or violet */
+    val bubble = when (ws?.messenger?.bubbleStyle) { "sky-blue" -> Color(0xFF0284C7); "classic" -> Color(0xFF7C3AED); else -> accent }
+    /** Classic: white teammate bubbles with a thin border */
+    val bubbleClassic = ws?.messenger?.bubbleStyle == "classic"
     /** Home screen background (Settings › Messenger › Home background), else the brand colour */
     // Neutral grey until the workspace has loaded (no flash of a default colour behind the skeleton)
     val home = if (ws == null) Color(0xFFE5E5EA) else parseColor(ws.messenger?.homeColor ?: ws.messenger?.themeColor)
@@ -55,13 +59,17 @@ internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     val onHome = if (0.299f * home.red + 0.587f * home.green + 0.114f * home.blue > 0.7f) Color(0xFF1A1A1A) else Color.White
     val brandName = ws?.messenger?.brandName ?: ws?.name ?: "Support"
     val welcome = ws?.messenger?.welcome ?: "Ask us anything, or share your feedback."
-    // Under the name in the chat header: away, else the reply time (if shown), else your own text (Availability greeting)
-    val greeting = if (ws?.isOpenNow == false) l.t("away") else when (ws?.replyTime?.takeIf { ws.messenger?.conversation?.showReplyTime != false }) {
-        "asap" -> l.t("replyAsap")
-        "minutes" -> l.t("replyMinutes")
-        "hours" -> l.t("replyHours")
-        "day" -> l.t("replyDay")
-        else -> ws?.messenger?.greeting ?: l.t("replyMinutes")
+    // Chat header › 5 (outside office hours) or 4 (waiting for a teammate): the reply time if switched on, else your own text
+    val greeting: String = if (ws?.isOpenNow == false) l.headerLine(ws, "away", l.t("away")).orEmpty() else {
+        val waiting = l.headerLine(ws, "waiting", if (ws?.chatHeader == null) ws?.messenger?.greeting ?: l.t("replyAsap") else l.t("replyAsap"))
+        val replyTimeOn = ws?.chatHeader?.get("waiting")?.replyTime ?: (ws?.messenger?.conversation?.showReplyTime != false)
+        if (waiting == null) "" else when (ws?.replyTime?.takeIf { replyTimeOn }) {
+            "asap" -> l.t("replyAsap")
+            "minutes" -> l.t("replyMinutes")
+            "hours" -> l.t("replyHours")
+            "day" -> l.t("replyDay")
+            else -> waiting
+        }
     }
 }
 

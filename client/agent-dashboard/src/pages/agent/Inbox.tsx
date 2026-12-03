@@ -81,6 +81,11 @@ export const Inbox: React.FC = () => {
         if (ws.name) setWorkspaceName(ws.name); // browser tab title
       })
       .catch(() => {});
+    // Chat bubble colours are a workspace setting, the same for every teammate
+    fetch(`${BACKEND_URL}/api/workspace/public`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(ws => useStore.getState().setChatColorTheme(ws?.messenger?.bubbleStyle || 'brand'))
+      .catch(() => {});
   }, [token, setSnoozePresets, setWorkspaceName]);
 
   // Teammates (for the Teammates section and assignee pickers)

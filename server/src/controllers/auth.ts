@@ -465,6 +465,8 @@ export async function updateStatus(req: AuthenticatedRequest, res: Response) {
   } else {
     patch = { away: false, autoAway: false, awayReason: '', awayReassign: false };
   }
+  // The Messenger's "Active 15m ago" counts from when they went away (not from a repeat of it)
+  if (away && !(await RepositoryFactory.getUserRepository().findById(req.user.id))?.away) (patch as any).lastSeen = new Date().toISOString();
   const updated = await RepositoryFactory.getUserRepository().update(req.user.id, patch);
   if (!updated) return res.status(404).json({ error: 'Teammate not found' });
   // Only this workspace's teammates (not every connected socket)

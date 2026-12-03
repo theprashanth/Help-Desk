@@ -99,8 +99,8 @@ interface AppState {
   setWidgetSettings: (settings: Partial<AppState['widgetSettings']>) => void;
 
   // Chat Bubble Color Theme
-  chatColorTheme: 'sky-blue' | 'classic';
-  setChatColorTheme: (theme: 'sky-blue' | 'classic') => void;
+  chatColorTheme: 'brand' | 'sky-blue' | 'classic'; // workspace setting (Settings › Messenger › Chat bubble colors)
+  setChatColorTheme: (theme: 'brand' | 'sky-blue' | 'classic') => void;
 }
 
 /**
@@ -324,9 +324,6 @@ export const useStore = create<AppState>((set) => ({
   }),
 
   // Chat Bubble Color Theme
-  chatColorTheme: (localStorage.getItem('chat_color_theme') as any) || 'sky-blue',
-  setChatColorTheme: (theme) => {
-    localStorage.setItem('chat_color_theme', theme);
-    set({ chatColorTheme: theme });
-  }
+  chatColorTheme: 'brand',
+  setChatColorTheme: (theme) => set({ chatColorTheme: theme })
 }));

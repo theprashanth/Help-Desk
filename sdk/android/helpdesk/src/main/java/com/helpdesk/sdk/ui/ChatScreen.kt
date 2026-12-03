@@ -266,7 +266,22 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
 
     // The teammate helping (the last one who replied), and whether they're online now
     val helper = messages.lastOrNull { it.isTeammateReply }?.sender
-    val active = helper != null && (ws?.onlineAgents.orEmpty().any { it.id == helper.id })
+    // When they went offline (null while online, or unknown); "Active now" for 5 minutes after leaving, like Intercom
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); now = System.currentTimeMillis() } }
+    val presence = helper?.let { ws?.teammates?.get(it.id) }
+    val helperLastSeen = presence?.lastSeen?.let { iso ->
+        runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", java.util.Locale.US).parse(iso)?.time }.getOrNull()
+    }
+    // The customer wrote after the teammate's last reply, and the teammate left long ago (Chat header › 3):
+    // show your company and line 4/5 instead of "Active 2h ago"
+    val lastReply = messages.indexOfLast { it.isTeammateReply }
+    val customerWaiting = lastReply >= 0 && messages.drop(lastReply + 1).any { it.isFromCustomer && it.metadataType == null }
+    val handBackMinutes = ws?.chatHeader?.get("lastSeen")?.handBack ?: 30
+    val active = helper != null && (if (presence != null) presence.online == true || (helperLastSeen != null && now - helperLastSeen < 300_000)
+        else ws?.onlineAgents.orEmpty().any { it.id == helper.id })
+    val handedBack = helper != null && !active && customerWaiting && handBackMinutes > 0 &&
+        (helperLastSeen == null || now - helperLastSeen >= handBackMinutes * 60_000L)
     // Each teammate's first reply gets "Rishi joined the conversation" above it
     val joinedAt = remember(messages) {
         val seen = mutableSetOf<String>()
@@ -279,24 +294,29 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(12.dp))
-            // The teammate only while they're online (like Intercom); otherwise your logo and company name
-            val person = if (active) helper else null
+            // Settings › Messenger › Chat header: the bot, the teammate who replied last, or your logo and company name
+            val closed = conversation?.status == "resolved" || conversation?.status == "closed"
+            val botChat = if (conversation == null) flow != null else conversation.botActive
+            val person = if (botChat || (!closed && handedBack)) null else helper
             val logo = store.api.absolute(ws?.messenger?.logoUrl)
             Box {
                 if (person != null) Avatar(person.name, store.api.absolute(person.avatar), 36.dp, avatarFill(), filled = true)
                 else if (logo != null) Avatar(theme.brandName, logo, 36.dp, theme.accent)
                 else Avatar(theme.brandName, null, 36.dp, avatarFill(), filled = true)
-                if (active) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF16A34A)))
+                if (active && person != null && !closed) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(Color(0xFF16A34A)))
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(person?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
-                // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
-                val closed = conversation?.status == "resolved" || conversation?.status == "closed"
-                val botChat = if (conversation == null) flow != null else conversation.bot != null && conversation.bot.state != "handoff"
-                val sub = when { active -> l.t("active"); closed -> ""; botChat -> flow?.botSubtitle.orEmpty(); else -> theme.greeting }
-                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 1 bot · 6 closed · 2 teammate online · 3 teammate offline ("Active 15m ago") · 4/5 waiting / away
+                val sub: String? = when {
+                    botChat -> l.headerLine(ws, "bot", flow?.botSubtitle.orEmpty())
+                    closed -> l.headerLine(ws, "closed", l.t("headerClosed"), showByDefault = false)
+                    helper != null && !handedBack && active -> l.headerLine(ws, "active", l.t("headerActive"))
+                    helper != null && !handedBack -> helperLastSeen?.let { since -> l.headerLine(ws, "lastSeen", l.t("headerLastSeen"))?.replace("{time}", agoShort(now - since)) }
+                    else -> theme.greeting
+                }
+                if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundButton(Icons.Filled.Close, "Close", onClose)
         }
@@ -514,10 +534,10 @@ private fun BotLine(name: String, text: String, theme: MessengerTheme) {
 /** The visitor's answer to a details question, drawn like their messages. */
 @Composable
 private fun MineLine(text: String, theme: MessengerTheme) {
-    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    val onAccent = if (theme.bubble.luminance() > 0.6f) Color.Black else Color.White
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Text(text, color = onAccent, fontSize = 17.sp,
-            modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(theme.accent).padding(horizontal = 18.dp, vertical = 14.dp))
+            modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(theme.bubble).padding(horizontal = 18.dp, vertical = 14.dp))
     }
 }
 
@@ -604,14 +624,15 @@ private fun MessageRow(m: HDMessage, theme: MessengerTheme, store: MessengerStor
         return
     }
     val mine = m.isFromCustomer
-    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    val onAccent = if (theme.bubble.luminance() > 0.6f) Color.Black else Color.White
     // Only pictures or GIFs: shown on their own, without the coloured bubble around them
     val files = m.attachments.orEmpty()
     val pictureOnly = m.content.isEmpty() && files.isNotEmpty() && files.all { it.isImage }
-    val bubbleColor = if (mine) theme.accent else if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3)
+    val bubbleColor = if (mine) theme.bubble else if (theme.bubbleClassic) MaterialTheme.colorScheme.surface else if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
+                .then(if (theme.bubbleClassic && !mine && !pictureOnly) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)) else Modifier)
                 .background(if (pictureOnly) Color.Transparent else bubbleColor)
                 .padding(horizontal = if (pictureOnly) 0.dp else 18.dp, vertical = if (pictureOnly) 0.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -692,3 +713,11 @@ private fun RatingCard(store: MessengerStore, conversation: HDConversation, them
     }
 }
 
+
+/** 15m, 2h, 3d */
+private fun agoShort(ms: Long): String {
+    val min = maxOf(1L, ms / 60_000)
+    if (min < 60) return "${min}m"
+    val h = min / 60
+    return if (h < 24) "${h}h" else "${h / 24}d"
+}

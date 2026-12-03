@@ -6,7 +6,7 @@ import { liveChatFlow } from '../services/chatFlow';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
-import { appearanceOf } from '../services/messenger';
+import { appearanceOf, chatHeaderOf } from '../services/messenger';
 import { ReplyTime, SnoozePreset, Workspace } from '../../../shared/src/types';
 import { isOpenAt, nextOpening, validateOfficeHours, isValidTimeZone, REPLY_TIMES } from '../services/officeHours';
 import { SocketService } from '../services/socket';
@@ -103,8 +103,14 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
     let onlineAgents: { id: string; name: string; avatar?: string }[] = [];
     // Settings › Widget › Appearance › Teammate avatars: online teammates (default), chosen ones, or none
     let headerAvatars: { id: string; name: string; avatar?: string }[] = [];
+    // For the chat header (Active now / Active 15m ago): only ids and times, nothing else about teammates
+    const teammates: Record<string, { online: boolean; lastSeen?: string }> = {};
     try {
       const agents = await RepositoryFactory.getUserRepository().findAll();
+      for (const a of agents) {
+        const online = SocketService.onlineAgents.has(a.id) && !a.away;
+        teammates[a.id] = { online, ...(!online && a.lastSeen ? { lastSeen: new Date(a.lastSeen as any).toISOString() } : {}) };
+      }
       const card = (a: typeof agents[number]) => ({ id: a.id, name: a.name, ...(a.avatar ? { avatar: a.avatar } : {}) });
       onlineAgents = agents
         .filter(a => SocketService.onlineAgents.has(a.id) && !a.away)
@@ -135,6 +141,8 @@ export async function getPublicWorkspace(req: AuthenticatedRequest, res: Respons
       timezone: ws.timezone || ws.officeHours?.timezone || null,
       onlineAgents,
       headerAvatars,
+      teammates,
+      chatHeader: chatHeaderOf(ws, liveChatFlow(ws)?.flow.botSubtitle),
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
