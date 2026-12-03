@@ -1,6 +1,7 @@
 import { brandForRequest } from '../services/brands';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { withLocation } from '../services/geoip';
 import { RepositoryFactory } from '../repositories/factory';
 import { SocketService, messengerRoom } from '../services/socket';
 import { recordEvent } from '../services/events';
@@ -112,7 +113,9 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     const live = liveChatFlow(ws);
     if (!ws || !live) return res.status(409).json({ error: 'The chat flow is turned off' });
     const { flow, version } = live;
-    const { customerId: requestedId, externalUserId, userHash, session } = req.body || {};
+    const { customerId: requestedId, externalUserId, userHash, session: rawSession } = req.body || {};
+    // No location from the Messenger (e.g. the phone couldn't look it up): find it from the request's IP
+    const session = await withLocation(rawSession, req.ip);
     const answers = (req.body?.answers && typeof req.body.answers === 'object') ? req.body.answers : {};
 
     const ident = await import('../services/customerIdentity');

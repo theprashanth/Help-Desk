@@ -123,6 +123,7 @@ export interface MessengerAppearance {
   // ── Appearance (Settings › Messenger › Widget › Appearance). Unset = how the Messenger always looked ──
   colorScheme?: 'light' | 'dark' | 'system'; // light (default) · dark · follow the customer's device
   themeColorDark?: string;   // primary colour in the dark theme (default: themeColor)
+  homeColor?: string;        // home screen background, e.g. black (default: themeColor); chats keep themeColor
   logoUrl?: string;          // header logo, instead of the first letter
   launcherLogoUrl?: string;  // image on the launcher, instead of the icon
   launcherIcon?: 'chat' | 'question' | 'headset';

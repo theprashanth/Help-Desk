@@ -412,6 +412,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const prefersDark = usePrefersDark();
   const dark = m.colorScheme === 'dark' || (m.colorScheme === 'system' && prefersDark);
   const themeColor = (dark && m.themeColorDark) || look.themeColor;
+  // Settings › Messenger › Home background: the home screen's own colour (chats keep the primary colour)
+  const homeColor = m.homeColor || themeColor;
+  const homeIsLight = (() => { const h = homeColor.replace('#', ''); if (h.length !== 6) return false;
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7; })();
   const radius = CORNER_RADIUS[m.corners || 'rounded'];
   const LauncherIcon = launcherIcon(m.launcherIcon);
   const launcherSmall = m.launcherSize === 'small';
@@ -1283,8 +1287,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
           >
             {/* Header — uses themeColor */}
             <div
-              className={`text-white flex flex-col relative ${compactHeader ? 'px-4 py-3 gap-2' : 'p-6 gap-4'}`}
-              style={{ background: headerBackground(themeColor, m.headerStyle, m.headerGradient) }}
+              className={`flex flex-col relative ${compactHeader ? 'px-4 py-3 gap-2' : 'p-6 gap-4'} ${activeTab === 'home' && homeIsLight ? 'text-slate-900 [&_.text-white\/80]:!text-slate-600 [&_.text-white\/70]:!text-slate-600' : 'text-white'}`}
+              style={{ background: activeTab === 'home' && m.homeColor ? homeColor : headerBackground(themeColor, m.headerStyle, m.headerGradient) }}
             >
               {!fullscreen && (
                 <button

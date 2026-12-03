@@ -222,26 +222,36 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     // The conversation worth showing: an unread reply first, then the latest open one, then the latest of all
     val recent = convs.firstOrNull { it.unread > 0 } ?: convs.firstOrNull { it.isOpen } ?: convs.firstOrNull()
     val bg = MaterialTheme.colorScheme.background
+    // Status bar icons readable on the home background (white on dark), back to normal when leaving home
+    val view = androidx.compose.ui.platform.LocalView.current
+    val lightBg = theme.onHome != Color.White
+    androidx.compose.runtime.DisposableEffect(lightBg) {
+        val window = (view.context as? android.app.Activity)?.window
+        val c = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val before = c?.isAppearanceLightStatusBars
+        c?.isAppearanceLightStatusBars = lightBg
+        onDispose { if (before != null) c.isAppearanceLightStatusBars = before }
+    }
 
     Box(Modifier.fillMaxSize().background(bg)) {
         // Brand colour at the top, fading into the page
-        Box(Modifier.fillMaxWidth().height(460.dp).background(Brush.verticalGradient(0f to theme.accent, 0.55f to theme.accent, 1f to bg)))
+        Box(Modifier.fillMaxWidth().height(460.dp).background(Brush.verticalGradient(0f to theme.home, 0.55f to theme.home, 1f to bg)))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.statusBars)) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val logo = store.api.absolute(ws?.messenger?.logoUrl)
                 if (logo != null) AsyncImage(model = logo, contentDescription = null, modifier = Modifier.height(32.dp))
                 Spacer(Modifier.weight(1f))
                 val people = ws?.headerAvatars ?: ws?.onlineAgents.orEmpty()
-                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { people.take(3).forEach { p -> Avatar(p.name, store.api.absolute(p.avatar), 32.dp, Color.White) } }
+                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { people.take(3).forEach { p -> Avatar(p.name, store.api.absolute(p.avatar), 32.dp, theme.onHome) } }
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Close, "Close", tint = Color.White)
+                Box(Modifier.size(44.dp).clip(CircleShape).background(theme.onHome.copy(alpha = 0.22f)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, "Close", tint = theme.onHome)
                 }
             }
             Spacer(Modifier.height(48.dp))
             if (home?.showHeading != false) Column(Modifier.padding(horizontal = 24.dp)) {
-                Text(heading, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
-                Text(subheading, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+                Text(heading, color = theme.onHome, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+                Text(subheading, color = theme.onHome, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
             }
             Spacer(Modifier.height(28.dp))
             if (blocked) {
