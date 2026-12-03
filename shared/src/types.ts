@@ -646,6 +646,14 @@ export interface ChecklistTask {
   event?: string;             // doneWhen 'event': an event name, e.g. "invited_teammate"
 }
 
+/** One step of a product tour (website only): a popover pointing at an element of the page, or centred. */
+export interface TourStep {
+  id: string;
+  title: string;
+  body?: string;              // plain text, a sentence or two
+  selector?: string;          // CSS selector of the element to point at; none = centred on the page
+}
+
 /** A person's answers to a survey: by question id; rating/nps/emoji a number, choice a list of options, text a string. */
 export type SurveyAnswer = number | string | string[];
 
@@ -657,7 +665,7 @@ export interface OutboundMessage {
   id: string;
   workspaceId?: string;
   name: string;               // internal name
-  kind: 'chat' | 'banner' | 'push' | 'carousel' | 'survey' | 'checklist';
+  kind: 'chat' | 'banner' | 'push' | 'carousel' | 'survey' | 'checklist' | 'tour';
   body: string;               // markdown (push: plain text; survey: optional intro)
   title?: string;             // push: the notification's title; survey: optional heading
   senderId?: string;          // chat: teammate it comes from
@@ -666,6 +674,7 @@ export interface OutboundMessage {
   screens?: CarouselScreen[]; // carousel: 1–5 screens
   questions?: SurveyQuestion[]; // survey: 1–10 questions, one per step
   thanks?: string;            // survey: shown after the last answer
+  steps?: TourStep[];        // tour: 1–8 steps, website only, shown once
   tasks?: ChecklistTask[];    // checklist: 1–10 tasks, shown on the Messenger home until all are done or it's dismissed
   audience: {
     people: 'everyone' | 'leads' | 'users';
@@ -676,7 +685,7 @@ export interface OutboundMessage {
   frequency: 'once' | 'every_page';  // once per person, or on every matching page until dismissed
   state: 'live' | 'paused';
   sentAt?: string;            // push: when it went out (sent once, when first set live)
-  stats?: { sent: number; opened: number; replied: number; dismissed: number }; // survey: replied = completed; checklist: opened = started, replied = all done
+  stats?: { sent: number; opened: number; replied: number; dismissed: number }; // survey: replied = completed; checklist: opened = started, replied = all done; tour: opened = went past step 1, replied = finished
   createdAt?: string;
   updatedAt?: string;
 }

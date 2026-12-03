@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { RecordRepository, StoredRecord } from '../repositories/records';
 import { logAudit } from '../services/audit';
-import { CarouselScreen, ChecklistTask, Customer, OutboundMessage, OutboundPlatform, SurveyAnswer, SurveyQuestion } from '../../../shared/src/types';
+import { CarouselScreen, ChecklistTask, TourStep, Customer, OutboundMessage, OutboundPlatform, SurveyAnswer, SurveyQuestion } from '../../../shared/src/types';
 
 /**
  * Proactive messages (Settings › Outbound): chat messages that pop up from the Messenger launcher,
@@ -21,7 +21,7 @@ type ChecklistProgress = StoredRecord & { messageId: string; customerId: string;
 export const checklistProgressRepo = new RecordRepository<ChecklistProgress>('checklist_progress', 'chk');
 
 const OPS = ['contains', 'equals', 'starts_with'];
-const KINDS = ['chat', 'banner', 'push', 'carousel', 'survey', 'checklist'];
+const KINDS = ['chat', 'banner', 'push', 'carousel', 'survey', 'checklist', 'tour'];
 const QUESTION_TYPES: SurveyQuestion['type'][] = ['rating', 'nps', 'emoji', 'choice', 'text'];
 const PLATFORMS: OutboundPlatform[] = ['web', 'ios', 'android'];
 /** Push notifications and carousels only exist in the apps. */
@@ -29,6 +29,7 @@ const APP_ONLY = (kind: string) => kind === 'push' || kind === 'carousel';
 
 /** Where a message shows. Messages made before the apps could show them have no list: website only. */
 export function platformsOf(m: Pick<OutboundMessage, 'kind' | 'audience'>): OutboundPlatform[] {
+  if (m.kind === 'tour') return ['web']; // tours point at a website's own page
   const list = m.audience?.platforms?.length ? m.audience.platforms : (APP_ONLY(m.kind) ? ['ios', 'android'] as OutboundPlatform[] : ['web'] as OutboundPlatform[]);
   return APP_ONLY(m.kind) ? list.filter(p => p !== 'web') : list;
 }
@@ -101,6 +102,27 @@ function cleanQuestions(raw: unknown): { questions?: SurveyQuestion[]; error?: s
   return { questions };
 }
 
+function cleanSteps(raw: unknown): { steps?: TourStep[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: 'A tour needs at least one step' };
+  if (raw.length > 8) return { error: 'A tour can have up to 8 steps' };
+  const steps: TourStep[] = [];
+  const ids = new Set<string>();
+  for (const [i, x] of raw.entries()) {
+    const title = String(x?.title ?? '').trim();
+    if (!title) return { error: `Step ${i + 1} needs a title` };
+    if (title.length > 80) return { error: `Step ${i + 1}: the title can be up to 80 characters` };
+    const body = String(x?.body ?? '').trim();
+    if (body.length > 300) return { error: `Step ${i + 1}: the text can be up to 300 characters` };
+    const selector = String(x?.selector ?? '').trim();
+    if (selector.length > 300) return { error: `Step ${i + 1}: the element is too long a selector` };
+    let id = typeof x?.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : `s_${Math.random().toString(36).slice(2, 10)}`;
+    while (ids.has(id)) id = `s_${Math.random().toString(36).slice(2, 10)}`;
+    ids.add(id);
+    steps.push({ id, title, ...(body ? { body } : {}), ...(selector ? { selector } : {}) });
+  }
+  return { steps };
+}
+
 const EVENT_NAME = /^[\w .:/-]{1,60}$/;
 function cleanTasks(raw: unknown, allowApp: boolean): { tasks?: ChecklistTask[]; error?: string } {
   if (!Array.isArray(raw) || raw.length === 0) return { error: 'A checklist needs at least one task' };
@@ -145,7 +167,7 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
   const kind = b.kind ?? cur?.kind ?? 'chat';
   if (!KINDS.includes(kind)) return { error: 'kind must be chat, banner, push or carousel' };
   const body = b.body !== undefined ? String(b.body).trim() : cur?.body || '';
-  if (kind !== 'carousel' && kind !== 'survey' && kind !== 'checklist' && !body) return { error: 'Write the message' };
+  if (kind !== 'carousel' && kind !== 'survey' && kind !== 'checklist' && kind !== 'tour' && !body) return { error: 'Write the message' };
   const maxBody = kind === 'banner' ? 300 : kind === 'push' ? 240 : kind === 'survey' || kind === 'checklist' ? 500 : 2000;
   if (body.length > maxBody) return { error: kind === 'banner' ? 'Banners can be up to 300 characters' : kind === 'push' ? 'Push notifications can be up to 240 characters' : kind === 'survey' || kind === 'checklist' ? 'The intro can be up to 500 characters' : 'Messages can be up to 2000 characters' };
   const title = b.title !== undefined ? String(b.title || '').trim() : cur?.title || '';
@@ -179,6 +201,12 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
     thanks = String(b.thanks !== undefined ? b.thanks ?? '' : cur?.thanks ?? '').trim();
     if (thanks.length > 200) return { error: 'The thank-you message can be up to 200 characters' };
   }
+  let steps: TourStep[] | undefined;
+  if (kind === 'tour') {
+    const r = cleanSteps(b.steps !== undefined ? b.steps : cur?.steps);
+    if (r.error) return { error: r.error };
+    steps = r.steps;
+  }
   let tasks: ChecklistTask[] | undefined;
   if (kind === 'checklist') {
     if (!title) return { error: 'Give the checklist a title' };
@@ -204,7 +232,7 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
     if (!defs.some(d => d.key === attribute.key)) return { error: 'Unknown attribute in the audience' };
   }
   // Push notifications go out once; a carousel or survey shows once per person (a checklist stays until done)
-  const frequency = APP_ONLY(kind) || kind === 'survey' || kind === 'checklist' ? 'once' : b.frequency ?? cur?.frequency ?? 'once';
+  const frequency = APP_ONLY(kind) || kind === 'survey' || kind === 'checklist' || kind === 'tour' ? 'once' : b.frequency ?? cur?.frequency ?? 'once';
   if (!['once', 'every_page'].includes(frequency)) return { error: 'frequency must be once or every_page' };
   const state = b.state ?? cur?.state ?? 'paused';
   if (!['live', 'paused'].includes(state)) return { error: 'state must be live or paused' };
@@ -217,6 +245,7 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
       ...(screens ? { screens } : {}),
       ...(questions ? { questions, ...(thanks ? { thanks } : {}) } : {}),
       ...(tasks ? { tasks } : {}),
+      ...(steps ? { steps } : {}),
       audience: { people: a.people, ...(platforms ? { platforms } : cur?.audience?.platforms && cur.kind === kind ? { platforms: cur.audience.platforms } : {}), ...(pageUrl ? { pageUrl } : {}), ...(attribute ? { attribute } : {}) },
       frequency, state, ...(cur?.sentAt ? { sentAt: cur.sentAt } : {}),
       stats: cur?.stats || { sent: 0, opened: 0, replied: 0, dismissed: 0 },
@@ -318,19 +347,27 @@ export async function matchOutbound(req: AuthenticatedRequest, res: Response) {
       sender: sender ? { name: sender.name, avatar: sender.avatar } : null,
       ...(m.kind === 'carousel' ? { screens: m.screens || [] } : {}),
       ...(m.kind === 'survey' ? { title: m.title || '', questions: m.questions || [], thanks: m.thanks || '' } : {}),
+      ...(m.kind === 'tour' ? { steps: m.steps || [] } : {}),
       ...(m.kind === 'checklist' ? { title: m.title || '', tasks: await checklistFor(m, customerId, customer) } : {}),
     });
   }
   return res.json(out.slice(0, 3));
 }
 
-/** POST /api/messenger/outbound/:id/event { customerId, event: 'opened' | 'dismissed' } */
+/** POST /api/messenger/outbound/:id/event { customerId, event: 'opened' | 'dismissed' | 'completed' (a tour's last step) } */
 export async function outboundEvent(req: AuthenticatedRequest, res: Response) {
   const customerId = String(req.body?.customerId || '');
   const event = req.body?.event;
-  if (!customerId || !['opened', 'dismissed'].includes(event)) return res.status(400).json({ error: 'customerId and event are required' });
+  if (!customerId || !['opened', 'dismissed', 'completed'].includes(event)) return res.status(400).json({ error: 'customerId and event are required' });
   const r = (await receiptsRepo.list()).find(x => x.messageId === req.params.id && x.customerId === customerId);
   if (!r) return res.status(404).json({ error: 'Not shown to this person' });
+  // A tour reached its last step: finished (the stats' "replied")
+  if (event === 'completed') {
+    const now = new Date().toISOString();
+    if (!r.openedAt) { await receiptsRepo.update(r.id, { openedAt: now }); await bumpStat(req.params.id, 'opened'); }
+    if (!r.repliedAt) { await receiptsRepo.update(r.id, { repliedAt: now }); await bumpStat(req.params.id, 'replied'); }
+    return res.json({ ok: true });
+  }
   const key = event === 'opened' ? 'openedAt' : 'dismissedAt';
   if (!r[key]) {
     await receiptsRepo.update(r.id, { [key]: new Date().toISOString() } as any);

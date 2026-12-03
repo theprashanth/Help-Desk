@@ -603,6 +603,9 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         if (typeof e.data.name === 'string') trackEventRef.current(e.data.name);
       } else if (type === 'page') {
         if (typeof page?.url === 'string') setHostUrl(page.url); // the host page navigated (single-page apps)
+      } else if (type === 'tour-event') {
+        const { id, event } = e.data;
+        if (typeof id === 'string' && ['opened', 'dismissed', 'completed'].includes(event)) outboundEventRef.current(id, event);
       } else if (type === 'banner-dismissed' || type === 'banner-clicked') {
         const id = e.data.id;
         if (typeof id === 'string') outboundEventRef.current(id, type === 'banner-dismissed' ? 'dismissed' : 'opened');
@@ -645,10 +648,11 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   }, [booted, isOpen, showPreview, showSurvey, look.launcherPosition, launcherShown, ruleHidden, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
 
   // ── Proactive messages ───────────────────────────────────────────────────
-  const outboundEventRef = useRef<(id: string, event: 'opened' | 'dismissed') => void>(() => {});
+  const outboundEventRef = useRef<(id: string, event: 'opened' | 'dismissed' | 'completed') => void>(() => {});
   outboundEventRef.current = (id, event) => {
     api(`/api/messenger/outbound/${id}/event`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: guestIdRef.current, event }) }).catch(() => {});
   };
+  const toursShown = useRef(new Set<string>());
   const pageUrl = embedded ? hostUrl : (typeof window !== 'undefined' ? window.location.href : '');
   useEffect(() => {
     if (!booted || blocked || !guestId || (embedded && !pageUrl)) return;
@@ -663,6 +667,12 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         const sv = (list as unknown as (SurveyMessage & { kind: string })[]).find(m => m.kind === 'survey' && m.questions?.length);
         if (sv) setSurvey(prev => prev || sv);
         const ck = (list as unknown as (ChecklistMessage & { kind: string })[]).find(m => m.kind === 'checklist' && m.tasks?.length);
+        // A product tour is drawn on the host page (website only), once per page load
+        const tour = (list as unknown as { id: string; kind: string; steps?: unknown[] }[]).find(m => m.kind === 'tour' && m.steps?.length);
+        if (tour && embedded && !toursShown.current.has(tour.id)) {
+          toursShown.current.add(tour.id);
+          postToHost({ type: 'tour', tour: { id: tour.id, steps: tour.steps, color: look.themeColor } });
+        }
         setChecklist(prev => (ck ? ck : prev && prev.tasks.every(x => x.done) ? prev : null)); // a finished one stays until the page reloads
       })
       .catch(() => {});
