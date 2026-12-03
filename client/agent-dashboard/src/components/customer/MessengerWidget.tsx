@@ -764,8 +764,6 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     && !['bot', 'auto_reply', 'bot_choice'].includes(x.metadata?.type);
   const lastReplyAt = activeTab === 'chat' ? chatMessages.map(x => isTeammateReply(x)).lastIndexOf(true) : -1;
   const helper = lastReplyAt >= 0 ? chatMessages[lastReplyAt].sender : undefined;
-  // The customer wrote after the teammate's last reply: they're waiting for an answer
-  const customerWaiting = lastReplyAt >= 0 && chatMessages.slice(lastReplyAt + 1).some(x => x.sender?.type === 'customer' && !x.metadata?.type);
   const convClosed = activeTab === 'chat' && (activeConv?.status === 'resolved' || activeConv?.status === 'closed');
   const helperPresence = helper ? availability?.teammates?.[helper.id] : undefined;
   const helperOffFor = helperPresence?.lastSeen ? Date.now() - new Date(helperPresence.lastSeen).getTime() : Infinity;
@@ -776,9 +774,9 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
     if (convClosed) { const l = chLine('closed'); return { name: look.brandName, line: l.show ? l.text || t('headerClosed') : '', live: false }; }
     if (helper) {
       if (helperOnline) { const l = chLine('active'); return { name: helper.name, face: helper, line: l.show ? l.text || t('headerActive') : '', live: true }; }
-      // The customer is waiting and the teammate left long ago: your company and line 4/5 (Chat header › 3)
+      // The teammate left long ago: your company and line 4/5 (Chat header › 3, "hand back")
       const handBack = (m.chatHeader?.lastSeen as any)?.handBack ?? availability?.chatHeader?.lastSeen?.handBack ?? 30;
-      if (customerWaiting && handBack > 0 && helperOffFor >= handBack * 60_000) return { name: look.brandName, line: headerSubtitle, live: !isAway };
+      if (handBack > 0 && helperOffFor >= handBack * 60_000) return { name: look.brandName, line: headerSubtitle, live: !isAway };
       const l = chLine('lastSeen');
       const time = isFinite(helperOffFor) ? agoShort(helperOffFor) : '';
       return { name: helper.name, face: helper, line: l.show && time ? (l.text || t('headerLastSeen')).replace('{time}', time) : '', live: false };

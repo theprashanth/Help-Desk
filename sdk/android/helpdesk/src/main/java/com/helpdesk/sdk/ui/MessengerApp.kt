@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -174,15 +175,43 @@ internal fun Bar(title: String, onBack: (() -> Unit)? = null, onClose: (() -> Un
     )
 }
 
+/** "Can't connect right now" with a Retry button: the server can't be reached (the store keeps retrying too). */
+@Composable
+internal fun OfflineNotice(store: MessengerStore, l: Localizer, compact: Boolean = false) {
+    var trying by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(trying) { if (trying) { kotlinx.coroutines.delay(1500); trying = false } }
+    Card {
+        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = if (compact) Alignment.CenterVertically else Alignment.Top) {
+            Icon(Icons.Filled.Warning, null, Modifier.size(if (compact) 18.dp else 20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(l.t("cantConnect"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (!compact) Text(l.t("cantConnectHint"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .clickable { trying = true; store.retryNow() }.sizeIn(minWidth = 64.dp, minHeight = 34.dp).padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (trying) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Text(l.t("retry"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
 /** A white card with a soft shadow, as on the Messenger home. */
 @Composable
 internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-            .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
+            // A clear shadow and a hairline edge, so white cards stand out on the pale page below the header
+            .shadow(10.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = Color.Black.copy(alpha = 0.22f))
             .then(modifier),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
     ) { content() }
 }
 
@@ -244,7 +273,7 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             // Spacing measured from Intercom's home: cards 16dp from the edges and 12dp apart, text 18dp inside
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
                 val logo = store.api.absolute(ws?.messenger?.logoUrl)
-                if (logo != null) AsyncImage(model = logo, contentDescription = null, modifier = Modifier.height(32.dp))
+                if (logo != null) AsyncImage(model = logo, contentDescription = null, imageLoader = Images.loader(androidx.compose.ui.platform.LocalContext.current), modifier = Modifier.height(32.dp))
                 Spacer(Modifier.weight(1f))
                 val people = ws?.headerAvatars ?: ws?.onlineAgents.orEmpty()
                 Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { people.take(3).forEach { p -> Avatar(p.name, store.api.absolute(p.avatar), 32.dp, theme.onHome) } }
@@ -257,7 +286,11 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Spacer(Modifier.height(48.dp))
             val loaded by store.loaded.collectAsState()
             val wsReady by store.workspace.collectAsState()
-            if (wsReady == null) Column(Modifier.padding(horizontal = 34.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val offline by store.offline.collectAsState()
+            if (wsReady == null && offline) {
+                // Never loaded and the server can't be reached: say so instead of loading forever
+                Spacer(Modifier.height(0.dp))
+            } else if (wsReady == null) Column(Modifier.padding(horizontal = 34.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Still loading (a slow connection or server): placeholder lines for the greeting
                 SkeletonBar(170.dp, 28.dp, theme.onHome.copy(alpha = 0.25f)); SkeletonBar(250.dp, 28.dp, theme.onHome.copy(alpha = 0.25f))
             } else if (home?.showHeading != false) Column(Modifier.padding(horizontal = 34.dp)) { // lines up with the text inside the cards
@@ -267,6 +300,8 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Spacer(Modifier.height(30.dp))
             if (blocked) {
                 Text("The Messenger isn’t available in this app.", Modifier.padding(16.dp))
+            } else if (!loaded && offline) {
+                OfflineNotice(store, l)
             } else if (!loaded) {
                 // Skeleton of the cards below, until the first load finishes
                 Column(Modifier.pulse(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -284,6 +319,8 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     Card { Box(Modifier.fillMaxWidth().padding(18.dp)) { SkeletonBar(150.dp) } }
                 }
             } else {
+                // Showing what was saved last time: say the connection is down
+                if (offline) { OfflineNotice(store, l, compact = true); Spacer(Modifier.height(12.dp)) }
                 // Messages · Tickets · Help
                 Card {
                     Column {
@@ -394,7 +431,9 @@ internal fun ConversationsScreen(store: MessengerStore, theme: MessengerTheme, l
             IconButton(onClick = { onOpen(newConversationRoute(store)) }) { Icon(Icons.Filled.Create, l.t("startChat")) }
         }
         val loaded by store.loaded.collectAsState()
-        if (!loaded) Column(Modifier.padding(20.dp).pulse(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        val offline by store.offline.collectAsState()
+        if (!loaded && offline) Box(Modifier.padding(vertical = 16.dp)) { OfflineNotice(store, l) }
+        else if (!loaded) Column(Modifier.padding(20.dp).pulse(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             // Skeleton rows until the first load finishes
             repeat(4) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

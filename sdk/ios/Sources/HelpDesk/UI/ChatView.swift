@@ -66,12 +66,9 @@ struct ChatView: View {
         }
         return store.workspace?.onlineAgents?.contains { $0.id == h.id } ?? false
     }
-    /// The customer wrote after the teammate's last reply, and the teammate left long ago (Chat header › 3):
-    /// show your company and line 4/5 instead of "Active 2h ago"
+    /// The teammate left long ago (Chat header › 3, "hand back"): show your company and line 4/5 instead of "Active 2h ago"
     private var handedBack: Bool {
-        guard helper != nil, !helperActive,
-              let lastReply = messages.lastIndex(where: \.isTeammateReply),
-              messages[(lastReply + 1)...].contains(where: { $0.isFromCustomer && $0.metadataType == nil }) else { return false }
+        guard helper != nil, !helperActive else { return false }
         let minutes = store.workspace?.chatHeader?["lastSeen"]?.handBack ?? 30
         guard minutes > 0 else { return false }
         return helperLastSeen.map { Date().timeIntervalSince($0) >= Double(minutes * 60) } ?? true
@@ -191,7 +188,10 @@ struct ChatView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .opacity(settled || conversationId == nil ? 1 : 0)
-                .overlay { if slow && loadingMessages { LoadingDots(color: theme.accentIsLight ? .secondary : theme.accent) } }
+                .overlay {
+                    if store.offline && loadingMessages { OfflineNotice(store: store).padding(16).frame(maxHeight: .infinity, alignment: .top) }
+                    else if slow && loadingMessages { LoadingDots(color: theme.accentIsLight ? .secondary : theme.accent) }
+                }
                 .onChange(of: messages.count) { _ in
                     pinUntil = Date().addingTimeInterval(4)
                     // Messages arriving after the loading animation: jump to the end, don't scroll through them
@@ -237,6 +237,8 @@ struct ChatView: View {
             store.markSeen(id)
         }
         .onChange(of: messages.count) { _ in if let id = conversationId { store.markSeen(id) } }
+        // Back online: load what was missed in this chat
+        .onChange(of: store.offline) { off in if !off, let id = conversationId { Task { await store.loadMessages(id) } } }
         .onChange(of: photo) { item in if let item { Task { await attach(item) } } }
         .onDisappear {
             dictation.cancel()

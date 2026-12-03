@@ -43,6 +43,9 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val blocked = MutableStateFlow(false)
     /** The first load (workspace and conversations) has finished: until then the screens show skeletons */
     val loaded = MutableStateFlow(false)
+    /** The server can't be reached (for a few seconds now): screens show "Can't connect right now" with Retry.
+     *  What was cached from the last visit (logo, colours, chats) still shows meanwhile. */
+    val offline = MutableStateFlow(false)
     val unreadCount = MutableStateFlow(0)
     /** Bumps when translations arrive, so screens redraw their text. */
     val textVersion = MutableStateFlow(0)
@@ -71,17 +74,122 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     private var lastTypingSent = 0L
 
     private val realtime = Realtime(server, api.http,
-        onConnect = { scope.launch { joinRoom() } },
+        // Connected again after the server was down: load what was missed
+        onConnect = { scope.launch { joinRoom(); retryNow() } },
         onEvent = { name, payload -> scope.launch { handle(name, payload) } })
 
-    init { api.customerId = customerId }
+    init {
+        api.customerId = customerId
+        restoreCache()
+        // Dropped: check the server now, so "Can't connect" shows (and retries start) while the Messenger is open
+        realtime.onDisconnect = { scope.launch { refresh() } }
+    }
+
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
 
     fun boot() {
         realtime.start()
         scope.launch { refresh(ping = true) }
+        // The network came back: don't wait for the next retry
+        runCatching {
+            val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { scope.launch { retryNow() } }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }
     }
 
-    fun shutdown() { realtime.stop() }
+    fun shutdown() {
+        realtime.stop()
+        networkCallback?.let { cb -> runCatching { app.getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
+        networkCallback = null
+        retryJob?.cancel(); retryJob = null
+        offlineJob?.cancel(); offlineJob = null
+    }
+
+    // ── Offline cache ──
+
+    /** The last workspace, chats and their latest messages, so the Messenger still shows them without a connection. */
+    @kotlinx.serialization.Serializable
+    private data class Snapshot(
+        val customerId: String,
+        val workspace: HDWorkspace? = null,
+        val conversations: List<HDConversation> = emptyList(),
+        val knownIssues: List<HDKnownIssue> = emptyList(),
+        val messages: Map<String, List<HDMessage>> = emptyMap(),
+    )
+
+    private val cacheFile get() = java.io.File(app.cacheDir, "helpdesk/messenger-${appId.filter { it.isLetterOrDigit() }}.json")
+
+    private fun restoreCache() {
+        val snap = runCatching { json.decodeFromString(Snapshot.serializer(), cacheFile.readText()) }.getOrNull() ?: return
+        workspace.value = snap.workspace
+        knownIssues.value = snap.knownIssues
+        // Chats belong to one person: only theirs
+        if (snap.customerId == customerId) {
+            conversations.value = snap.conversations
+            messages.value = snap.messages
+            recountUnread()
+        }
+        loaded.value = workspace.value != null
+    }
+
+    private fun saveCache() {
+        val ws = workspace.value ?: return
+        // Messages of the latest few chats only (the home's Recent message and what was opened last)
+        val keep = conversations.value.take(10).map { it.id }.toSet()
+        val snap = Snapshot(customerId, ws, conversations.value, knownIssues.value, messages.value.filterKeys { it in keep })
+        val file = cacheFile
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = java.io.File(file.path + ".tmp")
+                tmp.writeText(json.encodeToString(Snapshot.serializer(), snap))
+                tmp.renameTo(file)
+            }
+        }
+    }
+
+    // ── Retry ──
+
+    private var retryJob: Job? = null
+    private var offlineJob: Job? = null
+    private var failures = 0
+    private var pingPending = false
+
+    /** A load failed: try again after 2, 4, 8, 16, then every 30 seconds; after 3 seconds say so on screen. */
+    private fun loadFailed(ping: Boolean) {
+        if (ping) pingPending = true
+        failures++
+        if (offlineJob == null && !offline.value) offlineJob = scope.launch {
+            delay(3_000)
+            offline.value = true
+            offlineJob = null
+        }
+        if (retryJob != null) return
+        val delayMs = (minOf(30.0, Math.pow(2.0, minOf(failures, 5).toDouble())) * 1000).toLong()
+        retryJob = scope.launch {
+            delay(delayMs)
+            retryJob = null
+            refresh(ping = pingPending)
+        }
+    }
+
+    private fun loadSucceeded() {
+        failures = 0
+        retryJob?.cancel(); retryJob = null
+        offlineJob?.cancel(); offlineJob = null
+        offline.value = false
+    }
+
+    /** Try again now (the Retry button, the app coming back, the network or live connection returning). */
+    fun retryNow() {
+        if (failures == 0 && !offline.value) return
+        retryJob?.cancel(); retryJob = null
+        scope.launch { refresh(ping = pingPending) }
+    }
 
     fun login(u: HelpDeskUser?) {
         user = u
@@ -96,6 +204,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         typing.value = emptyMap()
         outboundChat.value = null; outboundBanner.value = null; carousel.value = null; pendingOutbound.value = null
         recountUnread()
+        saveCache()
         scope.launch {
             unregisterPush()            // the old person's device token, while their id is still in use
             customerId = UUID.randomUUID().toString()
@@ -105,7 +214,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     }
 
     suspend fun refresh(ping: Boolean = false) {
-        if (ping) sendPing()
+        if (ping) pingPending = !sendPing()
         scope.launch { loadLocation() }
         val ws = scope.async { runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull() }
         val convs = scope.async { runCatching { api.get<List<HDConversation>>("/api/messenger/conversations") }.getOrNull() }
@@ -116,13 +225,17 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             workspace.value = w
             if ((languageChanged || ping) && w.messenger?.autoLanguage == true) { localizer.load(api); textVersion.update { it + 1 } }
         }
-        convs.await()?.let { conversations.value = it.sortedByDescending { c -> c.updated }; recountUnread() }
+        val c = convs.await()
+        c?.let { conversations.value = it.sortedByDescending { c -> c.updated }; recountUnread() }
         issues.await()?.let { knownIssues.value = it }
+        // Nothing came back: the server is down or unreachable; keep what's on screen and try again
+        if (ws.await() == null || c == null) loadFailed(ping) else loadSucceeded()
         // The header and greeting show as soon as the workspace is in; the cards wait for this
         if (workspace.value != null) loaded.value = true
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
-        conversations.value.firstOrNull()?.let { if (messages.value[it.id] == null) loadMessages(it.id) }
+        if (!offline.value) conversations.value.firstOrNull()?.let { if (messages.value[it.id] == null) loadMessages(it.id) }
         types.await()?.let { ticketTypes.value = it }
+        saveCache()
         if (ping) { registerPush(); checkOutbound() }
     }
 
@@ -172,7 +285,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         put("os", device.os); put("model", device.model); put("appVersion", device.appVersion); put("sdkVersion", device.sdkVersion)
     }
 
-    private suspend fun sendPing() {
+    /** False when the server couldn't be reached (it's sent again with the next retry). */
+    private suspend fun sendPing(): Boolean {
         val body = buildJsonObject {
             put("host", device.appHost); put("kind", "mobile"); put("platform", "android"); put("customerId", customerId)
             user?.let { u ->
@@ -183,14 +297,15 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             if (pendingAttributes.isNotEmpty()) put("attributes", attributesJson(pendingAttributes))
         }
         val sent = pendingAttributes.toMap()
-        val r = runCatching { api.post<PingResult>("/api/messenger/ping", body) }.getOrNull() ?: return
+        val r = runCatching { api.post<PingResult>("/api/messenger/ping", body) }.getOrNull() ?: return false
         // Sent: drop them, unless they changed while the ping was on its way
         if (sent.isNotEmpty() && pendingAttributes == sent) pendingAttributes.clear()
-        if (r.allowed == false) { blocked.value = true; return }
+        if (r.allowed == false) { blocked.value = true; return true }
         blocked.value = false
         if (r.identity == "rejected") Log.w("HelpDesk", "Identity verification failed (missing or wrong userHash). Continuing as an anonymous visitor.")
         val canonical = r.customerId
         if (canonical != null && canonical != customerId) { customerId = canonical; joinRoom() }
+        return true
     }
 
     // ── Custom attributes and events from the app ──

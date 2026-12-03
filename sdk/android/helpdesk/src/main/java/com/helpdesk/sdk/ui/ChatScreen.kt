@@ -132,6 +132,10 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     // Left without replying: the proactive message isn't carried into the next new conversation
     DisposableEffect(Unit) { onDispose { if (conversationId == null) store.pendingOutbound.value = null } }
 
+    // Back online: load what was missed in this chat
+    val offlineNow by store.offline.collectAsState()
+    LaunchedEffect(offlineNow) { if (!offlineNow) conversationId?.let { store.loadMessages(it) } }
+
     LaunchedEffect(conversationId) {
         val id = conversationId
         if (id == null) {
@@ -273,14 +277,11 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val helperLastSeen = presence?.lastSeen?.let { iso ->
         runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", java.util.Locale.US).parse(iso)?.time }.getOrNull()
     }
-    // The customer wrote after the teammate's last reply, and the teammate left long ago (Chat header › 3):
-    // show your company and line 4/5 instead of "Active 2h ago"
-    val lastReply = messages.indexOfLast { it.isTeammateReply }
-    val customerWaiting = lastReply >= 0 && messages.drop(lastReply + 1).any { it.isFromCustomer && it.metadataType == null }
+    // The teammate left long ago (Chat header › 3, "hand back"): show your company and line 4/5 instead of "Active 2h ago"
     val handBackMinutes = ws?.chatHeader?.get("lastSeen")?.handBack ?: 30
     val active = helper != null && (if (presence != null) presence.online == true || (helperLastSeen != null && now - helperLastSeen < 300_000)
         else ws?.onlineAgents.orEmpty().any { it.id == helper.id })
-    val handedBack = helper != null && !active && customerWaiting && handBackMinutes > 0 &&
+    val handedBack = helper != null && !active && handBackMinutes > 0 &&
         (helperLastSeen == null || now - helperLastSeen >= handBackMinutes * 60_000L)
     // Each teammate's first reply gets "Rishi joined the conversation" above it
     val joinedAt = remember(messages) {
@@ -322,7 +323,9 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             RoundButton(Icons.Filled.Close, "Close", onClose)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().alpha(if (settled) 1f else 0f).padding(horizontal = 14.dp), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (slow && loadingMessages) item {
+            if (offlineNow && loadingMessages) item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 16.dp)) { OfflineNotice(store, store.localizer) }
+            } else if (slow && loadingMessages) item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 120.dp), contentAlignment = Alignment.Center) {
                     LoadingDots(if (theme.accentIsLight) MaterialTheme.colorScheme.onSurfaceVariant else theme.accent)
                 }
