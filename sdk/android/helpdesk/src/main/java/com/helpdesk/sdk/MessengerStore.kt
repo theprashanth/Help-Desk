@@ -250,10 +250,12 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 (java.net.URL("https://ipapi.co/json/").openConnection() as java.net.HttpURLConnection).run {
                     connectTimeout = 5000; readTimeout = 5000
+                    // ipapi.co turns away Android's generic "Dalvik" user agent: say who we are
+                    setRequestProperty("User-Agent", "HelpDeskSDK-Android/${device.sdkVersion}")
                     try { inputStream.bufferedReader().readText() } finally { disconnect() }
                 }
             }
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return  // no internet for it: the server fills the location in
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         val country = o["country_name"]?.jsonPrimitive?.contentOrNull ?: return
         val city = o["city"]?.jsonPrimitive?.contentOrNull

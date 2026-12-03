@@ -1,6 +1,7 @@
 import { brandForRequest } from '../services/brands';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { withLocation } from '../services/geoip';
 import { RepositoryFactory } from '../repositories/factory';
 import { SocketService } from '../services/socket';
 import { Conversation, Customer, Tag, SavedReply, MacroActions } from '../../../shared/src/types';
@@ -105,7 +106,9 @@ export async function getTicket(req: AuthenticatedRequest, res: Response) {
 }
 
 export async function createTicket(req: AuthenticatedRequest, res: Response) {
-  const { customerId: requestedId, externalUserId, userHash, name, email, phone, priority, category, initialMessage, initialAttachments, session, messageMetadata, outboundId } = req.body;
+  const { customerId: requestedId, externalUserId, userHash, name, email, phone, priority, category, initialMessage, initialAttachments, session: rawSession, messageMetadata, outboundId } = req.body;
+    // No location from the Messenger (e.g. the phone couldn't look it up): find it from the request's IP
+    const session = await withLocation(rawSession, req.ip);
   // Messenger ticket forms (Settings › Ticket types): a ticket of that type, with a title and the customer's answers
   let ticketForm: { title: string; patch: { ticketTypeId?: string; ticketFields?: import('../../../shared/src/types').TicketFieldValues } } | null = null;
   if (req.body?.ticketTypeId !== undefined) {
