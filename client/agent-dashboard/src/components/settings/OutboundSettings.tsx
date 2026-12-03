@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X, ClipboardList, ArrowUp, ArrowDown, ListChecks } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X, ClipboardList, ArrowUp, ArrowDown, ListChecks, Navigation } from 'lucide-react';
+import { TourEditor, TourPreview, blankStep } from './TourParts';
 import ChecklistResults, { ChecklistEditor, ChecklistPreview, blankTask } from './ChecklistParts';
 import SurveyResults, { SurveyPreview, QUESTION_TYPES } from './SurveyParts';
 import { useStore } from '../../store/useStore';
-import { Agent, CarouselScreen, ChecklistTask, CustomAttributeDef, OutboundMessage, OutboundPlatform, SurveyQuestion } from '../../../../../shared/src/types';
+import { Agent, CarouselScreen, ChecklistTask, TourStep, CustomAttributeDef, OutboundMessage, OutboundPlatform, SurveyQuestion } from '../../../../../shared/src/types';
 import { RichText } from '../../lib/richText';
 import { BACKEND_URL, SettingsPageHeader } from './shared';
 
@@ -14,6 +15,7 @@ type Draft = {
   screens: CarouselScreen[];
   questions: SurveyQuestion[]; thanks: string;
   tasks: ChecklistTask[];
+  steps: TourStep[];
   platforms: OutboundPlatform[];
   people: 'everyone' | 'leads' | 'users'; pageOp: 'contains' | 'equals' | 'starts_with'; pageValue: string;
   attrKey: string; attrValue: string; frequency: 'once' | 'every_page'; state: 'live' | 'paused';
@@ -22,7 +24,7 @@ type Draft = {
 const APP_ONLY = (k: Kind) => k === 'push' || k === 'carousel';
 /** Same rule as the server: no list = website only (older messages); push and carousels = both apps. */
 const platformsOf = (m?: OutboundMessage): OutboundPlatform[] =>
-  m?.audience.platforms?.length ? m.audience.platforms : APP_ONLY(m?.kind || 'chat') ? ['ios', 'android'] : ['web'];
+  m?.kind === 'tour' ? ['web'] : m?.audience.platforms?.length ? m.audience.platforms : APP_ONLY(m?.kind || 'chat') ? ['ios', 'android'] : ['web'];
 const PLATFORM_LABEL: Record<OutboundPlatform, string> = { web: 'Website', ios: 'iOS app', android: 'Android app' };
 const blankScreen = (): CarouselScreen => ({ title: '', body: '' });
 /** A new question gets a temporary id; the server keeps it (so answers stay with their question). */
@@ -34,19 +36,21 @@ const toDraft = (m?: OutboundMessage, me?: string): Draft => ({
   screens: m?.screens?.length ? m.screens : [blankScreen()],
   questions: m?.questions?.length ? m.questions : [blankQuestion()], thanks: m?.thanks || '',
   tasks: m?.tasks?.length ? m.tasks : [blankTask()],
+  steps: m?.steps?.length ? m.steps : [blankStep()],
   platforms: platformsOf(m),
   people: m?.audience.people || 'everyone', pageOp: m?.audience.pageUrl?.op || 'contains', pageValue: m?.audience.pageUrl?.value || '',
   attrKey: m?.audience.attribute?.key || '', attrValue: m?.audience.attribute?.value || '',
   frequency: m?.frequency || 'once', state: m?.state || 'paused',
 });
 
-const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images, survey: ClipboardList, checklist: ListChecks } as const;
+const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images, survey: ClipboardList, checklist: ListChecks, tour: Navigation } as const;
 const KINDS: [Kind, string, string][] = [
   ['chat', 'Chat message', 'Pops up from the Messenger launcher (website) or over the app; people can reply'],
   ['banner', 'Banner', 'A bar across the top of the page or app screen'],
   ['push', 'Push notification', 'Sent once to app users’ phones, even when the app is closed'],
   ['carousel', 'Carousel', 'Full-screen cards in the app (onboarding, what’s new); shown once'],
   ['survey', 'Survey', 'Questions one at a time: ratings, NPS, choices, text; shown once'],
+  ['tour', 'Product tour', 'Steps pointing at parts of your website; shown once (website only)'],
   ['checklist', 'Checklist', 'Tasks on the Messenger home (getting started); stays until all are done'],
 ];
 
@@ -125,9 +129,10 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
       bannerStyle: d.bannerStyle, frequency: d.frequency, state: s,
       ...(d.kind === 'carousel' ? { screens: d.screens } : {}),
       ...(d.kind === 'survey' ? { questions: d.questions.map(q => (q.type === 'choice' ? { ...q, options: (q.options || []).map(o => o.trim()).filter(Boolean) } : q)), thanks: d.thanks } : {}),
+      ...(d.kind === 'tour' ? { steps: d.steps } : {}),
       ...(d.kind === 'checklist' ? { tasks: d.tasks.map(t => ({ ...t, action: t.action?.url.trim() ? t.action : undefined })) } : {}),
       audience: {
-        people: d.people, platforms: d.platforms,
+        people: d.people, platforms: d.kind === 'tour' ? ['web'] : d.platforms,
         ...(web && d.pageValue.trim() ? { pageUrl: { op: d.pageOp, value: d.pageValue } } : {}),
         ...(d.attrKey ? { attribute: { key: d.attrKey, value: d.attrValue } } : {}),
       },
@@ -148,9 +153,9 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
   const sender = agents.find(a => a.id === d.senderId);
   const sent = d.kind === 'push' && !!current?.sentAt;
   const ro = !isAdmin || sent;
-  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : d.kind === 'survey' ? d.questions.every(q => q.prompt.trim()) : d.kind === 'checklist' ? !!d.title.trim() && d.tasks.every(t => t.title.trim() && (t.doneWhen === 'click' || t.event?.trim())) : !!d.body.trim();
-  const ready = !!d.name.trim() && hasContent && d.platforms.length > 0;
-  const showWeb = d.platforms.includes('web') && !APP_ONLY(d.kind);
+  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : d.kind === 'survey' ? d.questions.every(q => q.prompt.trim()) : d.kind === 'tour' ? d.steps.every(s => s.title.trim()) : d.kind === 'checklist' ? !!d.title.trim() && d.tasks.every(t => t.title.trim() && (t.doneWhen === 'click' || t.event?.trim())) : !!d.body.trim();
+  const ready = !!d.name.trim() && hasContent && (d.kind === 'tour' || d.platforms.length > 0);
+  const showWeb = d.kind === 'tour' || (d.platforms.includes('web') && !APP_ONLY(d.kind));
   const screen = d.screens[Math.min(previewScreen, d.screens.length - 1)] || blankScreen();
 
   return (
@@ -180,7 +185,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </span>
                 </span>
                 <span className="mt-0.5 block text-[12px] text-faint pl-6">
-                  {where} · Sent {m.stats?.sent || 0}{m.kind === 'checklist' ? '' : ` · Opened ${m.stats?.opened || 0}`}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'survey' ? ` · Completed ${m.stats?.replied || 0}` : m.kind === 'checklist' ? ` · Started ${m.stats?.opened || 0} · Finished ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
+                  {where} · Sent {m.stats?.sent || 0}{m.kind === 'checklist' ? '' : ` · ${m.kind === 'tour' ? 'Started' : 'Opened'} ${m.stats?.opened || 0}`}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'survey' ? ` · Completed ${m.stats?.replied || 0}` : m.kind === 'tour' ? ` · Finished ${m.stats?.replied || 0} · Closed early ${m.stats?.dismissed || 0}` : m.kind === 'checklist' ? ` · Started ${m.stats?.opened || 0} · Finished ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
                 </span>
               </button>
             );
@@ -217,7 +222,8 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </div>
                 </div>
 
-                <div>
+                {d.kind === 'tour' && <p className="text-[12.5px] text-faint -mt-2">Tours show on your website only (pages with the Messenger installed).</p>}
+                {d.kind !== 'tour' && <div>
                   <label className="ic-label">Show on</label>
                   <div className="flex flex-wrap gap-4">
                     {(['web', 'ios', 'android'] as OutboundPlatform[]).map(p => {
@@ -233,7 +239,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   <p className="mt-1 text-[12.5px] text-faint">
                     {APP_ONLY(d.kind) ? 'Only in apps using the iOS or Android SDK.' : 'The apps show it when people open the app (iOS and Android SDKs).'}
                   </p>
-                </div>
+                </div>}
 
                 {d.kind === 'survey' && (
                   <div><label className="ic-label">Heading (optional)</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Quick question" onChange={e => set('title', e.target.value)} /></div>
@@ -244,7 +250,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                 {d.kind === 'push' && (
                   <div><label className="ic-label">Title</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Your workspace name" onChange={e => set('title', e.target.value)} /></div>
                 )}
-                {d.kind !== 'carousel' && (
+                {d.kind !== 'carousel' && d.kind !== 'tour' && (
                   <div>
                     <label className="ic-label">{d.kind === 'survey' || d.kind === 'checklist' ? 'Intro (optional)' : 'Message'}</label>
                     <textarea className="ic-textarea" rows={d.kind === 'banner' || d.kind === 'push' || d.kind === 'survey' || d.kind === 'checklist' ? 2 : 4} disabled={ro} maxLength={d.kind === 'banner' ? 300 : d.kind === 'push' ? 240 : d.kind === 'survey' || d.kind === 'checklist' ? 500 : 2000} value={d.body}
@@ -368,6 +374,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </div>
                 )}
 
+                {d.kind === 'tour' && <TourEditor steps={d.steps} ro={ro} onChange={steps => setD(p => ({ ...p, steps }))} onPreview={setPreviewScreen} />}
                 {d.kind === 'checklist' && <ChecklistEditor tasks={d.tasks} ro={ro} onChange={tasks => setD(p => ({ ...p, tasks }))} />}
 
                 <div className="pt-2 border-t border-line">
@@ -399,8 +406,9 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                       </div>
                     )}
                     {d.kind === 'survey' && <p className="text-[12.5px] text-faint">Each person sees a survey once.</p>}
+                    {d.kind === 'tour' && <p className="text-[12.5px] text-faint">Each person sees a tour once. It starts on the first matching page.</p>}
                     {d.kind === 'checklist' && <p className="text-[12.5px] text-faint">Shows on the Messenger home until the person finishes every task or dismisses it.</p>}
-                    {!APP_ONLY(d.kind) && d.kind !== 'survey' && d.kind !== 'checklist' && (
+                    {!APP_ONLY(d.kind) && d.kind !== 'survey' && d.kind !== 'checklist' && d.kind !== 'tour' && (
                       <div><label className="ic-label">Show</label>
                         <select className="ic-input w-64" disabled={ro} value={d.frequency} onChange={e => set('frequency', e.target.value as Draft['frequency'])}>
                           <option value="once">Once per person</option><option value="every_page">Every time (each page or app open) until dismissed</option>
@@ -459,6 +467,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                       </div>
                     </div>
                   )}
+                  {d.kind === 'tour' && <TourPreview steps={d.steps} step={previewScreen} onStep={setPreviewScreen} />}
                   {d.kind === 'checklist' && <ChecklistPreview title={d.title} intro={d.body} tasks={d.tasks} />}
                   {d.kind === 'survey' && (
                     <SurveyPreview title={d.title} intro={d.body} questions={d.questions} step={Math.min(previewScreen, d.questions.length - 1)} onStep={setPreviewScreen} />
