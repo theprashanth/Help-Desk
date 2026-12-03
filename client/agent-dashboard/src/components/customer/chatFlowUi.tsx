@@ -1,3 +1,4 @@
+import { COUNTRY_DIAL } from '../../../../../shared/src/countries';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, ChevronsRight, Headset, RotateCcw } from 'lucide-react';
 import { ChatFlow, ChatFlowOption, ChatFlowQuestion, ConversationBotState } from '../../../../../shared/src/types';
@@ -7,24 +8,14 @@ export type LiveChatFlow = ChatFlow & { version: number };
 
 // ── Phone country codes ─────────────────────────────────────────────────────
 
-export const COUNTRIES: { code: string; dial: string; name: string }[] = [
-  { code: 'IN', dial: '91', name: 'India' }, { code: 'US', dial: '1', name: 'United States' },
-  { code: 'GB', dial: '44', name: 'United Kingdom' }, { code: 'AE', dial: '971', name: 'United Arab Emirates' },
-  { code: 'CA', dial: '1', name: 'Canada' }, { code: 'AU', dial: '61', name: 'Australia' },
-  { code: 'SG', dial: '65', name: 'Singapore' }, { code: 'SA', dial: '966', name: 'Saudi Arabia' },
-  { code: 'QA', dial: '974', name: 'Qatar' }, { code: 'KW', dial: '965', name: 'Kuwait' },
-  { code: 'OM', dial: '968', name: 'Oman' }, { code: 'BH', dial: '973', name: 'Bahrain' },
-  { code: 'MY', dial: '60', name: 'Malaysia' }, { code: 'NZ', dial: '64', name: 'New Zealand' },
-  { code: 'DE', dial: '49', name: 'Germany' }, { code: 'FR', dial: '33', name: 'France' },
-  { code: 'IE', dial: '353', name: 'Ireland' }, { code: 'NL', dial: '31', name: 'Netherlands' },
-  { code: 'IT', dial: '39', name: 'Italy' }, { code: 'ES', dial: '34', name: 'Spain' },
-  { code: 'LK', dial: '94', name: 'Sri Lanka' }, { code: 'NP', dial: '977', name: 'Nepal' },
-  { code: 'BD', dial: '880', name: 'Bangladesh' }, { code: 'PK', dial: '92', name: 'Pakistan' },
-  { code: 'ZA', dial: '27', name: 'South Africa' }, { code: 'NG', dial: '234', name: 'Nigeria' },
-  { code: 'KE', dial: '254', name: 'Kenya' }, { code: 'JP', dial: '81', name: 'Japan' },
-  { code: 'PH', dial: '63', name: 'Philippines' }, { code: 'ID', dial: '62', name: 'Indonesia' },
-  { code: 'BR', dial: '55', name: 'Brazil' }, { code: 'MX', dial: '52', name: 'Mexico' },
-];
+/** Every country with its calling code, by name in the viewer's language (India first in the source list, then A–Z). */
+export const COUNTRIES: { code: string; dial: string; name: string }[] = (() => {
+  let names: Intl.DisplayNames | null = null;
+  try { names = new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }); } catch { /* old browsers: codes */ }
+  return Object.entries(COUNTRY_DIAL)
+    .map(([code, dial]) => ({ code, dial, name: names?.of(code) || code }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+})();
 export const flagOf = (code: string) => String.fromCodePoint(...[...code.toUpperCase()].map(c => 0x1f1e6 + c.charCodeAt(0) - 65));
 
 // ── Rules shared with the server ────────────────────────────────────────────
@@ -58,7 +49,7 @@ export const FlowQuestionCard: React.FC<{
   onSubmit: (value: string | null) => void;
 }> = ({ question, defaultCountry, themeColor, busy, error, onSubmit }) => {
   const [value, setValue] = useState('');
-  const [country, setCountry] = useState(() => COUNTRIES.find(c => c.code === defaultCountry) || COUNTRIES[0]);
+  const [country, setCountry] = useState(() => COUNTRIES.find(c => c.code === defaultCountry) || COUNTRIES.find(c => c.code === 'IN')!);
   const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { setValue(''); setLocalError(null); inputRef.current?.focus(); }, [question.id]);
@@ -92,7 +83,7 @@ export const FlowQuestionCard: React.FC<{
               aria-label="Country code"
               className="absolute inset-0 opacity-0 cursor-pointer"
               value={country.code}
-              onChange={e => setCountry(COUNTRIES.find(c => c.code === e.target.value) || COUNTRIES[0])}
+              onChange={e => setCountry(COUNTRIES.find(c => c.code === e.target.value) || country)}
             >
               {COUNTRIES.map(c => <option key={c.code} value={c.code}>{flagOf(c.code)} {c.name} (+{c.dial})</option>)}
             </select>

@@ -19,6 +19,11 @@ struct ChatView: View {
     @State private var intakeQuestionsLeft: [HDFlowQuestion] = []
     @State private var intakeError: String?
     @State private var cardText = ""
+    /// Country for the phone question (the chat flow's default until the visitor picks another).
+    @State private var intakeCountry: String?
+    private var phoneCountry: Countries.Country {
+        Countries.find(intakeCountry ?? store.workspace?.liveFlow?.defaultCountry) ?? Countries.find("IN")!
+    }
     @FocusState private var cardFocused: Bool
     private var inIntake: Bool { conversationId == nil && !intakeQuestionsLeft.isEmpty }
     /// Until then, pictures that finish loading keep the chat scrolled to the bottom.
@@ -98,7 +103,7 @@ struct ChatView: View {
                             // The question being asked: a card with its own box, so it's clear an answer is needed
                             if let q = intakeQuestionsLeft.first {
                                 IntakeCard(question: q, text: $cardText, focused: $cardFocused, error: intakeError,
-                                           dial: Self.dialCodes[(flow.defaultCountry ?? "IN").uppercased()] ?? "91",
+                                           country: phoneCountry, onCountry: { intakeCountry = $0 },
                                            accent: theme.accent, busy: sending, l: l,
                                            onContinue: { answerIntake(cardText) }, onSkip: { answerIntake(nil) })
                                     .id("intake")
@@ -186,13 +191,6 @@ struct ChatView: View {
         ? UIColor(red: 0xCA / 255, green: 0xC4 / 255, blue: 0xD0 / 255, alpha: 1)    // Android's onSurfaceVariant, dark
         : UIColor(red: 0x49 / 255, green: 0x45 / 255, blue: 0x4F / 255, alpha: 1) }) // and light
 
-    /// Dialling codes for the chat flow's default country (numbers typed without "+").
-    static let dialCodes: [String: String] = [
-        "IN": "91", "US": "1", "CA": "1", "GB": "44", "AE": "971", "SA": "966", "SG": "65", "MY": "60", "AU": "61",
-        "NZ": "64", "DE": "49", "FR": "33", "ES": "34", "IT": "39", "NL": "31", "IE": "353", "PK": "92", "BD": "880",
-        "LK": "94", "NP": "977", "ID": "62", "PH": "63", "TH": "66", "JP": "81", "KR": "82", "CN": "86", "BR": "55",
-        "MX": "52", "ZA": "27", "NG": "234", "KE": "254", "EG": "20", "QA": "974", "KW": "965", "OM": "968", "BH": "973",
-    ]
 
     private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available && !inIntake }
     private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true && !inIntake }
@@ -206,9 +204,9 @@ struct ChatView: View {
         if let v = value, q.type == "phone" {
             var digits = v.replacingOccurrences(of: "[\\s()-]", with: "", options: .regularExpression)
             // Typed without "+": it's a local number in the chat flow's default country
+            // Typed without "+": a local number in the country chosen in the card
             if !digits.hasPrefix("+") {
-                let dial = Self.dialCodes[(store.workspace?.liveFlow?.defaultCountry ?? "IN").uppercased()] ?? "91"
-                digits = "+" + dial + (digits.hasPrefix("0") ? String(digits.dropFirst()) : digits)
+                digits = "+" + phoneCountry.dial + (digits.hasPrefix("0") ? String(digits.dropFirst()) : digits)
             }
             guard digits.range(of: "^\\+[1-9][0-9]{7,14}$", options: .regularExpression) != nil else {
                 intakeError = "Enter a valid mobile number"; return
@@ -464,20 +462,32 @@ struct IntakeCard: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     let error: String?
-    let dial: String
+    let country: Countries.Country
+    let onCountry: (String) -> Void
     let accent: Color
     let busy: Bool
     let l: Localizer
     let onContinue: () -> Void
     let onSkip: () -> Void
+    @State private var picking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(question.label + (question.required ? " *" : "")).font(.system(size: 17, weight: .semibold))
             HStack(spacing: 0) {
                 if question.type == "phone" {
-                    Text("+\(dial)").font(.system(size: 17)).foregroundStyle(.secondary)
+                    // Country code: the chat flow's default, any country in the world on tap
+                    Button { picking = true } label: {
+                        HStack(spacing: 4) {
+                            Text(Countries.flag(country.code))
+                            Text("+\(country.dial)").foregroundStyle(.primary)
+                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 17))
                         .padding(.leading, 14).padding(.trailing, 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Country code +\(country.dial), \(country.name)")
                     Divider().frame(height: 24)
                 }
                 TextField(question.placeholder ?? "", text: $text)
@@ -511,6 +521,42 @@ struct IntakeCard: View {
         .padding(16)
         .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
                     in: RoundedRectangle(cornerRadius: 20))
+        .sheet(isPresented: $picking) {
+            CountryPicker(selected: country.code) { onCountry($0); picking = false }
+        }
+    }
+}
+
+/// Every country with its calling code, searchable by name, code or number.
+struct CountryPicker: View {
+    let selected: String
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    var body: some View {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: "+", with: "")
+        let list = q.isEmpty ? Countries.all : Countries.all.filter {
+            $0.name.lowercased().contains(q) || $0.code.lowercased() == q || $0.dial.hasPrefix(q)
+        }
+        NavigationStack {
+            List(list) { c in
+                Button { onPick(c.code) } label: {
+                    HStack(spacing: 12) {
+                        Text(Countries.flag(c.code)).font(.title3)
+                        Text(c.name).foregroundStyle(.primary)
+                        Spacer()
+                        Text("+\(c.dial)").foregroundStyle(.secondary)
+                        if c.code == selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search country or code")
+            .navigationTitle("Country code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") } }
+        }
     }
 }
 

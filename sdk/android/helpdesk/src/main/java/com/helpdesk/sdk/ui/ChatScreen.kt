@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
@@ -121,7 +122,10 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     var intakeError by remember { mutableStateOf<String?>(null) }
     var cardText by remember { mutableStateOf("") }
     val inIntake = conversationId == null && intakeLeft.isNotEmpty()
-    val dial = DIAL_CODES[(flow?.defaultCountry ?: "IN").uppercase()] ?: "91"
+    // Country for the phone question: the chat flow's default until the visitor picks another
+    var intakeCountry by remember { mutableStateOf<String?>(null) }
+    val phoneCountry = com.helpdesk.sdk.Countries.find(intakeCountry ?: flow?.defaultCountry) ?: com.helpdesk.sdk.Countries.find("IN")!!
+    val dial = phoneCountry.dial
     var micError by remember { mutableStateOf<String?>(null) }
 
     // Left without replying: the proactive message isn't carried into the next new conversation
@@ -296,7 +300,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 // The question being asked: a card with its own box, so it's clear an answer is needed
                 intakeLeft.firstOrNull()?.let { q ->
                     item(key = "iq-now-${q.id}") {
-                        IntakeCard(q, cardText, { cardText = it; if (intakeError != null) intakeError = null }, intakeError, dial, theme, busy, l,
+                        IntakeCard(q, cardText, { cardText = it; if (intakeError != null) intakeError = null }, intakeError, phoneCountry, { intakeCountry = it }, theme, busy, l,
                             onContinue = { answerIntake(cardText) }, onSkip = { answerIntake(null) })
                     }
                 }
@@ -384,9 +388,12 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
 /** The details question being asked, as a card in the chat: the question, a box, Continue (and Skip when optional). */
 @Composable
 private fun IntakeCard(
-    q: com.helpdesk.sdk.HDFlowQuestion, text: String, onText: (String) -> Unit, error: String?, dial: String,
+    q: com.helpdesk.sdk.HDFlowQuestion, text: String, onText: (String) -> Unit, error: String?,
+    country: com.helpdesk.sdk.Countries.Country, onCountry: (String) -> Unit,
     theme: MessengerTheme, busy: Boolean, l: Localizer, onContinue: () -> Unit, onSkip: () -> Unit,
 ) {
+    var picking by remember { mutableStateOf(false) }
+    if (picking) CountryPickerSheet(country.code, onPick = { onCountry(it); picking = false }, onDismiss = { picking = false })
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(q.id) { runCatching { focus.requestFocus() } }
     val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
@@ -399,7 +406,13 @@ private fun IntakeCard(
         OutlinedTextField(
             value = text, onValueChange = onText, singleLine = true,
             placeholder = { Text(q.placeholder.orEmpty()) },
-            prefix = if (q.type == "phone") ({ Text("+$dial  ", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+            // Country code: the chat flow's default, any country in the world on tap
+            leadingIcon = if (q.type == "phone") ({
+                Row(Modifier.clickable { picking = true }.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(com.helpdesk.sdk.Countries.flag(country.code) + " +" + country.dial, color = MaterialTheme.colorScheme.onSurface)
+                    Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+            }) else null,
             isError = error != null,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                 keyboardType = when (q.type) {
@@ -423,6 +436,34 @@ private fun IntakeCard(
                 Text(if (busy) l.t("submitting") else l.t("continue"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             if (!q.required) TextButton(onClick = onSkip, enabled = !busy) { Text(l.t("skip"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Every country with its calling code, searchable by name, code or number. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CountryPickerSheet(selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase().removePrefix("+")
+    val list = if (q.isEmpty()) com.helpdesk.sdk.Countries.all
+        else com.helpdesk.sdk.Countries.all.filter { it.name.lowercase().contains(q) || it.code.lowercase() == q || it.dial.startsWith(q) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("Country code", fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.padding(bottom = 10.dp))
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search country or code") },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            LazyColumn(Modifier.fillMaxWidth().height(520.dp).padding(top = 8.dp)) {
+                items(list, key = { it.code }) { c ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(c.code) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(com.helpdesk.sdk.Countries.flag(c.code), fontSize = 20.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c.name, modifier = Modifier.weight(1f))
+                        Text("+${c.dial}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (c.code == selected) { Spacer(Modifier.width(8.dp)); Text("✓", color = MaterialTheme.colorScheme.primary) }
+                    }
+                }
+            }
         }
     }
 }
