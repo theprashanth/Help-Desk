@@ -61,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -117,6 +119,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val intake = remember { mutableStateListOf<Pair<com.helpdesk.sdk.HDFlowQuestion, String?>>() }
     val intakeLeft = remember { mutableStateListOf<com.helpdesk.sdk.HDFlowQuestion>() }
     var intakeError by remember { mutableStateOf<String?>(null) }
+    var cardText by remember { mutableStateOf("") }
     val inIntake = conversationId == null && intakeLeft.isNotEmpty()
     val dial = DIAL_CODES[(flow?.defaultCountry ?: "IN").uppercase()] ?: "91"
     var micError by remember { mutableStateOf<String?>(null) }
@@ -208,7 +211,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             value = digits
         }
         if (value != null && q.type == "email" && !Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$").matches(value)) { intakeError = "Enter a valid email address"; return }
-        intakeError = null; draft = ""
+        intakeError = null; cardText = ""
         intake.add(q to value)
         intakeLeft.removeAt(0)
         if (intakeLeft.isNotEmpty()) return
@@ -228,7 +231,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
 
     /** Send the message box, or just [only] (a picked GIF) leaving the typed text where it is. */
     fun send(only: List<HDAttachment>? = null) {
-        if (inIntake && only == null) { answerIntake(draft); return }
+        if (inIntake && only == null) return
         val text = if (only == null) draft.trim() else ""
         val files = only ?: pending.toList()
         if (text.isEmpty() && files.isEmpty()) return
@@ -290,7 +293,13 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     item(key = "iq$i") { BotLine(flow.botName, q.label, theme) }
                     item(key = "ia$i") { MineLine(a ?: l.t("skip"), theme) }
                 }
-                intakeLeft.firstOrNull()?.let { q -> item(key = "iq-now") { BotLine(flow.botName, q.label, theme) } }
+                // The question being asked: a card with its own box, so it's clear an answer is needed
+                intakeLeft.firstOrNull()?.let { q ->
+                    item(key = "iq-now-${q.id}") {
+                        IntakeCard(q, cardText, { cardText = it; if (intakeError != null) intakeError = null }, intakeError, dial, theme, busy, l,
+                            onContinue = { answerIntake(cardText) }, onSkip = { answerIntake(null) })
+                    }
+                }
             }
             items(messages, key = { it.id }) { m ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -322,15 +331,6 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            intakeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
-            intakeLeft.firstOrNull()?.takeIf { conversationId == null }?.let { q ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (q.type == "phone" && intakeError == null) Text("Number with country code, or just the number for +$dial",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    else Spacer(Modifier.weight(1f))
-                    if (!q.required) TextButton(onClick = { answerIntake(null) }, enabled = !busy) { Text(l.t("skip")) }
-                }
-            }
             micError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(6.dp)) {
@@ -341,19 +341,10 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             }
             TextField(
                 value = draft,
-                onValueChange = {
-                    // Answering a details question: Enter sends the answer
-                    if (inIntake && it.contains('\n')) { answerIntake(it.replace("\n", "")); return@TextField }
-                    if (inIntake && intakeError != null) intakeError = null
-                    draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) }
-                },
-                enabled = !botWaiting,
-                placeholder = { Text(intakeLeft.firstOrNull()?.placeholder ?: if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = when (intakeLeft.firstOrNull()?.type) {
-                    "phone" -> androidx.compose.ui.text.input.KeyboardType.Phone
-                    "email" -> androidx.compose.ui.text.input.KeyboardType.Email
-                    else -> androidx.compose.ui.text.input.KeyboardType.Text
-                }),
+                onValueChange = { draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) } },
+                // Locked while a details question is open: it's answered in its card above
+                enabled = !botWaiting && !inIntake,
+                placeholder = { Text(if (inIntake) flow?.detailsPlaceholder.orEmpty() else if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
                 maxLines = 5,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
@@ -373,7 +364,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                             modifier = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     }
                 }
-                if (canDictate && ws?.messengerInputs?.mic != false) {
+                if (canDictate && ws?.messengerInputs?.mic != false && !inIntake) {
                     IconButton(onClick = { micError = null; runCatching { speech.launch(speechIntent) }.onFailure { micError = l.t("micFailed") } }, enabled = !botWaiting) {
                         Icon(MicIcon, l.t("speak"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     }
@@ -386,6 +377,52 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     }
                 }
             }
+        }
+    }
+}
+
+/** The details question being asked, as a card in the chat: the question, a box, Continue (and Skip when optional). */
+@Composable
+private fun IntakeCard(
+    q: com.helpdesk.sdk.HDFlowQuestion, text: String, onText: (String) -> Unit, error: String?, dial: String,
+    theme: MessengerTheme, busy: Boolean, l: Localizer, onContinue: () -> Unit, onSkip: () -> Unit,
+) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(q.id) { runCatching { focus.requestFocus() } }
+    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(q.label + if (q.required) " *" else "", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = text, onValueChange = onText, singleLine = true,
+            placeholder = { Text(q.placeholder.orEmpty()) },
+            prefix = if (q.type == "phone") ({ Text("+$dial  ", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+            isError = error != null,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = when (q.type) {
+                    "phone" -> androidx.compose.ui.text.input.KeyboardType.Phone
+                    "email" -> androidx.compose.ui.text.input.KeyboardType.Email
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                },
+                capitalization = if (q.type == "name") androidx.compose.ui.text.input.KeyboardCapitalization.Words else androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onContinue() }),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = theme.accent, focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onContinue, enabled = !busy, shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = onAccent),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text(if (busy) l.t("submitting") else l.t("continue"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            if (!q.required) TextButton(onClick = onSkip, enabled = !busy) { Text(l.t("skip"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

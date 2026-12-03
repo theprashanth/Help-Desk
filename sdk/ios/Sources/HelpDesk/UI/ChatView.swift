@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var intake: [(question: HDFlowQuestion, answer: String?)] = []
     @State private var intakeQuestionsLeft: [HDFlowQuestion] = []
     @State private var intakeError: String?
+    @State private var cardText = ""
+    @FocusState private var cardFocused: Bool
     private var inIntake: Bool { conversationId == nil && !intakeQuestionsLeft.isEmpty }
     /// Until then, pictures that finish loading keep the chat scrolled to the bottom.
     @State private var pinUntil = Date.distantPast
@@ -93,8 +95,13 @@ struct ChatView: View {
                                 BotLine(name: flow.botName, text: step.question.label, api: store.api)
                                 HStack { Spacer(minLength: 48); MineLine(text: step.answer ?? l.t("skip"), accent: theme.accent) }
                             }
+                            // The question being asked: a card with its own box, so it's clear an answer is needed
                             if let q = intakeQuestionsLeft.first {
-                                BotLine(name: flow.botName, text: q.label + (q.required ? "" : ""), api: store.api).id("intake")
+                                IntakeCard(question: q, text: $cardText, focused: $cardFocused, error: intakeError,
+                                           dial: Self.dialCodes[(flow.defaultCountry ?? "IN").uppercased()] ?? "91",
+                                           accent: theme.accent, busy: sending, l: l,
+                                           onContinue: { answerIntake(cardText) }, onSkip: { answerIntake(nil) })
+                                    .id("intake")
                             }
                         }
                         ForEach(messages) { m in
@@ -150,7 +157,7 @@ struct ChatView: View {
                 // (not when answering a proactive message: that conversation is with its teammate)
                 if store.workspace?.liveFlow != nil && store.pendingOutbound == nil {
                     let qs = intakeQuestions(store)
-                    if !qs.isEmpty && intake.isEmpty { intakeQuestionsLeft = qs; focused = true; return }
+                    if !qs.isEmpty && intake.isEmpty { intakeQuestionsLeft = qs; cardFocused = true; return }
                     do { conversationId = try await store.startChatFlow(answers: [:]).id } catch { self.error = error.localizedDescription }
                 } else {
                     focused = true
@@ -187,7 +194,7 @@ struct ChatView: View {
         "MX": "52", "ZA": "27", "NG": "234", "KE": "254", "EG": "20", "QA": "974", "KW": "965", "OM": "968", "BH": "973",
     ]
 
-    private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available }
+    private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available && !inIntake }
     private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true && !inIntake }
 
     /// An answer to the current details question (nil = skipped). After the last one the conversation starts.
@@ -211,7 +218,7 @@ struct ChatView: View {
         if let v = value, q.type == "email", v.range(of: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$", options: .regularExpression) == nil {
             intakeError = "Enter a valid email address"; return
         }
-        intakeError = nil; draft = ""
+        intakeError = nil; cardText = ""
         intake.append((q, value))
         intakeQuestionsLeft.removeFirst()
         guard intakeQuestionsLeft.isEmpty else { return }
@@ -241,19 +248,6 @@ struct ChatView: View {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let intakeError {
-                Text(intakeError).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let q = intakeQuestionsLeft.first, conversationId == nil {
-                HStack {
-                    if q.type == "phone" && intakeError == nil {
-                        Text("Number with country code, or just the number for +\(Self.dialCodes[(store.workspace?.liveFlow?.defaultCountry ?? "IN").uppercased()] ?? "91")")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if !q.required { Button(l.t("skip")) { answerIntake(nil) }.font(.footnote.weight(.semibold)).disabled(sending) }
-                }
-            }
             if dictation.listening || dictation.errorKey != nil {
                 Text(dictation.listening ? l.t("listening") : l.t(dictation.errorKey ?? "micFailed"))
                     .font(.footnote).foregroundStyle(dictation.errorKey != nil ? .red : .secondary)
@@ -277,18 +271,14 @@ struct ChatView: View {
             }
             // A rounded box: the text on top, the tools below
             VStack(alignment: .leading, spacing: 4) {
-                TextField(intakeQuestionsLeft.first.map { $0.placeholder ?? "" } ?? (botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("askQuestion")), text: $draft, axis: .vertical)
-                    .keyboardType(intakeQuestionsLeft.first?.type == "phone" ? .phonePad : intakeQuestionsLeft.first?.type == "email" ? .emailAddress : .default)
-                    .textInputAutocapitalization(intakeQuestionsLeft.first?.type == "email" ? .never : .sentences)
-                    .disabled(botWaiting)
+                // Locked while a details question is open: it's answered in its card above
+                TextField(inIntake ? (store.workspace?.liveFlow?.detailsPlaceholder ?? "") : botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("askQuestion"), text: $draft, axis: .vertical)
+                    .disabled(botWaiting || inIntake)
                     .lineLimit(1...5)
                     .focused($focused)
                     .padding(.horizontal, 14).padding(.top, 12)
                     .onChange(of: draft) { _ in
                         if let id = conversationId, !draft.isEmpty { store.userIsTyping(in: id) }
-                        // Answering a details question: Return sends the answer (the box is otherwise multi-line)
-                        if inIntake, draft.contains("\n") { answerIntake(draft.replacingOccurrences(of: "\n", with: "")) }
-                        if inIntake, intakeError != nil, !draft.isEmpty { intakeError = nil }
                     }
                 HStack {
                     if store.workspace?.messengerInputs?.files != false && !inIntake {
@@ -348,7 +338,7 @@ struct ChatView: View {
 
     /// Send the message box, or just `attachments` (a picked GIF) leaving the typed text where it is.
     private func send(attachments only: [HDAttachment]? = nil) async {
-        if inIntake && only == nil { answerIntake(draft); return }
+        if inIntake && only == nil { return }
         let text = only == nil ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let files = only ?? pending
         guard !text.isEmpty || !files.isEmpty else { return }
@@ -464,6 +454,63 @@ struct MessageRow: View {
     /// Replies may use **bold**, _italic_ and links.
     static func rich(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+/// The details question being asked, as a card in the chat: the question, a box to answer in, Continue (and
+/// Skip when optional). Like the website Messenger's question card.
+struct IntakeCard: View {
+    let question: HDFlowQuestion
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let error: String?
+    let dial: String
+    let accent: Color
+    let busy: Bool
+    let l: Localizer
+    let onContinue: () -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(question.label + (question.required ? " *" : "")).font(.system(size: 17, weight: .semibold))
+            HStack(spacing: 0) {
+                if question.type == "phone" {
+                    Text("+\(dial)").font(.system(size: 17)).foregroundStyle(.secondary)
+                        .padding(.leading, 14).padding(.trailing, 10)
+                    Divider().frame(height: 24)
+                }
+                TextField(question.placeholder ?? "", text: $text)
+                    .font(.system(size: 17))
+                    .keyboardType(question.type == "phone" ? .phonePad : question.type == "email" ? .emailAddress : .default)
+                    .textContentType(question.type == "phone" ? .telephoneNumber : question.type == "email" ? .emailAddress : question.type == "name" ? .name : nil)
+                    .textInputAutocapitalization(question.type == "email" ? .never : .words)
+                    .autocorrectionDisabled(question.type != "text")
+                    .submitLabel(.continue)
+                    .focused(focused)
+                    .onSubmit(onContinue)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+            }
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(error != nil ? Color.red : text.isEmpty ? Color(uiColor: .separator) : accent, lineWidth: 1.5))
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            HStack(spacing: 12) {
+                Button(action: onContinue) {
+                    Text(busy ? l.t("submitting") : l.t("continue")).font(.headline)
+                        .foregroundStyle(UIColor(accent).isLight ? Color.black : .white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                if !question.required {
+                    Button(l.t("skip"), action: onSkip).font(.headline).foregroundStyle(.secondary).disabled(busy)
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+                    in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
