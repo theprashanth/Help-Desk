@@ -1947,33 +1947,49 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           </>}
         </LookCard>
 
-        <SettingsFormSection title="Chat bubble colors" description="How message bubbles look for everyone: your team's Inbox, the website Messenger and the iOS and Android apps. The customer's own bubbles take the sender colour.">
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
+        {/* Full width (not the two-column form layout), so the three choices get room side by side */}
+        <div className="ic-card p-6 flex flex-col gap-4">
+          <div>
+            <h3 className="ic-section-title">Chat bubble colors</h3>
+            <p className="text-[14px] text-muted mt-1">How bubbles look everywhere: your team's Inbox, the website Messenger and the iOS and Android apps.</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Chat bubble colors">
             {([
-              { id: 'brand', label: 'Brand colour', desc: 'Your primary colour for sender bubbles, soft grey recipient bubbles.', recipient: 'bg-subtle text-muted', sender: { background: draft.themeColor, color: isLightColor(draft.themeColor) ? '#141414' : '#fff' } },
-              { id: 'sky-blue', label: 'Sky blue', desc: 'Blue sender bubbles, soft grey recipient bubbles.', recipient: 'bg-subtle text-muted', sender: { background: '#0284c7', color: '#fff' } },
-              { id: 'classic', label: 'Classic violet', desc: 'Violet sender bubbles, bordered white recipient bubbles.', recipient: 'bg-surface border border-line text-muted', sender: { background: '#7c3aed', color: '#fff' } },
+              { id: 'brand', label: 'Brand colour', desc: 'Your primary colour', recipient: 'bg-subtle text-ink', sender: { background: draft.themeColor, color: isLightColor(draft.themeColor) ? '#141414' : '#fff' } },
+              { id: 'sky-blue', label: 'Sky blue', desc: 'Blue, soft grey replies', recipient: 'bg-subtle text-ink', sender: { background: '#0284c7', color: '#fff' } },
+              { id: 'classic', label: 'Classic violet', desc: 'Violet, outlined replies', recipient: 'bg-surface border border-line text-ink', sender: { background: '#7c3aed', color: '#fff' } },
             ] as const).map(opt => {
               const on = (draft.bubbleStyle || 'brand') === opt.id;
               return (
               <button
                 key={opt.id}
                 type="button"
+                role="radio"
+                aria-checked={on}
                 disabled={!isAdmin}
                 onClick={() => setA('bubbleStyle', opt.id)}
-                className={`p-4 rounded-xl border text-left transition-colors disabled:cursor-not-allowed ${on ? 'border-ink ring-1 ring-ink bg-surface' : 'border-line hover:border-ink/30'}`}
+                className={`flex flex-col gap-3 p-3 rounded-xl border text-left transition-colors disabled:cursor-not-allowed ${on ? 'border-ink ring-1 ring-ink' : 'border-line hover:border-ink/30'}`}
               >
-                <span className="text-[14px] font-medium text-ink block mb-1">{opt.label}</span>
-                <span className="text-[13px] text-muted block mb-3">{opt.desc}</span>
-                <div className="flex flex-col gap-1.5 p-2 bg-subtle rounded-lg">
-                  <div className={`${opt.recipient} w-2/3 px-1.5 py-1 rounded text-[11px]`}>Recipient bubble</div>
-                  <div style={opt.sender} className="w-2/3 px-1.5 py-1 rounded text-[11px] self-end text-right">Sender bubble</div>
+                {/* A tiny conversation: the team's reply on the left, the customer's message on the right */}
+                <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-subtle/60 dark:bg-black/20">
+                  <span className={`${opt.recipient} self-start max-w-[85%] px-2.5 py-1 rounded-2xl rounded-bl-md text-[12px] leading-snug`}>Hi! How can we help?</span>
+                  <span style={opt.sender} className="self-end max-w-[85%] px-2.5 py-1 rounded-2xl rounded-br-md text-[12px] leading-snug">I have a question</span>
+                </div>
+                <div className="flex items-start gap-2 px-0.5">
+                  <span className={`mt-0.5 w-4 h-4 shrink-0 rounded-full border-2 flex items-center justify-center ${on ? 'border-ink' : 'border-line'}`}>
+                    {on && <span className="w-1.5 h-1.5 rounded-full bg-ink" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="text-[14px] font-medium text-ink block">{opt.label}</span>
+                    <span className="text-[13px] text-muted block">{opt.desc}</span>
+                  </span>
                 </div>
               </button>
               );
             })}
           </div>
-        </SettingsFormSection>
+          <p className="text-[13px] text-muted">The customer's own messages use the bubble colour; replies use the second style.</p>
+        </div>
         </>}
       </div>
 
