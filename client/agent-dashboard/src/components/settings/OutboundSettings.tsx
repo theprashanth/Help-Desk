@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X, ClipboardList, ArrowUp, ArrowDown } from 'lucide-react';
+import SurveyResults, { SurveyPreview, QUESTION_TYPES } from './SurveyParts';
 import { useStore } from '../../store/useStore';
-import { Agent, CarouselScreen, CustomAttributeDef, OutboundMessage, OutboundPlatform } from '../../../../../shared/src/types';
+import { Agent, CarouselScreen, CustomAttributeDef, OutboundMessage, OutboundPlatform, SurveyQuestion } from '../../../../../shared/src/types';
 import { RichText } from '../../lib/richText';
 import { BACKEND_URL, SettingsPageHeader } from './shared';
 
@@ -10,6 +11,7 @@ type Draft = {
   name: string; kind: Kind; body: string; title: string; senderId: string;
   linkLabel: string; linkUrl: string; bannerStyle: 'info' | 'promo';
   screens: CarouselScreen[];
+  questions: SurveyQuestion[]; thanks: string;
   platforms: OutboundPlatform[];
   people: 'everyone' | 'leads' | 'users'; pageOp: 'contains' | 'equals' | 'starts_with'; pageValue: string;
   attrKey: string; attrValue: string; frequency: 'once' | 'every_page'; state: 'live' | 'paused';
@@ -21,23 +23,27 @@ const platformsOf = (m?: OutboundMessage): OutboundPlatform[] =>
   m?.audience.platforms?.length ? m.audience.platforms : APP_ONLY(m?.kind || 'chat') ? ['ios', 'android'] : ['web'];
 const PLATFORM_LABEL: Record<OutboundPlatform, string> = { web: 'Website', ios: 'iOS app', android: 'Android app' };
 const blankScreen = (): CarouselScreen => ({ title: '', body: '' });
+/** A new question gets a temporary id; the server keeps it (so answers stay with their question). */
+const blankQuestion = (type: SurveyQuestion['type'] = 'rating'): SurveyQuestion => ({ id: `q_${Math.random().toString(36).slice(2, 10)}`, type, prompt: '', ...(type === 'choice' ? { options: ['', ''] } : {}) });
 
 const toDraft = (m?: OutboundMessage, me?: string): Draft => ({
   name: m?.name || '', kind: m?.kind || 'chat', body: m?.body || '', title: m?.title || '', senderId: m?.senderId || me || '',
   linkLabel: m?.link?.label || '', linkUrl: m?.link?.url || '', bannerStyle: m?.bannerStyle || 'info',
   screens: m?.screens?.length ? m.screens : [blankScreen()],
+  questions: m?.questions?.length ? m.questions : [blankQuestion()], thanks: m?.thanks || '',
   platforms: platformsOf(m),
   people: m?.audience.people || 'everyone', pageOp: m?.audience.pageUrl?.op || 'contains', pageValue: m?.audience.pageUrl?.value || '',
   attrKey: m?.audience.attribute?.key || '', attrValue: m?.audience.attribute?.value || '',
   frequency: m?.frequency || 'once', state: m?.state || 'paused',
 });
 
-const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images } as const;
+const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images, survey: ClipboardList } as const;
 const KINDS: [Kind, string, string][] = [
   ['chat', 'Chat message', 'Pops up from the Messenger launcher (website) or over the app; people can reply'],
   ['banner', 'Banner', 'A bar across the top of the page or app screen'],
   ['push', 'Push notification', 'Sent once to app users’ phones, even when the app is closed'],
   ['carousel', 'Carousel', 'Full-screen cards in the app (onboarding, what’s new); shown once'],
+  ['survey', 'Survey', 'Questions one at a time: ratings, NPS, choices, text; shown once'],
 ];
 
 /**
@@ -82,6 +88,13 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
     platforms: APP_ONLY(k) ? (p.platforms.filter(x => x !== 'web').length ? p.platforms.filter(x => x !== 'web') : ['ios', 'android']) : p.platforms,
   }));
   const togglePlatform = (p: OutboundPlatform) => setD(x => ({ ...x, platforms: x.platforms.includes(p) ? x.platforms.filter(y => y !== p) : [...x.platforms, p] }));
+  const setQuestion = (i: number, patch: Partial<SurveyQuestion>) => setD(p => ({ ...p, questions: p.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) }));
+  const moveQuestion = (i: number, by: number) => setD(p => {
+    const qs = [...p.questions]; const j = i + by;
+    if (j < 0 || j >= qs.length) return p;
+    [qs[i], qs[j]] = [qs[j], qs[i]];
+    return { ...p, questions: qs };
+  });
   const setScreen = (i: number, patch: Partial<CarouselScreen>) => setD(p => ({ ...p, screens: p.screens.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
 
   const uploadImage = async (i: number, file: File) => {
@@ -102,11 +115,12 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
     const web = d.platforms.includes('web') && !APP_ONLY(d.kind);
     const body = {
       name: d.name, kind: d.kind, body: d.body, senderId: d.kind === 'chat' ? d.senderId || null : null,
-      title: d.kind === 'push' ? d.title : undefined,
+      title: d.kind === 'push' || d.kind === 'survey' ? d.title : undefined,
       link: d.kind === 'banner' && (d.linkLabel || d.linkUrl) ? { label: d.linkLabel, url: d.linkUrl }
         : d.kind === 'push' && d.linkUrl.trim() ? { label: '', url: d.linkUrl } : null,
       bannerStyle: d.bannerStyle, frequency: d.frequency, state: s,
       ...(d.kind === 'carousel' ? { screens: d.screens } : {}),
+      ...(d.kind === 'survey' ? { questions: d.questions.map(q => (q.type === 'choice' ? { ...q, options: (q.options || []).map(o => o.trim()).filter(Boolean) } : q)), thanks: d.thanks } : {}),
       audience: {
         people: d.people, platforms: d.platforms,
         ...(web && d.pageValue.trim() ? { pageUrl: { op: d.pageOp, value: d.pageValue } } : {}),
@@ -129,7 +143,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
   const sender = agents.find(a => a.id === d.senderId);
   const sent = d.kind === 'push' && !!current?.sentAt;
   const ro = !isAdmin || sent;
-  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : !!d.body.trim();
+  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : d.kind === 'survey' ? d.questions.every(q => q.prompt.trim()) : !!d.body.trim();
   const ready = !!d.name.trim() && hasContent && d.platforms.length > 0;
   const showWeb = d.platforms.includes('web') && !APP_ONLY(d.kind);
   const screen = d.screens[Math.min(previewScreen, d.screens.length - 1)] || blankScreen();
@@ -161,7 +175,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </span>
                 </span>
                 <span className="mt-0.5 block text-[12px] text-faint pl-6">
-                  {where} · Sent {m.stats?.sent || 0} · Opened {m.stats?.opened || 0}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
+                  {where} · Sent {m.stats?.sent || 0} · Opened {m.stats?.opened || 0}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'survey' ? ` · Completed ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
                 </span>
               </button>
             );
@@ -216,14 +230,17 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </p>
                 </div>
 
+                {d.kind === 'survey' && (
+                  <div><label className="ic-label">Heading (optional)</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Quick question" onChange={e => set('title', e.target.value)} /></div>
+                )}
                 {d.kind === 'push' && (
                   <div><label className="ic-label">Title</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Your workspace name" onChange={e => set('title', e.target.value)} /></div>
                 )}
                 {d.kind !== 'carousel' && (
                   <div>
-                    <label className="ic-label">Message</label>
-                    <textarea className="ic-textarea" rows={d.kind === 'banner' || d.kind === 'push' ? 2 : 4} disabled={ro} maxLength={d.kind === 'banner' ? 300 : d.kind === 'push' ? 240 : 2000} value={d.body}
-                      placeholder={d.kind === 'banner' ? 'Scheduled maintenance on Sunday 2–4am UTC.' : d.kind === 'push' ? 'Your order is on its way 🚚' : 'Hi! Looking at plans? Happy to help you pick one.'} onChange={e => set('body', e.target.value)} />
+                    <label className="ic-label">{d.kind === 'survey' ? 'Intro (optional)' : 'Message'}</label>
+                    <textarea className="ic-textarea" rows={d.kind === 'banner' || d.kind === 'push' || d.kind === 'survey' ? 2 : 4} disabled={ro} maxLength={d.kind === 'banner' ? 300 : d.kind === 'push' ? 240 : d.kind === 'survey' ? 500 : 2000} value={d.body}
+                      placeholder={d.kind === 'banner' ? 'Scheduled maintenance on Sunday 2–4am UTC.' : d.kind === 'push' ? 'Your order is on its way 🚚' : d.kind === 'survey' ? 'Help us improve: it takes 30 seconds.' : 'Hi! Looking at plans? Happy to help you pick one.'} onChange={e => set('body', e.target.value)} />
                   </div>
                 )}
                 {d.kind === 'chat' && (
@@ -287,6 +304,62 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </div>
                 )}
 
+                {d.kind === 'survey' && (
+                  <div className="flex flex-col gap-3">
+                    {d.questions.map((q, i) => (
+                      <div key={q.id} className="rounded-xl border border-line p-3 flex flex-col gap-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-semibold text-ink">Question {i + 1}</span>
+                          <button type="button" onClick={() => setPreviewScreen(i)} className="text-[12.5px] text-muted hover:text-ink">Preview</button>
+                          {!ro && (
+                            <span className="ml-auto flex items-center gap-1">
+                              <button type="button" aria-label={`Move question ${i + 1} up`} disabled={i === 0} onClick={() => moveQuestion(i, -1)} className="text-muted hover:text-ink disabled:opacity-30"><ArrowUp className="w-4 h-4" /></button>
+                              <button type="button" aria-label={`Move question ${i + 1} down`} disabled={i === d.questions.length - 1} onClick={() => moveQuestion(i, 1)} className="text-muted hover:text-ink disabled:opacity-30"><ArrowDown className="w-4 h-4" /></button>
+                              {d.questions.length > 1 && (
+                                <button type="button" aria-label={`Remove question ${i + 1}`} onClick={() => { setD(p => ({ ...p, questions: p.questions.filter((_, j) => j !== i) })); setPreviewScreen(0); }} className="text-muted hover:text-red-600"><X className="w-4 h-4" /></button>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-2">
+                          <select className="ic-input" disabled={ro} value={q.type}
+                            onChange={e => { const t = e.target.value as SurveyQuestion['type']; setQuestion(i, { type: t, options: t === 'choice' ? (q.options?.length ? q.options : ['', '']) : undefined, multiple: t === 'choice' ? q.multiple : undefined }); }}>
+                            {QUESTION_TYPES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                          </select>
+                          <input className="ic-input" disabled={ro} value={q.prompt} maxLength={200} placeholder="How was your experience?" onChange={e => setQuestion(i, { prompt: e.target.value })} />
+                        </div>
+                        {q.type === 'choice' && (
+                          <div className="flex flex-col gap-1.5 pl-1">
+                            {(q.options || []).map((o, k) => (
+                              <div key={k} className="flex items-center gap-2">
+                                <span className={`w-3.5 h-3.5 border border-line shrink-0 ${q.multiple ? 'rounded' : 'rounded-full'}`} />
+                                <input className="ic-input h-8 flex-1" disabled={ro} value={o} maxLength={80} placeholder={`Option ${k + 1}`}
+                                  onChange={e => setQuestion(i, { options: (q.options || []).map((x, z) => (z === k ? e.target.value : x)) })} />
+                                {(q.options || []).length > 2 && !ro && (
+                                  <button type="button" aria-label={`Remove option ${k + 1}`} onClick={() => setQuestion(i, { options: (q.options || []).filter((_, z) => z !== k) })} className="text-muted hover:text-red-600"><X className="w-3.5 h-3.5" /></button>
+                                )}
+                              </div>
+                            ))}
+                            {(q.options || []).length < 8 && !ro && (
+                              <button type="button" onClick={() => setQuestion(i, { options: [...(q.options || []), ''] })} className="ic-btn-ghost h-8 self-start"><Plus className="w-3.5 h-3.5" /> Add option</button>
+                            )}
+                            <label className={`inline-flex items-center gap-2 text-[13px] text-ink ${ro ? '' : 'cursor-pointer'}`}>
+                              <input type="checkbox" disabled={ro} checked={!!q.multiple} onChange={e => setQuestion(i, { multiple: e.target.checked || undefined })} /> People can pick more than one
+                            </label>
+                          </div>
+                        )}
+                        <label className={`inline-flex items-center gap-2 text-[13px] text-ink ${ro ? '' : 'cursor-pointer'}`}>
+                          <input type="checkbox" disabled={ro} checked={!!q.required} onChange={e => setQuestion(i, { required: e.target.checked || undefined })} /> Required (no Skip)
+                        </label>
+                      </div>
+                    ))}
+                    {d.questions.length < 10 && !ro && (
+                      <button type="button" onClick={() => { setD(p => ({ ...p, questions: [...p.questions, blankQuestion()] })); setPreviewScreen(d.questions.length); }} className="ic-btn-ghost self-start"><Plus className="w-4 h-4" /> Add question</button>
+                    )}
+                    <div><label className="ic-label">Thank-you message (optional)</label><input className="ic-input" disabled={ro} value={d.thanks} maxLength={200} placeholder="Thanks for your feedback!" onChange={e => set('thanks', e.target.value)} /></div>
+                  </div>
+                )}
+
                 <div className="pt-2 border-t border-line">
                   <p className="ic-section-title mb-3">Audience</p>
                   <div className="flex flex-col gap-3">
@@ -315,7 +388,8 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                         </div>
                       </div>
                     )}
-                    {!APP_ONLY(d.kind) && (
+                    {d.kind === 'survey' && <p className="text-[12.5px] text-faint">Each person sees a survey once.</p>}
+                    {!APP_ONLY(d.kind) && d.kind !== 'survey' && (
                       <div><label className="ic-label">Show</label>
                         <select className="ic-input w-64" disabled={ro} value={d.frequency} onChange={e => set('frequency', e.target.value as Draft['frequency'])}>
                           <option value="once">Once per person</option><option value="every_page">Every time (each page or app open) until dismissed</option>
@@ -336,6 +410,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                     {current && <button onClick={remove} className="ic-btn-ghost ml-auto text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /> Delete</button>}
                   </div>
                 )}
+                {current?.kind === 'survey' && d.kind === 'survey' && <SurveyResults id={current.id} questions={current.questions || []} call={call} />}
                 {isAdmin && sent && current && (
                   <div className="flex pt-4 border-t border-line"><button onClick={remove} className="ic-btn-ghost ml-auto text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /> Delete</button></div>
                 )}
@@ -371,6 +446,9 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                         </div>
                       </div>
                     </div>
+                  )}
+                  {d.kind === 'survey' && (
+                    <SurveyPreview title={d.title} intro={d.body} questions={d.questions} step={Math.min(previewScreen, d.questions.length - 1)} onStep={setPreviewScreen} />
                   )}
                   {d.kind === 'carousel' && (
                     <div className="bg-surface min-h-[380px] flex flex-col">

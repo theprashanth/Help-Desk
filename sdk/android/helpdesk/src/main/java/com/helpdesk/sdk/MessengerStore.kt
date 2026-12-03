@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +62,9 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val outboundChat = MutableStateFlow<HDOutbound?>(null)
     val outboundBanner = MutableStateFlow<HDOutbound?>(null)
     val carousel = MutableStateFlow<HDOutbound?>(null)
+    val survey = MutableStateFlow<HDOutbound?>(null)
+    /** Survey answers go out one after another, so a later save never lands before an earlier one. */
+    private val surveySend = kotlinx.coroutines.sync.Mutex()
     /** A proactive chat message the person tapped: the new conversation starts with it. */
     val pendingOutbound = MutableStateFlow<HDOutbound?>(null)
     /** Text to put in the message box of the next new conversation (HelpDesk.presentMessageComposer). */
@@ -204,7 +208,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         conversations.value = emptyList()
         messages.value = emptyMap()
         typing.value = emptyMap()
-        outboundChat.value = null; outboundBanner.value = null; carousel.value = null; pendingOutbound.value = null
+        outboundChat.value = null; outboundBanner.value = null; carousel.value = null; survey.value = null; pendingOutbound.value = null
         recountUnread()
         saveCache()
         scope.launch {
@@ -256,6 +260,24 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         if (outboundChat.value == null) list.firstOrNull { it.kind == "chat" }?.takeIf { it.id != pendingOutbound.value?.id }?.let { outboundChat.value = it }
         if (outboundBanner.value == null) list.firstOrNull { it.kind == "banner" }?.let { outboundBanner.value = it }
         if (carousel.value == null) list.firstOrNull { it.kind == "carousel" && !it.screens.isNullOrEmpty() }?.let { carousel.value = it }
+        if (survey.value == null) list.firstOrNull { it.kind == "survey" && !it.questions.isNullOrEmpty() }?.let { survey.value = it }
+    }
+
+    /** Save a survey's answers so far (after each step); [done] once they reach the end. Values: Int, String or List<String>. */
+    fun sendSurveyAnswers(id: String, answers: Map<String, Any>, done: Boolean) {
+        val body = buildJsonObject {
+            put("customerId", customerId); put("done", done)
+            put("answers", buildJsonObject {
+                answers.forEach { (k, v) ->
+                    when (v) {
+                        is Int -> put(k, v)
+                        is String -> put(k, v)
+                        is List<*> -> put(k, kotlinx.serialization.json.JsonArray(v.map { kotlinx.serialization.json.JsonPrimitive(it.toString()) }))
+                    }
+                }
+            })
+        }
+        scope.launch { surveySend.withLock { runCatching { api.sendJson("/api/messenger/outbound/$id/answers", body) } } }
     }
 
     /** "opened" (tapped, or a carousel finished) or "dismissed". */

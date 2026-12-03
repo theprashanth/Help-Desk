@@ -6,12 +6,16 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class HDOutbound(
     val id: String,
-    val kind: String,                 // "chat", "banner" or "carousel"
+    val kind: String,                 // "chat", "banner", "carousel" or "survey"
     val body: String = "",
     val link: Link? = null,
     val bannerStyle: String? = null,  // "info" or "promo"
     val sender: Sender? = null,
     val screens: List<HDCarouselScreen>? = null,
+    /** Surveys: the heading (first step), the questions and the thank-you. */
+    val title: String? = null,
+    val questions: List<HDSurveyQuestion>? = null,
+    val thanks: String? = null,
 ) {
     @Serializable data class Link(val label: String = "", val url: String)
     @Serializable data class Sender(val name: String, val avatar: String? = null)
@@ -22,6 +26,17 @@ data class HDOutbound(
 data class HDCarouselScreen(val title: String, val body: String = "", val imageUrl: String? = null, val button: Button? = null) {
     @Serializable data class Button(val label: String, val url: String? = null)
 }
+
+/** One survey question: "rating" (1–5), "nps" (0–10), "emoji" (1–5), "choice" or "text". */
+@Serializable
+data class HDSurveyQuestion(
+    val id: String,
+    val type: String,
+    val prompt: String,
+    val options: List<String>? = null,
+    val multiple: Boolean? = null,
+    val required: Boolean? = null,
+)
 
 /** GET /api/messenger/known-issues: "We're aware of…" notices on the home screen. */
 @Serializable

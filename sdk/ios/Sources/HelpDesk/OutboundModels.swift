@@ -6,12 +6,38 @@ public struct HDOutbound: Codable, Hashable, Sendable, Identifiable {
     public struct Sender: Codable, Hashable, Sendable { public let name: String; public let avatar: String? }
 
     public let id: String
-    public let kind: String            // "chat", "banner" or "carousel"
-    public let body: String
+    public let kind: String            // "chat", "banner", "carousel" or "survey"
+    public let body: String            // survey: optional intro
     public let link: Link?
     public let bannerStyle: String?    // "info" or "promo"
     public let sender: Sender?
     public let screens: [HDCarouselScreen]?
+    public let title: String?          // survey: optional heading
+    public let questions: [HDSurveyQuestion]?
+    public let thanks: String?         // survey: shown after the last answer
+}
+
+/// One question of a survey, shown one at a time.
+public struct HDSurveyQuestion: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let type: String            // "rating" (1–5 stars), "nps" (0–10), "emoji" (1–5), "choice" or "text"
+    public let prompt: String
+    public let options: [String]?
+    public let multiple: Bool?
+    public let required: Bool?
+}
+
+/// An answer: a score, some text, or the options picked.
+enum HDSurveyValue: Encodable, Hashable {
+    case number(Int), text(String), list([String])
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .number(let n): try c.encode(n)
+        case .text(let t): try c.encode(t)
+        case .list(let l): try c.encode(l)
+        }
+    }
 }
 
 /// One full-screen card of a carousel.

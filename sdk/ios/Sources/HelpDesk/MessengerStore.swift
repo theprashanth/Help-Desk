@@ -34,6 +34,9 @@ final class MessengerStore: ObservableObject {
     @Published var outboundChat: HDOutbound?
     @Published var outboundBanner: HDOutbound?
     @Published var carousel: HDOutbound?
+    @Published var survey: HDOutbound?
+    /// Survey answers go out one after another, so a step never overtakes the one before it.
+    private var surveySend: Task<Void, Never>?
     /// A proactive chat message the person tapped: the new conversation starts with it.
     @Published var pendingOutbound: HDOutbound?
     /// Text to put in the message box of the next new conversation (HelpDesk.presentMessageComposer).
@@ -213,7 +216,7 @@ final class MessengerStore: ObservableObject {
         conversations = []
         messages = [:]
         typing = [:]
-        outboundChat = nil; outboundBanner = nil; carousel = nil; pendingOutbound = nil
+        outboundChat = nil; outboundBanner = nil; carousel = nil; survey = nil; pendingOutbound = nil
         recountUnread()
         saveCache()
         joinRoom()
@@ -546,6 +549,19 @@ final class MessengerStore: ObservableObject {
         if outboundChat == nil, let chat = list.first(where: { $0.kind == "chat" }), pendingOutbound?.id != chat.id { outboundChat = chat }
         if outboundBanner == nil, let banner = list.first(where: { $0.kind == "banner" }) { outboundBanner = banner }
         if carousel == nil, let c = list.first(where: { $0.kind == "carousel" && !($0.screens ?? []).isEmpty }) { carousel = c }
+        if survey == nil, let sv = list.first(where: { $0.kind == "survey" && !($0.questions ?? []).isEmpty }) { survey = sv }
+    }
+
+    private struct SurveyBody: Encodable { let customerId: String; let answers: [String: HDSurveyValue]; let done: Bool }
+
+    /// Save a survey's answers so far (after each step); `done` once they reach the end.
+    func sendSurveyAnswers(_ id: String, _ answers: [String: HDSurveyValue], done: Bool) {
+        let body = SurveyBody(customerId: customerId, answers: answers, done: done)
+        let previous = surveySend
+        surveySend = Task { [api] in
+            await previous?.value
+            try? await api.postIgnoringResult("/api/messenger/outbound/\(id)/answers", body)
+        }
     }
 
     /// "opened" (tapped, or a carousel finished) or "dismissed".

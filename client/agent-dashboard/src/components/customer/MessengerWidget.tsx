@@ -19,6 +19,7 @@ const customerVisible = (m: Message) => !m.isInternalNote && (m.sender?.type !==
 import { motion, AnimatePresence } from 'framer-motion';
 import { CORNER_RADIUS, DEFAULT_HOME_CARDS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
 import { RichText } from '../../lib/richText';
+import SurveyCard, { SurveyMessage } from './SurveyCard';
 import { TicketForm, MessengerTicketType, TicketFormValues } from './TicketForm';
 import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
 
@@ -149,10 +150,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [helpView, setHelpView] = useState<HelpView>({ kind: 'home' });
   const openHelp = (v: HelpView) => { setHelpView(v); setActiveTab('help'); };
   // Proactive messages (Settings › Proactive messages): a chat message popping up from the launcher, or a page banner
-  type Outbound = { id: string; kind: 'chat' | 'banner'; body: string; link?: { label: string; url: string }; bannerStyle: 'info' | 'promo'; sender: { name: string; avatar?: string } | null };
+  type Outbound = { id: string; kind: 'chat' | 'banner' | 'carousel' | 'survey'; body: string; link?: { label: string; url: string }; bannerStyle: 'info' | 'promo'; sender: { name: string; avatar?: string } | null };
   const [outboundChat, setOutboundChat] = useState<Outbound | null>(null);     // preview above the launcher
   const [pendingOutbound, setPendingOutbound] = useState<Outbound | null>(null); // opened: the reply starts a conversation
   const [banner, setBanner] = useState<Outbound | null>(null);
+  const [survey, setSurvey] = useState<SurveyMessage | null>(null); // pops up from the launcher
+  const surveyAnswered = useRef(false);
+  const surveySend = useRef<Promise<unknown>>(Promise.resolve());
   const [hostUrl, setHostUrl] = useState('');
   const [workspaceTried, setWorkspaceTried] = useState(false); // the public workspace answered (or failed) once
   const [guestId, setGuestId] = useState('');
@@ -611,7 +615,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   }, [embedded, resetVisitor]);
 
   // Tell the host how big the iframe must be (closed = just the launcher, open = the panel)
-  const showPreview = !!outboundChat && !isOpen;
+  const showSurvey = !!survey && !isOpen;
+  const showPreview = !!outboundChat && !isOpen && !showSurvey;
   // The launcher's size (it grows with a label), so the host page sizes the iframe to fit it
   const [launcherBox, setLauncherBox] = useState<{ w: number; h: number } | null>(null);
   const launcherObserver = useRef<ResizeObserver | null>(null);
@@ -627,10 +632,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   }, []);
   useEffect(() => {
     if (booted) postToHost({
-      type: 'resize', open: isOpen, preview: showPreview, position: look.launcherPosition, showLauncher: launcherShown, hidden: blocked || ruleHidden,
+      type: 'resize', open: isOpen, preview: showPreview, survey: showSurvey, position: look.launcherPosition, showLauncher: launcherShown, hidden: blocked || ruleHidden,
       launcher: launcherBox, side: availability?.messenger?.launcherSide ?? 12, bottom: availability?.messenger?.launcherBottom ?? 12,
     });
-  }, [booted, isOpen, showPreview, look.launcherPosition, launcherShown, ruleHidden, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
+  }, [booted, isOpen, showPreview, showSurvey, look.launcherPosition, launcherShown, ruleHidden, blocked, postToHost, launcherBox, availability?.messenger?.launcherSide, availability?.messenger?.launcherBottom]);
 
   // ── Proactive messages ───────────────────────────────────────────────────
   const outboundEventRef = useRef<(id: string, event: 'opened' | 'dismissed') => void>(() => {});
@@ -648,6 +653,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         const chat = list.find(m => m.kind === 'chat');
         if (chat) setOutboundChat(prev => prev || chat);
         setBanner(list.find(m => m.kind === 'banner') || null);
+        const sv = (list as unknown as (SurveyMessage & { kind: string })[]).find(m => m.kind === 'survey' && m.questions?.length);
+        if (sv) setSurvey(prev => prev || sv);
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -1970,6 +1977,23 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Survey, popping up from the launcher (answers are saved after every step, one save after another) */}
+      {showSurvey && survey && (
+        <div className="mb-3">
+          <SurveyCard key={survey.id} survey={survey} color={themeColor} t={t}
+            onAnswer={(answers, done) => {
+              surveyAnswered.current = true;
+              const body = JSON.stringify({ customerId: guestIdRef.current, answers, done });
+              surveySend.current = surveySend.current.then(() => api(`/api/messenger/outbound/${survey.id}/answers`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).catch(() => {});
+            }}
+            onClose={finished => {
+              if (!finished && !surveyAnswered.current) outboundEventRef.current(survey.id, 'dismissed');
+              surveyAnswered.current = false;
+              setSurvey(null);
+            }} />
+        </div>
+      )}
 
       {/* Proactive chat message, popping up from the launcher */}
       {showPreview && outboundChat && (

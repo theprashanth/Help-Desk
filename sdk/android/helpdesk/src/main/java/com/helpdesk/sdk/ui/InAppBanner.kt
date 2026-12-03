@@ -94,11 +94,12 @@ internal class InAppBanner(private val app: Application, private val store: Mess
         scope.launch { store.outboundChat.collect { showOutboundChat(it) } }
         scope.launch { store.outboundBanner.collect { showTopBanner(it) } }
         scope.launch { store.carousel.collect { if (it != null) showCarousel() } }
+        scope.launch { store.survey.collect { if (it != null) showSurvey() } }
         // HelpDesk.setInAppMessageVisibility: hidden on some screens, back when the app shows them again
         scope.launch {
             HelpDesk.inAppVisible.collect { visible ->
                 if (!visible) { removeBottom(); removeTop() }
-                else { showWaitingBottom(); showTopBanner(store.outboundBanner.value); if (store.carousel.value != null) showCarousel() }
+                else { showWaitingBottom(); showTopBanner(store.outboundBanner.value); if (store.carousel.value != null) showCarousel(); if (store.survey.value != null) showSurvey() }
             }
         }
     }
@@ -110,7 +111,7 @@ internal class InAppBanner(private val app: Application, private val store: Mess
 
     private fun hostActivity(): Activity? {
         val a = current?.get() ?: return null
-        return if (a is MessengerActivity || a is CarouselActivity || store.messengerVisible || !HelpDesk.inAppVisible.value || a.isFinishing) null else a
+        return if (a is MessengerActivity || a is CarouselActivity || a is SurveyActivity || store.messengerVisible || !HelpDesk.inAppVisible.value || a.isFinishing) null else a
     }
 
     // ── Bottom card ──
@@ -243,18 +244,31 @@ internal class InAppBanner(private val app: Application, private val store: Mess
         activity.startActivity(Intent(activity, CarouselActivity::class.java))
     }
 
+    private var surveyOpen = false
+
+    /** A survey slides up over the app (never over a carousel: it waits for the carousel to finish). */
+    private fun showSurvey() {
+        if (surveyOpen || carouselOpen) return
+        val activity = hostActivity() ?: return
+        surveyOpen = true
+        removeBottom()
+        activity.startActivity(Intent(activity, SurveyActivity::class.java))
+        activity.overridePendingTransition(0, 0)
+    }
+
     // ── Lifecycle ──
 
     override fun onActivityResumed(activity: Activity) {
         val previous = current?.get()
         current = WeakReference(activity)
         if (activity is MessengerActivity) waitingReply = null // the Messenger is open: the reply is seen there
-        if (activity is MessengerActivity || activity is CarouselActivity) { removeBottom(); removeTop(); return }
+        if (activity is MessengerActivity || activity is CarouselActivity || activity is SurveyActivity) { removeBottom(); removeTop(); return }
         // The overlays live in one activity's views: move them to the one now showing
         if (previous !== activity) { removeBottom(); top?.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }; top = null }
         showWaitingBottom()
         showTopBanner(store.outboundBanner.value)
         if (store.carousel.value != null) showCarousel()
+        if (store.survey.value != null) showSurvey()
     }
     override fun onActivityPaused(activity: Activity) {
         if (current?.get() === activity) removeBottom() // comes back on the next screen
@@ -270,6 +284,7 @@ internal class InAppBanner(private val app: Application, private val store: Mess
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
     override fun onActivityDestroyed(activity: Activity) {
         if (activity is CarouselActivity) carouselOpen = false
+        if (activity is SurveyActivity) surveyOpen = false
         if (current?.get() === activity) current = null
     }
 }
