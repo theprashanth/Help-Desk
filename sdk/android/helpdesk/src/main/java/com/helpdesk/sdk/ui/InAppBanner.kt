@@ -282,19 +282,19 @@ private fun Card(name: String, avatar: String?, text: String, detail: String, ac
             Modifier.fillMaxWidth()
                 .pointerInput(Unit) { detectVerticalDragGestures { _, drag -> if (drag > 12) onDismiss() } }
                 .clickable(onClick = onTap),
-            shape = RoundedCornerShape(14.dp), color = Color.White, shadowElevation = 10.dp,
+            shape = RoundedCornerShape(13.dp), color = Color.White, shadowElevation = 10.dp,
         ) {
-            // Sized like Intercom's: 36dp avatar, 16sp text on up to two lines, 15sp grey name and time
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
+            // Sized like Intercom's (measured on an iPhone 17): 32dp avatar, 15sp text on up to two lines, 14sp grey name and time
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
                 // Neutral grey with a dark letter (like Intercom), whatever the brand colour
-                Avatar(name, api?.absolute(avatar), 36.dp, Color(0xFF3C3C43))
-                Spacer(Modifier.width(10.dp))
+                Avatar(name, api?.absolute(avatar), 32.dp, Color(0xFF3C3C43))
+                Spacer(Modifier.width(8.dp))
                 Column {
                     // One flowing preview: line breaks become spaces, two lines at most
                     Text(richText(text.replace(Regex("\\s+"), " ").trim(), accent), color = Color(0xFF111111), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        fontSize = 16.sp, lineHeight = 21.sp)
-                    Text(detail, color = Color(0xFF999999), fontSize = 15.sp, fontWeight = FontWeight.Normal,
-                        modifier = Modifier.padding(top = 6.dp))
+                        fontSize = 15.sp, lineHeight = 19.sp)
+                    Text(detail, color = Color(0xFF999999), fontSize = 14.sp, fontWeight = FontWeight.Normal,
+                        modifier = Modifier.padding(top = 5.dp))
                 }
             }
         }

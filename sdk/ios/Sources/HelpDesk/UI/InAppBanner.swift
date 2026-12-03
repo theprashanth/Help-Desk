@@ -225,22 +225,22 @@ private struct BannerCard: View {
             Spacer()
             if shown {
                 Button(action: onTap) {
-                    // Sized like Intercom's: 36pt avatar, 16pt text on up to two lines, 15pt grey name and time
-                    HStack(alignment: .top, spacing: 10) {
+                    // Sized like Intercom's (measured on an iPhone 17): 32pt avatar, 15pt text on up to two lines, 14pt grey name and time
+                    HStack(alignment: .top, spacing: 8) {
                         // Neutral grey with a dark letter (like Intercom), whatever the brand colour
-                        Avatar(name: name, url: api.absolute(avatar), size: 36, tint: Color(white: 0.24))
-                        VStack(alignment: .leading, spacing: 6) {
+                        Avatar(name: name, url: api.absolute(avatar), size: 32, tint: Color(white: 0.24))
+                        VStack(alignment: .leading, spacing: 5) {
                             // One flowing preview: line breaks become spaces, two lines at most
                             Text(MessageRow.rich(text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
                                                     .trimmingCharacters(in: .whitespaces)))
-                                .font(.system(size: 16)).foregroundStyle(Color(white: 0.07)).lineLimit(2).multilineTextAlignment(.leading)
+                                .font(.system(size: 15)).foregroundStyle(Color(white: 0.07)).lineLimit(2).multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true) // wrap onto the second line instead of cutting at one
-                            Text(detail).font(.system(size: 15)).foregroundStyle(Color(white: 0.6))
+                            Text(detail).font(.system(size: 14)).foregroundStyle(Color(white: 0.6))
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
                     .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
                 }
                 .buttonStyle(.plain)
@@ -287,7 +287,7 @@ private struct TopBannerView: View {
                     Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(fg.opacity(0.7)) }
                         .accessibilityLabel("Dismiss banner")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
                 .background(promo ? accent : Color.white, in: RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                 .padding(.horizontal, 12)
