@@ -6,15 +6,27 @@ public struct HDOutbound: Codable, Hashable, Sendable, Identifiable {
     public struct Sender: Codable, Hashable, Sendable { public let name: String; public let avatar: String? }
 
     public let id: String
-    public let kind: String            // "chat", "banner", "carousel" or "survey"
+    public let kind: String            // "chat", "banner", "carousel", "survey" or "checklist"
     public let body: String            // survey: optional intro
     public let link: Link?
     public let bannerStyle: String?    // "info" or "promo"
     public let sender: Sender?
     public let screens: [HDCarouselScreen]?
-    public let title: String?          // survey: optional heading
+    public let title: String?          // survey: optional heading; checklist: its title
     public let questions: [HDSurveyQuestion]?
     public let thanks: String?         // survey: shown after the last answer
+    public var tasks: [HDChecklistTask]? // checklist: the tasks, with this person's progress
+}
+
+/// One task of a checklist (on the Messenger home until every task is done).
+public struct HDChecklistTask: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let body: String?
+    public let action: HDOutbound.Link?
+    public let doneWhen: String        // "click" (button or "Mark as done") or "event" (HelpDesk.logEvent)
+    public let event: String?
+    public var done: Bool?
 }
 
 /// One question of a survey, shown one at a time.

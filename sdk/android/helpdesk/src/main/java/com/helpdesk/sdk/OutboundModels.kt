@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class HDOutbound(
     val id: String,
-    val kind: String,                 // "chat", "banner", "carousel" or "survey"
+    val kind: String,                 // "chat", "banner", "carousel", "survey" or "checklist"
     val body: String = "",
     val link: Link? = null,
     val bannerStyle: String? = null,  // "info" or "promo"
@@ -16,6 +16,8 @@ data class HDOutbound(
     val title: String? = null,
     val questions: List<HDSurveyQuestion>? = null,
     val thanks: String? = null,
+    /** Checklists: the tasks, with this person's progress. */
+    val tasks: List<HDChecklistTask>? = null,
 ) {
     @Serializable data class Link(val label: String = "", val url: String)
     @Serializable data class Sender(val name: String, val avatar: String? = null)
@@ -26,6 +28,18 @@ data class HDOutbound(
 data class HDCarouselScreen(val title: String, val body: String = "", val imageUrl: String? = null, val button: Button? = null) {
     @Serializable data class Button(val label: String, val url: String? = null)
 }
+
+/** One task of a checklist (on the Messenger home until every task is done). */
+@Serializable
+data class HDChecklistTask(
+    val id: String,
+    val title: String,
+    val body: String? = null,
+    val action: HDOutbound.Link? = null,
+    val doneWhen: String = "click",   // "click" (button or "Mark as done") or "event" (HelpDesk.logEvent)
+    val event: String? = null,
+    val done: Boolean = false,
+)
 
 /** One survey question: "rating" (1–5), "nps" (0–10), "emoji" (1–5), "choice" or "text". */
 @Serializable

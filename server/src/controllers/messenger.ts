@@ -252,6 +252,8 @@ export async function logCustomerEvent(req: AuthenticatedRequest, res: Response)
   if (typeof customerId !== 'string' || !customerId) return res.status(400).json({ error: 'customerId is required' });
   const repo = RepositoryFactory.getCustomerRepository();
   const c = await repo.findById(customerId);
+  // A checklist task done by this event (website visitors may not be contacts yet)
+  await (await import('./outbound')).checklistsOnEvent(customerId, event).catch(() => {});
   if (!c) return res.status(404).json({ error: 'Unknown customer' });
   const events = { ...(c.events || {}) };
   const now = new Date().toISOString();

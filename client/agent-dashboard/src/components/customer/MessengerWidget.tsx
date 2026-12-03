@@ -20,6 +20,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { CORNER_RADIUS, DEFAULT_HOME_CARDS, fontFamily, headerBackground, launcherIcon, loadFont, usePrefersDark } from '../../lib/messengerLook';
 import { RichText } from '../../lib/richText';
 import SurveyCard, { SurveyMessage } from './SurveyCard';
+import { ChecklistCard, ChecklistMessage, ChecklistView } from './Checklist';
 import { TicketForm, MessengerTicketType, TicketFormValues } from './TicketForm';
 import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
 
@@ -156,6 +157,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const [banner, setBanner] = useState<Outbound | null>(null);
   const [survey, setSurvey] = useState<SurveyMessage | null>(null); // pops up from the launcher
   const surveyAnswered = useRef(false);
+  const [checklist, setChecklist] = useState<ChecklistMessage | null>(null); // on the home screen until done or hidden
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [outboundTick, setOutboundTick] = useState(0); // fetch again (an event may have ticked off a task)
+  const trackEventRef = useRef<(name: string) => void>(() => {});
   const surveySend = useRef<Promise<unknown>>(Promise.resolve());
   const [hostUrl, setHostUrl] = useState('');
   const [workspaceTried, setWorkspaceTried] = useState(false); // the public workspace answered (or failed) once
@@ -594,6 +599,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         if (settings) setIdentity(prev => ({ ...prev, ...identityFromSettings(settings) }));
         if (typeof settings?.brand_id === 'string') setBrand({ id: settings.brand_id.slice(0, 60) });
         if (typeof page?.url === 'string') setHostUrl(page.url);
+      } else if (type === 'trackEvent') {
+        if (typeof e.data.name === 'string') trackEventRef.current(e.data.name);
       } else if (type === 'page') {
         if (typeof page?.url === 'string') setHostUrl(page.url); // the host page navigated (single-page apps)
       } else if (type === 'banner-dismissed' || type === 'banner-clicked') {
@@ -655,10 +662,28 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         setBanner(list.find(m => m.kind === 'banner') || null);
         const sv = (list as unknown as (SurveyMessage & { kind: string })[]).find(m => m.kind === 'survey' && m.questions?.length);
         if (sv) setSurvey(prev => prev || sv);
+        const ck = (list as unknown as (ChecklistMessage & { kind: string })[]).find(m => m.kind === 'checklist' && m.tasks?.length);
+        setChecklist(prev => (ck ? ck : prev && prev.tasks.every(x => x.done) ? prev : null)); // a finished one stays until the page reloads
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [booted, blocked, guestId, pageUrl, embedded, api]);
+  }, [booted, blocked, guestId, pageUrl, embedded, api, outboundTick]);
+  // ChaiShots('trackEvent', 'invited_teammate'): saved on the person, and may tick off a checklist task
+  trackEventRef.current = name => {
+    api('/api/messenger/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: guestIdRef.current, name }) })
+      .then(() => setOutboundTick(n => n + 1)).catch(() => {});
+  };
+  const checklistDone = (taskId: string) => {
+    if (!checklist) return;
+    setChecklist(c => (c ? { ...c, tasks: c.tasks.map(x => (x.id === taskId ? { ...x, done: true } : x)) } : c));
+    api(`/api/messenger/outbound/${checklist.id}/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: guestIdRef.current, taskId }) })
+      .then(r => (r.ok ? r.json() : null)).then(res => { if (res?.tasks) setChecklist(c => (c ? { ...c, tasks: res.tasks } : c)); }).catch(() => {});
+  };
+  const hideChecklist = () => {
+    if (!checklist) return;
+    if (!checklist.tasks.every(x => x.done)) outboundEventRef.current(checklist.id, 'dismissed');
+    setChecklist(null); setChecklistOpen(false);
+  };
   // Embedded: the host page draws the banner (outside the iframe)
   useEffect(() => {
     if (!embedded || !booted) return;
@@ -1415,7 +1440,9 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 flex flex-col">
-              {activeTab === 'home' ? (
+              {activeTab === 'home' && checklistOpen && checklist ? (
+                <ChecklistView list={checklist} color={themeColor} t={t} onBack={() => setChecklistOpen(false)} onDone={checklistDone} onHide={hideChecklist} />
+              ) : activeTab === 'home' ? (
                 /* Home View: Create / Join existing conversations */
                 <div className="p-6 flex flex-col flex-1 text-center">
                 <div className="my-auto flex flex-col gap-6">
@@ -1439,6 +1466,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                   </div>
                   )}
 
+                  {checklist && <ChecklistCard list={checklist} color={themeColor} t={t} onOpen={() => setChecklistOpen(true)} />}
                   {homeCards.map(card => {
                     if (card === 'issues') return (
                       <React.Fragment key="issues">

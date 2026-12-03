@@ -82,6 +82,10 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = { HelpDesk.presentMessageComposer(this@MainActivity, "Hi, I need help with my order") }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
                             Text("New message (prefilled)")
                         }
+                        // Ticks off a checklist task that's done by this event (Settings › Proactive messages › Checklist)
+                        OutlinedButton(onClick = { HelpDesk.logEvent("invited_teammate") }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                            Text("Log event “invited_teammate”")
+                        }
                         Text("SDK ${HelpDesk.sdkVersion}", style = MaterialTheme.typography.labelSmall)
                     }
                 }

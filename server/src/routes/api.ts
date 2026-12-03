@@ -11,7 +11,7 @@ import { Router, text as textBody } from 'express';
 import { authenticateJWT, optionalJWT, requireFullSeat, requireAdmin } from '../middleware/auth';
 import { getEmailSettings, saveEmailSettings, sendTestEmail, pollNow, inboundWebhook } from '../controllers/emailChannel';
 import { listHelpAdmin, searchHelpAdmin, createCollection, updateCollection, deleteCollection, createArticle, updateArticle, deleteArticle, helpHome, helpSearch, helpCollection, helpArticle, helpFeedback, importArticles } from '../controllers/help';
-import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutbound, outboundEvent, surveyAnswers, listSurveyResponses } from '../controllers/outbound';
+import { listOutbound, createOutbound, updateOutbound, deleteOutbound, matchOutbound, outboundEvent, surveyAnswers, listSurveyResponses, checklistTaskDone, listChecklistProgress } from '../controllers/outbound';
 import { getBrands, saveBrands } from '../controllers/brands';
 import { registerPushToken as registerCustomerPushToken, getMobilePush, saveMobilePush, deleteMobilePush, testMobilePush, getAndroidPush, saveAndroidPush, deleteAndroidPush } from '../controllers/mobilePush';
 import { listApiTokens, createApiToken, deleteApiToken } from '../controllers/developers';
@@ -288,6 +288,8 @@ router.post('/messenger/outbound', requireKnownWorkspace, matchOutbound);       
 router.post('/messenger/outbound/:id/event', publicWrites, requireKnownWorkspace, outboundEvent); // public
 router.post('/messenger/outbound/:id/answers', publicWrites, requireKnownWorkspace, surveyAnswers); // public: a survey's answers
 router.get('/outbound/:id/responses', authenticateJWT, listSurveyResponses);
+router.post('/messenger/outbound/:id/tasks', publicWrites, requireKnownWorkspace, checklistTaskDone); // public: a checklist task done
+router.get('/outbound/:id/progress', authenticateJWT, listChecklistProgress);
 
 // --- Saved Replies Routes ---
 router.get('/saved-replies', authenticateJWT, getSavedReplies);

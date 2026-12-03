@@ -43,6 +43,8 @@ struct ContentView: View {
                     }
                     Button { showMessenger = true } label: { Label("Open Messenger (SwiftUI sheet)", systemImage: "rectangle.bottomhalf.inset.filled") }
                     Button { HelpDesk.presentMessageComposer("Hi, I need help with my order") } label: { Label("New message (prefilled)", systemImage: "square.and.pencil") }
+                    // Ticks off a checklist task that's done by this event (Settings › Proactive messages › Checklist)
+                    Button { HelpDesk.logEvent("invited_teammate") } label: { Label("Log event “invited_teammate”", systemImage: "bolt") }
                 }
                 .disabled(!ready)
                 Section { Text("SDK \(HelpDesk.sdkVersion)").font(.footnote).foregroundStyle(.secondary) }

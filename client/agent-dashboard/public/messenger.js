@@ -182,6 +182,8 @@
         send('shutdown');
         break;
       case 'show': send('show'); break;
+      // A checklist task can be done when your site logs an event: ChaiShots('trackEvent', 'invited_teammate')
+      case 'trackEvent': if (typeof arg === 'string' && arg) send('trackEvent', { name: arg }); break;
       case 'hide': send('hide'); break;
       default: console.warn('[Chai Shots] unknown command', cmd);
     }
