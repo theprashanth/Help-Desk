@@ -15,13 +15,27 @@ extension Color {
 
 /// Colours and texts from Settings › Messenger (and the brand, when there is one).
 struct Theme {
+    static func isLight(_ hex: String?) -> Bool {
+        let s = (hex ?? "").replacingOccurrences(of: "#", with: "")
+        guard s.count == 6, let v = UInt64(s, radix: 16) else { return false }
+        let r = Double((v >> 16) & 0xFF), g = Double((v >> 8) & 0xFF), b = Double(v & 0xFF)
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7
+    }
+
     let accent: Color
+    /// Home screen background (Settings › Messenger › Home background), else the brand colour
+    let home: Color
+    /// Dark text on a light home background, white otherwise
+    let onHome: Color
     let brandName: String
     let greeting: String
     let welcome: String
 
     @MainActor init(_ ws: HDWorkspace?, _ l: Localizer) {
         accent = Color(hex: ws?.messenger?.themeColor)
+        let homeHex = ws?.messenger?.homeColor ?? ws?.messenger?.themeColor
+        home = Color(hex: homeHex)
+        onHome = Theme.isLight(homeHex) ? Color(white: 0.1) : .white
         brandName = ws?.messenger?.brandName ?? ws?.name ?? "Support"
         welcome = ws?.messenger?.welcome ?? "Ask us anything, or share your feedback."
         if ws?.isOpenNow == false {

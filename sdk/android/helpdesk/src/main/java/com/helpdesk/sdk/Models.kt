@@ -94,6 +94,7 @@ data class HDTeammate(val id: String, val name: String, val avatar: String? = nu
 data class HDLook(
     val brandName: String? = null,
     val themeColor: String? = null,
+    val homeColor: String? = null,
     val greeting: String? = null,
     val welcome: String? = null,
     val logoUrl: String? = null,

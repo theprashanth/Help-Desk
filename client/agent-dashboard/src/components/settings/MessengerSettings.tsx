@@ -52,7 +52,7 @@ const isLive = (i: MessengerInstallation) => Date.now() - new Date(i.lastSeenAt)
 
 /** Appearance options (Widget › Appearance); unset = today's look, so '' / undefined / the default compare equal. */
 const LOOK_DEFAULTS: Partial<MessengerAppearance> = {
-  colorScheme: 'light', themeColorDark: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
+  colorScheme: 'light', themeColorDark: '', homeColor: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
   launcherSize: 'standard', launcherSide: 12, launcherBottom: 12, unreadBadge: false, font: 'system',
   headerStyle: 'gradient', headerGradient: {}, corners: 'rounded', avatars: { mode: 'online' },
   home: {}, conversation: {}, visibility: {},
@@ -1584,6 +1584,12 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           <div>
             <p className="ic-label">{draft.colorScheme === 'light' || !draft.colorScheme ? 'Primary colour' : 'Primary colour (light)'}</p>
             <ColorPicker value={draft.themeColor} disabled={!isAdmin} onChange={v => setA('themeColor', v || draft.themeColor)} />
+            <p className="ic-help">Chats: your messages, buttons and links.</p>
+          </div>
+          <div>
+            <p className="ic-label">Home background</p>
+            <ColorPicker value={draft.homeColor || ''} allowEmpty="Same as primary" disabled={!isAdmin} onChange={v => setA('homeColor', v)} />
+            <p className="ic-help">The top of the home screen, e.g. black with a yellow primary colour (website, iOS and Android).</p>
           </div>
           {draft.colorScheme && draft.colorScheme !== 'light' && (
             <div>

@@ -154,11 +154,11 @@ struct HomeView: View {
                     Spacer()
                     let people = store.workspace?.headerAvatars ?? store.workspace?.onlineAgents ?? []
                     HStack(spacing: -8) {
-                        ForEach(people.prefix(3)) { p in Avatar(name: p.name, url: store.api.absolute(p.avatar), size: 32, tint: .white) }
+                        ForEach(people.prefix(3)) { p in Avatar(name: p.name, url: store.api.absolute(p.avatar), size: 32, tint: theme.onHome) }
                     }
                     Button(action: close) {
-                        Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).background(.white.opacity(0.22), in: Circle())
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(theme.onHome)
+                            .frame(width: 44, height: 44).background(theme.onHome.opacity(0.22), in: Circle())
                     }
                     .accessibilityLabel("Close")
                 }
@@ -171,7 +171,7 @@ struct HomeView: View {
                     Text(subheading)
                 }
                 .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(theme.onHome)
                 .padding(.horizontal, 24)
                 .padding(.top, 36)
                 .padding(.bottom, 12)
@@ -252,7 +252,7 @@ struct HomeView: View {
         }
         // Brand colour at the top, fading into the page
         .background(alignment: .top) {
-            LinearGradient(stops: [.init(color: theme.accent, location: 0), .init(color: theme.accent, location: 0.55),
+            LinearGradient(stops: [.init(color: theme.home, location: 0), .init(color: theme.home, location: 0.55),
                                    .init(color: Color(uiColor: .systemBackground), location: 1)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 460)
                 .ignoresSafeArea(edges: .top)

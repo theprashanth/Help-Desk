@@ -44,6 +44,11 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
     else if (typeof input.themeColorDark !== 'string' || !HEX.test(input.themeColorDark)) return 'themeColorDark must be a hex color like #1E293B';
     else next.themeColorDark = input.themeColorDark;
   }
+  if (input.homeColor !== undefined) {
+    if (input.homeColor === '' || input.homeColor === null) delete next.homeColor;
+    else if (typeof input.homeColor !== 'string' || !HEX.test(input.homeColor)) return 'homeColor must be a hex color like #000000';
+    else next.homeColor = input.homeColor;
+  }
   if (input.headerGradient !== undefined) {
     const g = input.headerGradient || {};
     if (g.to !== undefined && g.to !== '' && (typeof g.to !== 'string' || !HEX.test(g.to))) return 'The gradient colour must be a hex color like #1E293B';

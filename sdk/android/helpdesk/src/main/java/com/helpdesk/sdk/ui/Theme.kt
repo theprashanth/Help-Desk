@@ -45,6 +45,10 @@ internal fun parseColor(hex: String?): Color {
 /** Colours and texts from Settings › Messenger (and the brand, when there is one). */
 internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     val accent = parseColor(ws?.messenger?.themeColor)
+    /** Home screen background (Settings › Messenger › Home background), else the brand colour */
+    val home = parseColor(ws?.messenger?.homeColor ?: ws?.messenger?.themeColor)
+    /** Dark text on a light home background, white otherwise */
+    val onHome = if (0.299f * home.red + 0.587f * home.green + 0.114f * home.blue > 0.7f) Color(0xFF1A1A1A) else Color.White
     val brandName = ws?.messenger?.brandName ?: ws?.name ?: "Support"
     val welcome = ws?.messenger?.welcome ?: "Ask us anything, or share your feedback."
     // Under the name in the chat header: away, else the reply time (if shown), else your own text (Availability greeting)

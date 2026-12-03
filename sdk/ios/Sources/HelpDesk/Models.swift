@@ -85,6 +85,7 @@ public struct HDTeammate: Codable, Hashable, Sendable, Identifiable {
 public struct HDLook: Codable, Hashable, Sendable {
     public let brandName: String?
     public let themeColor: String?
+    public let homeColor: String?
     public let greeting: String?
     public let welcome: String?
     public let logoUrl: String?
