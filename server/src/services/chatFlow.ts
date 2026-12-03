@@ -10,6 +10,12 @@ const agent = (label: string, text = ''): ChatFlowOption => ({ id: id(), label, 
 const SUB_PROMPT = (title: string) => `${title}\n\nWhat specific issue are you facing? I’ll help you get it sorted in just a few minutes!`;
 const CONTACT = '\n\nNeed help? Contact support - we’re here!';
 
+/** For people whose details we already have (the details form is skipped). */
+export const DEFAULT_KNOWN_WELCOME = 'Hey {name} 👋 Welcome back!';
+export const DEFAULT_KNOWN_MENU = 'How can we help you today? Please select your issue type below.';
+export const knownWelcomeOf = (f: ChatFlow) => f.knownWelcome?.trim() || DEFAULT_KNOWN_WELCOME;
+export const knownMenuOf = (f: ChatFlow) => f.knownMenuPrompt?.trim() || DEFAULT_KNOWN_MENU;
+
 export function defaultChatFlow(): ChatFlow {
   return {
     enabled: false,
@@ -25,6 +31,8 @@ export function defaultChatFlow(): ChatFlow {
     defaultCountry: 'IN',
     detailsPlaceholder: 'Enter details in the input field',
     menuPrompt: 'Thanks, {name}!\nHow can we help you today? Please select an option below.',
+    knownWelcome: DEFAULT_KNOWN_WELCOME,
+    knownMenuPrompt: DEFAULT_KNOWN_MENU,
     options: [
       menu('My Account Information', SUB_PROMPT('Account Information'), [
         answer('Can\'t log in', 'I understand login issues can be frustrating! 😟\n\n**Let\'s fix this quickly:**\n\n✅ **Quick Checks:**\n1. Correct email/mobile number? (double-check for typos)\n2. Country selected correctly on login screen?\n3. Using a VPN? (disable it and try again)\n4. Internet working? (test with another app)\n\n✅ **OTP Not Received?**\n1. Check email spam/promotions folder (for email OTP)\n2. Check SMS inbox (for mobile OTP)\n3. Tap "Resend OTP"\n4. Try a different network (WiFi to mobile data, or vice versa)\n\n✅ **App Users:**\n1. Update app to latest version (App Store/Play Store)\n2. Restart app completely\n3. If still stuck: Uninstall → Restart phone → Reinstall app\n\n✅ **TV Users:**\n1. Update TV app to latest version (IMPORTANT!)\n2. Unplug TV for 30 seconds → plug back in\n3. Try logging in again\n\n✅ **Still Not Working?**\n**Contact support with:**\n- Device type (iPhone/Android/TV model)\n- Error message (screenshot)\n- Which login method you\'re using (Email OTP or Mobile OTP)\n\nWe\'re here to help!'),
@@ -204,6 +212,8 @@ export function validateChatFlow(input: any): ChatFlow {
     defaultCountry: typeof input.defaultCountry === 'string' && /^[A-Z]{2}$/.test(input.defaultCountry) ? input.defaultCountry : 'IN',
     detailsPlaceholder: str(input.detailsPlaceholder ?? '', 'Placeholder while answering', LIMITS.short, true),
     menuPrompt: str(input.menuPrompt, 'Main menu message', LIMITS.text),
+    knownWelcome: str(input.knownWelcome ?? '', 'Welcome for people we know', LIMITS.text, true),
+    knownMenuPrompt: str(input.knownMenuPrompt ?? '', 'Menu message for people we know', LIMITS.text, true),
     options: options.map((o: any, i: number) => option(o, 1, `Main menu option ${i + 1}`)),
     askResolved: bool(input.askResolved, 'askResolved'),
     resolvedQuestion: str(input.resolvedQuestion, '"Did this solve" question', LIMITS.short),

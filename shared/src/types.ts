@@ -707,6 +707,9 @@ export interface ChatFlow {
   defaultCountry: string;     // ISO code for the phone picker, e.g. "IN"
   detailsPlaceholder: string; // composer text while answering ("Enter details in the input field")
   menuPrompt: string;         // "Thanks, {name}! How can we help you today? Please select an option below."
+  /** People whose details we already have (the form is skipped): greet them instead of thanking them. Unset = defaults. */
+  knownWelcome?: string;      // "Hey {name} 👋 Welcome back!"
+  knownMenuPrompt?: string;   // "How can we help you today? Please select your issue type below." (also after Back)
   options: ChatFlowOption[];  // main categories
   askResolved: boolean;       // after an answer: "Did this solve your issue?"
   resolvedQuestion: string;

@@ -11,7 +11,7 @@ import { resolveCustomerId } from '../services/customerIdentity';
 import { verifyUserHash } from '../services/messenger';
 import { toCustomerView } from '../services/conversationView';
 import {
-  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, validPhone, validEmail,
+  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, validPhone, validEmail, knownWelcomeOf, knownMenuOf,
 } from '../services/chatFlow';
 import { ChatFlow, ChatFlowOptionActions, Conversation, ConversationBotState, Message } from '../../../shared/src/types';
 import { teamsRepo, pickFromTeam } from '../services/teams';
@@ -191,13 +191,21 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
 
     // Opened earlier and left at the menu (no option tapped, nothing typed): carry on in that chat instead of
     // starting another, unless they just answered the details form (that belongs in a fresh transcript)
+    // Greeting for this start: people whose details we already have (the form was skipped) are greeted, not
+    // asked for details and thanked
+    const firstName = customer.name !== `Guest #${customerId.slice(-4)}` ? customer.name : '';
+    const known = flow.askDetails && flow.questions.length > 0 && !given.length;
+    const welcome = known ? fillName(knownWelcomeOf(flow), firstName) : flow.welcome;
     if (!given.length) {
       const { isUntouchedFlow } = await import('../services/conversationView');
       const dayAgo = Date.now() - 24 * 3600_000;
       const earlier = (await convRepo.findAll())
         .filter(c => c.customer.id === customerId && isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      if (earlier) return res.status(200).json(toCustomerView(earlier));
+      // Only one that opens with today's greeting (not an older text, e.g. before the greeting was changed)
+      const opens = earlier && (await RepositoryFactory.getMessageRepository().findByConversationId(earlier.id))
+        .find(m => m.sender?.type !== 'system')?.content === welcome;
+      if (earlier && opens) return res.status(200).json(toCustomerView(earlier));
     }
     const conv = await convRepo.create({
       customer, status: 'resolved', priority: 'none', category: 'general',
@@ -205,13 +213,13 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
       ...(brandForRequest(ws, req) ? { brandId: brandForRequest(ws, req)!.id } : {}),
     });
 
-    // Transcript: welcome, each question + answer, then the main menu
-    await say(conv.id, flow, flow.welcome, false);
+    // Transcript: welcome (or the greeting above), each question + answer, then the main menu
+    await say(conv.id, flow, welcome, false);
     for (const g of given) {
       await say(conv.id, flow, g.label, false);
       await customerSays(conv, g.value ?? 'Skipped', false, { field: true });
     }
-    await say(conv.id, flow, fillName(flow.menuPrompt, customer.name !== `Guest #${customerId.slice(-4)}` ? customer.name : ''), false);
+    await say(conv.id, flow, known ? fillName(knownMenuOf(flow), firstName) : fillName(flow.menuPrompt, firstName), false);
     await recordEvent(conv.id, 'status', `${flow.botName} (chat flow) started this conversation`, undefined, { bot: true });
 
     const fresh = (await convRepo.findById(conv.id)) || conv;
@@ -378,7 +386,8 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
       }
       case 'back':
         if (!flow.showBack) return res.status(400).json({ error: 'Not available' });
-        await toMenu(flow.backLabel, [fillName(flow.menuPrompt, conv.customer.name)]);
+        // Back to the main menu: not "Thanks, {name}!" again
+        await toMenu(flow.backLabel, [fillName(knownMenuOf(flow), conv.customer.name)]);
         break;
       case 'restart':
         if (!flow.showRestart) return res.status(400).json({ error: 'Not available' });
