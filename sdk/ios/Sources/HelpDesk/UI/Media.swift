@@ -19,7 +19,14 @@ final class ImageLoader {
         if let hit = cached(url) { return hit }
         if let running = inFlight[url] { return await running.value }
         let task = Task<UIImage?, Never> {
-            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            let file = Self.diskFile(url)
+            if let (data, response) = try? await URLSession.shared.data(from: url),
+               ((response as? HTTPURLResponse)?.statusCode ?? 200) < 300 {
+                // Kept on disk too, so logos and photos still show when the server can't be reached
+                if let file { Task.detached(priority: .utility) { try? data.write(to: file, options: .atomic) } }
+                return await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
+            }
+            guard let file, let data = try? Data(contentsOf: file) else { return nil }
             return await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
         }
         inFlight[url] = task
@@ -27,6 +34,17 @@ final class ImageLoader {
         inFlight[url] = nil
         if let image { cache.setObject(image, forKey: url as NSURL) }
         return image
+    }
+
+    /// Where a downloaded picture is kept on disk (Caches/HelpDesk/images), by a hash of its address.
+    nonisolated static func diskFile(_ url: URL) -> URL? {
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("HelpDesk/images", isDirectory: true) else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // FNV-1a: stable across launches (Swift's hashValue isn't)
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in url.absoluteString.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return dir.appendingPathComponent(String(h, radix: 16))
     }
 
     /// Every frame of an animated GIF (with its timing), or the still picture.
@@ -268,5 +286,28 @@ struct GifPicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+
+/// A logo or photo from the server, kept on disk (shows offline); `placeholder` until it loads or if it can't.
+struct CachedImage<Placeholder: View>: View {
+    let url: URL
+    var fill = true
+    @ViewBuilder var placeholder: () -> Placeholder
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            if let hit = ImageLoader.shared.cached(url) { image = hit; return }
+            image = await ImageLoader.shared.load(url)
+        }
     }
 }

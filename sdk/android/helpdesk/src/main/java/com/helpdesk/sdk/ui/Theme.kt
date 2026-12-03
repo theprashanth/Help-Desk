@@ -83,7 +83,7 @@ internal fun Avatar(name: String, url: String?, size: Dp = 32.dp, tint: Color = 
     // filled: a solid circle with a white letter (chat bubbles), instead of a pale tint
     Box(Modifier.size(size).clip(CircleShape).background(if (filled) tint else tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
         Text(name.take(1).uppercase(), color = if (filled) Color.White else tint, fontSize = (size.value * 0.42f).sp, fontWeight = if (filled) FontWeight.Normal else FontWeight.SemiBold)
-        if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
+        if (url != null) AsyncImage(model = url, contentDescription = null, imageLoader = Images.loader(androidx.compose.ui.platform.LocalContext.current), contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
     }
 }
 

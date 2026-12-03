@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import Network
 
 /// Everything the Messenger shows, kept up to date from the server and live events.
 @MainActor
@@ -13,6 +14,9 @@ final class MessengerStore: ObservableObject {
     /// The first load (workspace and conversations) has finished: until then the screens show skeletons
     @Published private(set) var loaded = false
     @Published private(set) var connected = false
+    /// The server can't be reached (for a few seconds now): screens show "Can't connect right now" with Retry.
+    /// What was cached from the last visit (logo, colours, chats) still shows meanwhile.
+    @Published private(set) var offline = false
     @Published private(set) var unreadCount = 0 {
         didSet { if unreadCount != oldValue { onUnreadCountChange?(unreadCount) } }
     }
@@ -45,6 +49,12 @@ final class MessengerStore: ObservableObject {
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSent: Date = .distantPast
     private var foregroundObserver: NSObjectProtocol?
+    /// Retrying a failed load: the next try, how many tries so far, and when it started failing
+    private var retryTask: Task<Void, Never>?
+    private var offlineTask: Task<Void, Never>?
+    private var failures = 0
+    private var pingPending = false
+    private var pathMonitor: NWPathMonitor?
 
     private var idKey: String { "helpdesk.\(appId).customerId" }
     private var userKey: String { "helpdesk.\(appId).userId" }
@@ -58,16 +68,102 @@ final class MessengerStore: ObservableObject {
         self.api = APIClient(server: server, appId: appId, customerId: id)
         self.customerId = id
         if stored == nil { defaults.set(id, forKey: idKey) }
+        restoreCache()
+    }
+
+    // MARK: - Offline cache
+
+    /// The last workspace, chats and their latest messages, so the Messenger still shows them without a connection.
+    private struct Snapshot: Codable {
+        var customerId: String
+        var workspace: HDWorkspace?
+        var conversations: [HDConversation]
+        var knownIssues: [HDKnownIssue]
+        var messages: [String: [HDMessage]]
+    }
+
+    private var cacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("HelpDesk", isDirectory: true)
+            .appendingPathComponent("messenger-\(appId.filter { $0.isLetter || $0.isNumber }).json")
+    }
+
+    private func restoreCache() {
+        guard let url = cacheURL, let data = try? Data(contentsOf: url),
+              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+        workspace = snap.workspace
+        knownIssues = snap.knownIssues
+        // Chats belong to one person: only theirs
+        if snap.customerId == customerId {
+            conversations = snap.conversations
+            messages = snap.messages
+            recountUnread()
+        }
+        loaded = workspace != nil
+    }
+
+    private func saveCache() {
+        guard let url = cacheURL, workspace != nil else { return }
+        // Messages of the latest few chats only (the home's Recent message and what was opened last)
+        let keep = Set(conversations.prefix(10).map(\.id))
+        let snap = Snapshot(customerId: customerId, workspace: workspace, conversations: conversations,
+                            knownIssues: knownIssues, messages: messages.filter { keep.contains($0.key) })
+        guard let data = try? JSONEncoder().encode(snap) else { return }
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    // MARK: - Retry
+
+    /// A load failed: try again after 2, 4, 8, 16, then every 30 seconds; after 3 seconds say so on screen.
+    private func loadFailed(ping: Bool) {
+        if ping { pingPending = true }
+        failures += 1
+        if offlineTask == nil && !offline {
+            offlineTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.offline = true
+                self.offlineTask = nil
+            }
+        }
+        guard retryTask == nil else { return }
+        let delay = min(30.0, pow(2.0, Double(min(failures, 5))))
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            await self.refresh(ping: self.pingPending)
+        }
+    }
+
+    private func loadSucceeded() {
+        failures = 0
+        retryTask?.cancel(); retryTask = nil
+        offlineTask?.cancel(); offlineTask = nil
+        offline = false
+    }
+
+    /// Try again now (the Retry button, the app coming back, the network or live connection returning).
+    func retryNow() {
+        guard failures > 0 || offline else { return }
+        retryTask?.cancel(); retryTask = nil
+        Task { await refresh(ping: pingPending) }
     }
 
     // MARK: - Lifecycle
 
     func boot() {
         realtime = Realtime(server: api.server, onConnect: { [weak self] in
-            Task { @MainActor in self?.joinRoom() }
+            // Connected again after the server was down: load what was missed
+            Task { @MainActor in self?.joinRoom(); self?.retryNow() }
         }, onEvent: { [weak self] name, payload, raw in
             Task { @MainActor in self?.handle(event: name, payload: payload, raw: raw) }
         })
+        // Dropped: check the server now, so "Can't connect" shows (and retries start) while the Messenger is open
+        realtime?.onDisconnect = { [weak self] in Task { @MainActor in await self?.refresh() } }
         realtime?.start()
         Task { await refresh(ping: true) }
         // Back from the background: catch up on replies (the unread count) and proactive messages
@@ -77,6 +173,14 @@ final class MessengerStore: ObservableObject {
                 await self?.checkOutbound()
             }
         }
+        // The network came back: don't wait for the next retry
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in self?.retryNow() }
+        }
+        monitor.start(queue: DispatchQueue(label: "helpdesk.network"))
+        pathMonitor = monitor
     }
 
     func shutdown() {
@@ -84,6 +188,9 @@ final class MessengerStore: ObservableObject {
         realtime = nil
         if let o = foregroundObserver { NotificationCenter.default.removeObserver(o) }
         foregroundObserver = nil
+        pathMonitor?.cancel(); pathMonitor = nil
+        retryTask?.cancel(); retryTask = nil
+        offlineTask?.cancel(); offlineTask = nil
     }
 
     func login(_ user: HelpDeskUser?) {
@@ -106,6 +213,7 @@ final class MessengerStore: ObservableObject {
         typing = [:]
         outboundChat = nil; outboundBanner = nil; carousel = nil; pendingOutbound = nil
         recountUnread()
+        saveCache()
         joinRoom()
         Task { await refresh(ping: true) }
     }
@@ -136,7 +244,7 @@ final class MessengerStore: ObservableObject {
     }
 
     func refresh(ping: Bool = false) async {
-        if ping { await sendPing() }
+        if ping { pingPending = !(await sendPing()) }
         Task { await loadLocation() }
         async let ws: HDWorkspace? = try? api.get("/api/workspace/public")
         async let convs: [HDConversation]? = try? api.get("/api/messenger/conversations")
@@ -149,13 +257,17 @@ final class MessengerStore: ObservableObject {
                 if w.messenger?.autoLanguage == true { await localizer.load(api: api) }
             }
         }
-        if let c = await convs { conversations = c; recountUnread() }
+        let w = await ws, c = await convs
+        if let c { conversations = c; recountUnread() }
         if let k = await issues { knownIssues = k }
+        // Nothing came back: the server is down or unreachable; keep what's on screen and try again
+        if w == nil || c == nil { loadFailed(ping: ping) } else { loadSucceeded() }
         // The header and greeting show as soon as the workspace is in; the cards wait for this
         if workspace != nil && !loaded { loaded = true }
         if let t = await types { ticketTypes = t }
         // The home screen's "Recent message" shows who wrote last: have that conversation's messages
-        if let latest = conversations.first, messages[latest.id] == nil { await loadMessages(latest.id) }
+        if !offline, let latest = conversations.first, messages[latest.id] == nil { await loadMessages(latest.id) }
+        saveCache()
         if ping {
             await registerPushToken()
             await checkOutbound()
@@ -190,15 +302,16 @@ final class MessengerStore: ObservableObject {
         }
     }
 
-    private func sendPing() async {
+    @discardableResult
+    private func sendPing() async -> Bool {
         let body = Ping(host: DeviceInfo.appHost, kind: "mobile", platform: "ios", customerId: customerId,
                         userId: user?.userId, userHash: user?.userHash, name: user?.name, email: user?.email, phone: user?.phone,
                         device: DeviceInfo.current, attributes: pendingAttributes.isEmpty ? nil : pendingAttributes)
         let sent = pendingAttributes
-        guard let result: HDPingResult = try? await api.post("/api/messenger/ping", body) else { return }
+        guard let result: HDPingResult = try? await api.post("/api/messenger/ping", body) else { return false }
         // Sent: drop them, unless they changed while the ping was on its way
         if !sent.isEmpty && pendingAttributes == sent { pendingAttributes = [:] }
-        if result.allowed == false { blocked = true; return }
+        if result.allowed == false { blocked = true; return true }
         blocked = false
         if result.identity == "rejected" {
             print("[HelpDesk] Identity verification failed (missing or wrong userHash). Continuing as an anonymous visitor.")
@@ -209,6 +322,7 @@ final class MessengerStore: ObservableObject {
             defaults.set(canonical, forKey: idKey)
             joinRoom()
         }
+        return true
     }
 
     private func joinRoom() {

@@ -1684,7 +1684,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
                       )}
                       {row.key === 'lastSeen' && (
                         <label className="block mt-2 text-[13px] text-ink">
-                          When the customer is waiting for a reply and the teammate has been offline for
+                          When the teammate has been offline for
                           <select
                             className="ic-input inline-block w-auto mx-1.5 py-1"
                             value={draft.chatHeader?.lastSeen?.handBack ?? (effectiveHeader as any)?.lastSeen?.handBack ?? 30}

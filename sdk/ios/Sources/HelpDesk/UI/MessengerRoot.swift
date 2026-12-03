@@ -151,7 +151,7 @@ struct HomeView: View {
                 // Logo · teammates · close
                 HStack {
                     if let logo = store.api.absolute(store.workspace?.messenger?.logoUrl) {
-                        AsyncImage(url: logo) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(height: 32)
+                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 32)
                     }
                     Spacer()
                     let people = store.workspace?.headerAvatars ?? store.workspace?.onlineAgents ?? []
@@ -169,7 +169,10 @@ struct HomeView: View {
                 .padding(.trailing, 16)
                 .padding(.top, 30)
 
-                if store.workspace == nil {
+                if store.workspace == nil && store.offline {
+                    // Never loaded and the server can't be reached: say so instead of loading forever
+                    OfflineNotice(store: store).padding(.horizontal, 16).padding(.top, 40)
+                } else if store.workspace == nil {
                     // Still loading (a slow connection or server): placeholder lines for the greeting
                     VStack(alignment: .leading, spacing: 12) {
                         SkeletonBar(width: 170, height: 28, color: theme.onHome.opacity(0.25))
@@ -190,6 +193,8 @@ struct HomeView: View {
 
                 if store.blocked {
                     Text("The Messenger isn’t available in this app.").foregroundStyle(.secondary).padding()
+                } else if !store.loaded && store.offline {
+                    EmptyView()
                 } else if !store.loaded {
                     // Skeleton of the cards below, until the first load finishes
                     VStack(alignment: .leading, spacing: 12) {
@@ -209,6 +214,8 @@ struct HomeView: View {
                     .modifier(Pulse())
                 } else {
                   VStack(alignment: .leading, spacing: 12) {
+                    // Showing what was saved last time: say the connection is down
+                    if store.offline { OfflineNotice(store: store, compact: true).padding(.horizontal, 16) }
                     // Messages · Tickets · Help
                     card {
                         VStack(spacing: 0) {
@@ -299,7 +306,9 @@ struct HomeView: View {
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         content()
             .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
-            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+            // A clear shadow and a hairline edge, so white cards stand out on the pale page below the header
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
             .padding(.horizontal, 16)
     }
 
@@ -353,7 +362,9 @@ struct ConversationListView: View {
         let theme = Theme(store.workspace, l)
         let list = store.conversations.filter { !$0.isTicket && !$0.isUntouchedFlow }
         Group {
-            if !store.loaded {
+            if !store.loaded && store.offline {
+                OfflineNotice(store: store).padding(16).frame(maxHeight: .infinity, alignment: .top)
+            } else if !store.loaded {
                 // Skeleton rows until the first load finishes
                 VStack(spacing: 22) {
                     ForEach(0..<4, id: \.self) { _ in
@@ -547,6 +558,42 @@ struct SendArrow: Shape {
 }
 
 // MARK: - Loading
+
+/// "Can't connect right now" with a Try again button: the server can't be reached (the store keeps retrying too).
+struct OfflineNotice: View {
+    @ObservedObject var store: MessengerStore
+    /// One line over cached content, instead of the full card
+    var compact = false
+    @State private var trying = false
+
+    var body: some View {
+        let l = store.localizer
+        HStack(alignment: compact ? .center : .top, spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.system(size: compact ? 17 : 20)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(l.t("cantConnect")).font(.system(size: 16, weight: .semibold)).foregroundStyle(.primary)
+                if !compact { Text(l.t("cantConnectHint")).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 8)
+            Button {
+                trying = true
+                store.retryNow()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { trying = false }
+            } label: {
+                Group { if trying { ProgressView() } else { Text(l.t("retry")).font(.system(size: 15, weight: .semibold)) } }
+                    .frame(minWidth: 64, minHeight: 34)
+                    .padding(.horizontal, 6)
+                    .background(Color.secondary.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.06), radius: 10, y: 2)
+    }
+}
 
 /// A grey placeholder line, for skeleton screens.
 struct SkeletonBar: View {

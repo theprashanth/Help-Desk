@@ -33,6 +33,8 @@ internal class Realtime(
     @Volatile private var socket: WebSocket? = null
     @Volatile private var stopped = true
     private var attempt = 0
+    /** The live connection dropped (called once per drop, not on every reconnect attempt) */
+    @Volatile var onDisconnect: (() -> Unit)? = null
 
     fun start() {
         if (!stopped) return
@@ -87,6 +89,7 @@ internal class Realtime(
         if (stopped || ws !== socket) return
         socket = null
         attempt++
+        if (attempt == 1) onDisconnect?.invoke()
         val delayMs = (min(30.0, 2.0.pow(min(attempt, 5)) * 0.5) * 1000).toLong()
         scheduler.schedule({ if (!stopped && socket == null) open() }, delayMs, TimeUnit.MILLISECONDS)
     }

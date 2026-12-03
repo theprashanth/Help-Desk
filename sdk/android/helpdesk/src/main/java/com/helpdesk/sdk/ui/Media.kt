@@ -54,6 +54,13 @@ internal object Images {
     fun loader(context: Context): ImageLoader = loader ?: synchronized(this) {
         loader ?: ImageLoader.Builder(context.applicationContext)
             .components { if (Build.VERSION.SDK_INT >= 28) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory()) }
+            // Kept on disk, so logos and photos still show when the server can't be reached
+            .diskCache {
+                coil3.disk.DiskCache.Builder()
+                    .directory(okio.Path.Companion.run { java.io.File(context.applicationContext.cacheDir, "helpdesk/images").toOkioPath() })
+                    .maxSizeBytes(50L * 1024 * 1024)
+                    .build()
+            }
             .build().also { loader = it }
     }
 }

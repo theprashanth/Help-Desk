@@ -9,6 +9,8 @@ final class Realtime: NSObject, @unchecked Sendable, URLSessionWebSocketDelegate
     private let url: URL
     private let onEvent: Handler
     private let onConnect: @Sendable () -> Void
+    /// The live connection dropped (called once per drop, not on every reconnect attempt)
+    var onDisconnect: (@Sendable () -> Void)?
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
     private var stopped = true
@@ -104,6 +106,7 @@ final class Realtime: NSObject, @unchecked Sendable, URLSessionWebSocketDelegate
         session?.invalidateAndCancel()
         session = nil
         attempt += 1
+        if attempt == 1 { onDisconnect?() }
         let delay = min(30.0, pow(2.0, Double(min(attempt, 5))) * 0.5)
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, !self.stopped, self.task == nil else { return }
