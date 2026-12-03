@@ -275,7 +275,15 @@ export async function myConversations(req: AuthenticatedRequest, res: Response) 
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, 100)
       .map(toCustomerView);
-    return res.json(list);
+    // Whether a teammate has answered (the app's "Recent message" shows the latest such chat, even when closed)
+    const messages = RepositoryFactory.getMessageRepository();
+    const out = await Promise.all(list.map(async c => {
+      const ms = await messages.findByConversationId(c.id).catch(() => []);
+      const teammateReplied = ms.some((m: any) => m.sender?.type === 'agent' && !m.isInternalNote && m.sender.id !== 'bot' && m.sender.id !== 'ai-agent'
+        && !['bot', 'auto_reply', 'bot_choice'].includes(m.metadata?.type));
+      return { ...c, teammateReplied };
+    }));
+    return res.json(out);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

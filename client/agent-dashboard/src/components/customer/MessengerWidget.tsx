@@ -773,7 +773,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const chatHeader: { name: string; face?: { name: string; avatar?: string }; line: string; live: boolean } = (() => {
     const flow = availability?.chatFlow;
     if (inFlowChat && flow) { const l = chLine('bot'); return { name: flow.botName, line: l.show ? l.text : '', live: !isAway }; }
-    if (convClosed) { const l = chLine('closed'); return { name: helper?.name || look.brandName, face: helper, line: l.show ? l.text || t('headerClosed') : '', live: false }; }
+    if (convClosed) { const l = chLine('closed'); return { name: look.brandName, line: l.show ? l.text || t('headerClosed') : '', live: false }; }
     if (helper) {
       if (helperOnline) { const l = chLine('active'); return { name: helper.name, face: helper, line: l.show ? l.text || t('headerActive') : '', live: true }; }
       // The customer is waiting and the teammate left long ago: your company and line 4/5 (Chat header › 3)

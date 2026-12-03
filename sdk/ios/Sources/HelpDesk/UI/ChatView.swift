@@ -100,7 +100,8 @@ struct ChatView: View {
             // Settings › Messenger › Chat header: the bot, the teammate who replied last, or your logo and company name
             let closed = conversation?.status == "resolved" || conversation?.status == "closed"
             let botChat = conversation.map(\.botActive) ?? (store.workspace?.liveFlow != nil)
-            let person = botChat || (!closed && handedBack) ? nil : helper
+            // Closed: your company, not the teammate
+            let person = botChat || closed || handedBack ? nil : helper
             ZStack(alignment: .bottomTrailing) {
                 if let person {
                     Avatar(name: person.name, url: store.api.absolute(person.avatar), size: 36, tint: Theme.avatarFill, filled: true)
