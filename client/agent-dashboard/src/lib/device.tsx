@@ -49,7 +49,9 @@ export function getDeviceInfo(metadata: Meta, session: Session): DeviceInfo {
   const platform: DeviceInfo['platform'] =
     fresh && (declared === 'ios' || declared === 'android') ? declared : platformFromOs(os);
   // The iOS and Android SDKs send channel "app" (older SDK builds sent "ios" / "android")
-  const channel: DeviceInfo['channel'] = fresh && ['app', 'ios', 'android'].includes(metadata?.channel || '') ? 'app' : 'browser';
+  // Messages without their own channel (e.g. a tapped chat-flow button) fall back to the session: only the
+  // apps put a phone model there
+  const channel: DeviceInfo['channel'] = (fresh ? ['app', 'ios', 'android'].includes(metadata?.channel || '') : !!session?.device && platform !== 'web') ? 'app' : 'browser';
   // Inside an app "currentPage" is the app's name, not a web page
   const appName = channel === 'app' ? metadata?.appName || (session?.currentPage && !/^https?:/.test(session.currentPage) ? session.currentPage : undefined) : undefined;
   const sourceUrl = channel === 'app' ? undefined : customerPageUrl(metadata?.sourceUrl) || customerPageUrl(session?.currentPage);
