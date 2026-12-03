@@ -94,12 +94,13 @@ struct RoundButton: View {
 }
 
 /// "New conversation": through the chat flow's details form when it asks anything, otherwise straight to chat.
-@MainActor func newConversationRoute(_ store: MessengerStore) -> Route {
-    if let flow = store.workspace?.liveFlow, flow.askDetails,
-       flow.questions.contains(where: { !["name", "email", "phone"].contains($0.type) || store.knownDetails[$0.type] == nil }) {
-        return .flowIntake
-    }
-    return .chat(nil)
+/// The chat flow's details questions are asked inside the chat (like the website Messenger), not on a form.
+@MainActor func newConversationRoute(_ store: MessengerStore) -> Route { .chat(nil) }
+
+/// Details questions still to ask before the bot's menu: the ones whose answer we don't have yet.
+@MainActor func intakeQuestions(_ store: MessengerStore) -> [HDFlowQuestion] {
+    guard let flow = store.workspace?.liveFlow, flow.askDetails else { return [] }
+    return flow.questions.filter { !["name", "email", "phone"].contains($0.type) || store.knownDetails[$0.type] == nil }
 }
 
 /// Red unread count, e.g. on "Messages".

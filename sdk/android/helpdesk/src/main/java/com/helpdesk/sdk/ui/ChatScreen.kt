@@ -113,6 +113,12 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val context = LocalContext.current
     val pendingOutbound by store.pendingOutbound.collectAsState()
     var showGifs by remember { mutableStateOf(false) }
+    // Chat flow details asked in the chat: answers so far (null = skipped), and the questions still to ask
+    val intake = remember { mutableStateListOf<Pair<com.helpdesk.sdk.HDFlowQuestion, String?>>() }
+    val intakeLeft = remember { mutableStateListOf<com.helpdesk.sdk.HDFlowQuestion>() }
+    var intakeError by remember { mutableStateOf<String?>(null) }
+    val inIntake = conversationId == null && intakeLeft.isNotEmpty()
+    val dial = DIAL_CODES[(flow?.defaultCountry ?: "IN").uppercase()] ?: "91"
     var micError by remember { mutableStateOf<String?>(null) }
 
     // Left without replying: the proactive message isn't carried into the next new conversation
@@ -123,7 +129,11 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         if (id == null) {
             // Chat flow on and nothing to ask: the bot starts the conversation with its menu
             // (not when answering a proactive message: that conversation is with its teammate)
-            if (flow != null && store.pendingOutbound.value == null) runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
+            if (flow != null && store.pendingOutbound.value == null) {
+                val qs = intakeQuestions(store)
+                if (qs.isNotEmpty() && intake.isEmpty()) { intakeLeft.clear(); intakeLeft.addAll(qs) }
+                else runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
+            }
         } else {
             store.loadMessages(id); store.markSeen(id)
         }
@@ -185,8 +195,40 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     }
     val canDictate = remember { speechIntent.resolveActivity(context.packageManager) != null }
 
+    /** An answer to the current details question (null = skipped). After the last one the conversation starts. */
+    fun answerIntake(raw: String?) {
+        val q = intakeLeft.firstOrNull() ?: return
+        var value = raw?.trim()?.ifEmpty { null }
+        if (value == null && q.required) { intakeError = "Please fill this in"; return }
+        if (value != null && q.type == "phone") {
+            var digits = value.replace(Regex("[\\s()-]"), "")
+            // Typed without "+": a local number in the chat flow's default country
+            if (!digits.startsWith("+")) digits = "+" + dial + digits.removePrefix("0")
+            if (!Regex("^\\+[1-9][0-9]{7,14}$").matches(digits)) { intakeError = "Enter a valid mobile number"; return }
+            value = digits
+        }
+        if (value != null && q.type == "email" && !Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$").matches(value)) { intakeError = "Enter a valid email address"; return }
+        intakeError = null; draft = ""
+        intake.add(q to value)
+        intakeLeft.removeAt(0)
+        if (intakeLeft.isNotEmpty()) return
+        val answers = intake.mapNotNull { (qq, a) -> a?.let { qq.id to it } }.toMap()
+        busy = true
+        scope.launch {
+            runCatching { store.startChatFlow(answers) }
+                .onSuccess { conversationId = it.id }
+                .onFailure {
+                    // The server refused an answer: ask from the first question again
+                    intakeError = it.message
+                    intakeLeft.addAll(intake.map { p -> p.first }); intake.clear()
+                }
+            busy = false
+        }
+    }
+
     /** Send the message box, or just [only] (a picked GIF) leaving the typed text where it is. */
     fun send(only: List<HDAttachment>? = null) {
+        if (inIntake && only == null) { answerIntake(draft); return }
         val text = if (only == null) draft.trim() else ""
         val files = only ?: pending.toList()
         if (text.isEmpty() && files.isEmpty()) return
@@ -241,6 +283,15 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             // A tapped proactive message: it opens the conversation; the reply starts it
             val outbound = pendingOutbound
             if (conversationId == null && outbound != null) item { OutboundBubble(outbound, store, theme) }
+            // Chat flow details, asked here before the conversation exists (the server then writes the same transcript)
+            if (conversationId == null && flow != null && (intake.isNotEmpty() || intakeLeft.isNotEmpty())) {
+                flow.welcome?.takeIf { it.isNotBlank() }?.let { w -> item { BotLine(flow.botName, w, theme) } }
+                intake.forEachIndexed { i, (q, a) ->
+                    item(key = "iq$i") { BotLine(flow.botName, q.label, theme) }
+                    item(key = "ia$i") { MineLine(a ?: l.t("skip"), theme) }
+                }
+                intakeLeft.firstOrNull()?.let { q -> item(key = "iq-now") { BotLine(flow.botName, q.label, theme) } }
+            }
             items(messages, key = { it.id }) { m ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (m.id in joinedAt) JoinedLine(m.sender.name, store.api.absolute(m.sender.avatar), theme, l)
@@ -271,6 +322,15 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
+            intakeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+            intakeLeft.firstOrNull()?.takeIf { conversationId == null }?.let { q ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (q.type == "phone" && intakeError == null) Text("Number with country code, or just the number for +$dial",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    if (!q.required) TextButton(onClick = { answerIntake(null) }, enabled = !busy) { Text(l.t("skip")) }
+                }
+            }
             micError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
             if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(6.dp)) {
@@ -281,9 +341,19 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             }
             TextField(
                 value = draft,
-                onValueChange = { draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) } },
+                onValueChange = {
+                    // Answering a details question: Enter sends the answer
+                    if (inIntake && it.contains('\n')) { answerIntake(it.replace("\n", "")); return@TextField }
+                    if (inIntake && intakeError != null) intakeError = null
+                    draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) }
+                },
                 enabled = !botWaiting,
-                placeholder = { Text(if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
+                placeholder = { Text(intakeLeft.firstOrNull()?.placeholder ?: if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = when (intakeLeft.firstOrNull()?.type) {
+                    "phone" -> androidx.compose.ui.text.input.KeyboardType.Phone
+                    "email" -> androidx.compose.ui.text.input.KeyboardType.Email
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                }),
                 maxLines = 5,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
@@ -291,13 +361,13 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (ws?.messengerInputs?.files != false) {
+                if (ws?.messengerInputs?.files != false && !inIntake) {
                     IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !uploading && !botWaiting) {
                         if (uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Icon(PaperclipIcon, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(45f))
                     }
                 }
-                if (ws?.messengerInputs?.gifs == true) {
+                if (ws?.messengerInputs?.gifs == true && !inIntake) {
                     IconButton(onClick = { showGifs = true }, enabled = !botWaiting && !busy) {
                         Text(l.t("gif"), fontSize = 11.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
@@ -317,6 +387,36 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 }
             }
         }
+    }
+}
+
+/** A chat flow line from the bot, drawn like its messages (details questions asked in the chat). */
+@Composable
+private fun BotLine(name: String, text: String, theme: MessengerTheme) {
+    Row(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(name, null, 24.dp, Color(0xFF1A1A1A), filled = true)
+                Spacer(Modifier.width(8.dp))
+                Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(richText(text, theme.accent), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 24.sp)
+        }
+    }
+}
+
+/** The visitor's answer to a details question, drawn like their messages. */
+@Composable
+private fun MineLine(text: String, theme: MessengerTheme) {
+    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Text(text, color = onAccent, fontSize = 17.sp,
+            modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(theme.accent).padding(horizontal = 18.dp, vertical = 14.dp))
     }
 }
 

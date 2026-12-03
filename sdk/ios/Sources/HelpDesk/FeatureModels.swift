@@ -32,6 +32,8 @@ public struct HDChatFlow: Codable, Hashable, Sendable {
     public let enabled: Bool
     public let botName: String
     public let botSubtitle: String?
+    public let welcome: String?            // first message, before the details questions
+    public let defaultCountry: String?     // ISO code for phone numbers typed without "+", e.g. "IN"
     public let askDetails: Bool
     public let questions: [HDFlowQuestion]
     public let options: [HDFlowOption]

@@ -14,6 +14,11 @@ struct ChatView: View {
     @State private var error: String?
     @State private var photo: PhotosPickerItem?
     @State private var showGifs = false
+    /// Chat flow details asked in the chat: the answers so far (nil = skipped), in order.
+    @State private var intake: [(question: HDFlowQuestion, answer: String?)] = []
+    @State private var intakeQuestionsLeft: [HDFlowQuestion] = []
+    @State private var intakeError: String?
+    private var inIntake: Bool { conversationId == nil && !intakeQuestionsLeft.isEmpty }
     /// Until then, pictures that finish loading keep the chat scrolled to the bottom.
     @State private var pinUntil = Date.distantPast
     @StateObject private var dictation = Dictation()
@@ -81,6 +86,17 @@ struct ChatView: View {
                         if conversationId == nil, let outbound = store.pendingOutbound {
                             OutboundBubble(outbound: outbound, api: store.api, brand: theme.brandName)
                         }
+                        // Chat flow details, asked here before the conversation exists (the server then writes the same transcript)
+                        if conversationId == nil, !intake.isEmpty || !intakeQuestionsLeft.isEmpty, let flow = store.workspace?.liveFlow {
+                            if let w = flow.welcome, !w.isEmpty { BotLine(name: flow.botName, text: w, api: store.api) }
+                            ForEach(Array(intake.enumerated()), id: \.offset) { _, step in
+                                BotLine(name: flow.botName, text: step.question.label, api: store.api)
+                                HStack { Spacer(minLength: 48); MineLine(text: step.answer ?? l.t("skip"), accent: theme.accent) }
+                            }
+                            if let q = intakeQuestionsLeft.first {
+                                BotLine(name: flow.botName, text: q.label + (q.required ? "" : ""), api: store.api).id("intake")
+                            }
+                        }
                         ForEach(messages) { m in
                             VStack(spacing: 12) {
                                 if joinedAt.contains(m.id) { JoinedLine(sender: m.sender, api: store.api, accent: theme.accent, l: l) }
@@ -133,6 +149,8 @@ struct ChatView: View {
                 // Chat flow on and nothing to ask: the bot starts the conversation with its menu
                 // (not when answering a proactive message: that conversation is with its teammate)
                 if store.workspace?.liveFlow != nil && store.pendingOutbound == nil {
+                    let qs = intakeQuestions(store)
+                    if !qs.isEmpty && intake.isEmpty { intakeQuestionsLeft = qs; focused = true; return }
                     do { conversationId = try await store.startChatFlow(answers: [:]).id } catch { self.error = error.localizedDescription }
                 } else {
                     focused = true
@@ -161,8 +179,54 @@ struct ChatView: View {
         ? UIColor(red: 0xCA / 255, green: 0xC4 / 255, blue: 0xD0 / 255, alpha: 1)    // Android's onSurfaceVariant, dark
         : UIColor(red: 0x49 / 255, green: 0x45 / 255, blue: 0x4F / 255, alpha: 1) }) // and light
 
+    /// Dialling codes for the chat flow's default country (numbers typed without "+").
+    static let dialCodes: [String: String] = [
+        "IN": "91", "US": "1", "CA": "1", "GB": "44", "AE": "971", "SA": "966", "SG": "65", "MY": "60", "AU": "61",
+        "NZ": "64", "DE": "49", "FR": "33", "ES": "34", "IT": "39", "NL": "31", "IE": "353", "PK": "92", "BD": "880",
+        "LK": "94", "NP": "977", "ID": "62", "PH": "63", "TH": "66", "JP": "81", "KR": "82", "CN": "86", "BR": "55",
+        "MX": "52", "ZA": "27", "NG": "234", "KE": "254", "EG": "20", "QA": "974", "KW": "965", "OM": "968", "BH": "973",
+    ]
+
     private var showMic: Bool { store.workspace?.messengerInputs?.mic != false && Dictation.available }
-    private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true }
+    private var showGifButton: Bool { store.workspace?.messengerInputs?.gifs == true && !inIntake }
+
+    /// An answer to the current details question (nil = skipped). After the last one the conversation starts.
+    private func answerIntake(_ raw: String?) {
+        guard let q = intakeQuestionsLeft.first else { return }
+        var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value?.isEmpty == true { value = nil }
+        if value == nil && q.required { intakeError = "Please fill this in"; return }
+        if let v = value, q.type == "phone" {
+            var digits = v.replacingOccurrences(of: "[\\s()-]", with: "", options: .regularExpression)
+            // Typed without "+": it's a local number in the chat flow's default country
+            if !digits.hasPrefix("+") {
+                let dial = Self.dialCodes[(store.workspace?.liveFlow?.defaultCountry ?? "IN").uppercased()] ?? "91"
+                digits = "+" + dial + (digits.hasPrefix("0") ? String(digits.dropFirst()) : digits)
+            }
+            guard digits.range(of: "^\\+[1-9][0-9]{7,14}$", options: .regularExpression) != nil else {
+                intakeError = "Enter a valid mobile number"; return
+            }
+            value = digits
+        }
+        if let v = value, q.type == "email", v.range(of: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$", options: .regularExpression) == nil {
+            intakeError = "Enter a valid email address"; return
+        }
+        intakeError = nil; draft = ""
+        intake.append((q, value))
+        intakeQuestionsLeft.removeFirst()
+        guard intakeQuestionsLeft.isEmpty else { return }
+        let answers = Dictionary(uniqueKeysWithValues: intake.compactMap { s in s.answer.map { (s.question.id, $0) } })
+        Task {
+            sending = true
+            do { conversationId = try await store.startChatFlow(answers: answers).id }
+            catch {
+                // The server refused an answer: ask from the first question again
+                intakeError = error.localizedDescription
+                intakeQuestionsLeft = intake.map(\.question); intake = []
+            }
+            sending = false
+        }
+    }
 
     private func toggleMic() {
         if !dictation.listening {
@@ -176,6 +240,19 @@ struct ChatView: View {
         VStack(spacing: 6) {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let intakeError {
+                Text(intakeError).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let q = intakeQuestionsLeft.first, conversationId == nil {
+                HStack {
+                    if q.type == "phone" && intakeError == nil {
+                        Text("Number with country code, or just the number for +\(Self.dialCodes[(store.workspace?.liveFlow?.defaultCountry ?? "IN").uppercased()] ?? "91")")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !q.required { Button(l.t("skip")) { answerIntake(nil) }.font(.footnote.weight(.semibold)).disabled(sending) }
+                }
             }
             if dictation.listening || dictation.errorKey != nil {
                 Text(dictation.listening ? l.t("listening") : l.t(dictation.errorKey ?? "micFailed"))
@@ -200,14 +277,21 @@ struct ChatView: View {
             }
             // A rounded box: the text on top, the tools below
             VStack(alignment: .leading, spacing: 4) {
-                TextField(botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("askQuestion"), text: $draft, axis: .vertical)
+                TextField(intakeQuestionsLeft.first.map { $0.placeholder ?? "" } ?? (botWaiting ? (store.workspace?.liveFlow?.menuPlaceholder ?? "") : l.t("askQuestion")), text: $draft, axis: .vertical)
+                    .keyboardType(intakeQuestionsLeft.first?.type == "phone" ? .phonePad : intakeQuestionsLeft.first?.type == "email" ? .emailAddress : .default)
+                    .textInputAutocapitalization(intakeQuestionsLeft.first?.type == "email" ? .never : .sentences)
                     .disabled(botWaiting)
                     .lineLimit(1...5)
                     .focused($focused)
                     .padding(.horizontal, 14).padding(.top, 12)
-                    .onChange(of: draft) { _ in if let id = conversationId, !draft.isEmpty { store.userIsTyping(in: id) } }
+                    .onChange(of: draft) { _ in
+                        if let id = conversationId, !draft.isEmpty { store.userIsTyping(in: id) }
+                        // Answering a details question: Return sends the answer (the box is otherwise multi-line)
+                        if inIntake, draft.contains("\n") { answerIntake(draft.replacingOccurrences(of: "\n", with: "")) }
+                        if inIntake, intakeError != nil, !draft.isEmpty { intakeError = nil }
+                    }
                 HStack {
-                    if store.workspace?.messengerInputs?.files != false {
+                    if store.workspace?.messengerInputs?.files != false && !inIntake {
                         PhotosPicker(selection: $photo, matching: .images) {
                             Image(systemName: uploading ? "hourglass" : "paperclip").font(.system(size: 20)).foregroundStyle(Self.toolGray)
                                 .frame(width: 36, height: 36)
@@ -264,6 +348,7 @@ struct ChatView: View {
 
     /// Send the message box, or just `attachments` (a picked GIF) leaving the typed text where it is.
     private func send(attachments only: [HDAttachment]? = nil) async {
+        if inIntake && only == nil { answerIntake(draft); return }
         let text = only == nil ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let files = only ?? pending
         guard !text.isEmpty || !files.isEmpty else { return }
@@ -379,6 +464,40 @@ struct MessageRow: View {
     /// Replies may use **bold**, _italic_ and links.
     static func rich(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+/// A chat flow line from the bot, drawn like its messages (details questions asked in the chat).
+struct BotLine: View {
+    let name: String
+    let text: String
+    let api: APIClient
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Avatar(name: name, url: nil, size: 24, tint: Color(white: 0.1), filled: true)
+                    Text(name).font(.system(size: 15, weight: .medium))
+                }
+                Text(MessageRow.rich(text)).font(.system(size: 17)).lineSpacing(3)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.955, alpha: 1) }),
+                        in: RoundedRectangle(cornerRadius: 22))
+            Spacer(minLength: 32)
+        }
+    }
+}
+
+/// The visitor's answer to a details question, drawn like their messages.
+struct MineLine: View {
+    let text: String
+    let accent: Color
+    var body: some View {
+        Text(text).font(.system(size: 17))
+            .foregroundStyle(UIColor(accent).isLight ? Color.black : .white)
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(accent, in: RoundedRectangle(cornerRadius: 22))
     }
 }
 

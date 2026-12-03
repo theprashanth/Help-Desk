@@ -130,6 +130,8 @@ data class HDChatFlow(
     val enabled: Boolean = false,
     val botName: String = "",
     val botSubtitle: String? = null,
+    val welcome: String? = null,          // first message, before the details questions
+    val defaultCountry: String? = null,   // ISO code for phone numbers typed without "+", e.g. "IN"
     val askDetails: Boolean = false,
     val questions: List<HDFlowQuestion> = emptyList(),
     val options: List<HDFlowOption> = emptyList(),
