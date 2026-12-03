@@ -86,12 +86,16 @@ internal sealed interface Route {
     data class Article(val id: String) : Route
 }
 
-/** "New conversation": through the chat flow's details form when it asks anything, otherwise straight to chat. */
-internal fun newConversationRoute(store: MessengerStore): Route {
-    val flow = store.workspace.value?.liveFlow
-    val asks = flow?.askDetails == true && flow.questions.any { it.type !in setOf("name", "email", "phone") || store.knownDetails[it.type] == null }
-    return if (asks) Route.FlowIntake else Route.Chat(null)
+/** "New conversation": the chat flow's details questions are asked inside the chat (like the website Messenger). */
+internal fun newConversationRoute(store: MessengerStore): Route = Route.Chat(null)
+
+/** Details questions still to ask before the bot's menu: the ones whose answer we don't have yet. */
+internal fun intakeQuestions(store: MessengerStore): List<com.helpdesk.sdk.HDFlowQuestion> {
+    val flow = store.workspace.value?.liveFlow ?: return emptyList()
+    if (!flow.askDetails) return emptyList()
+    return flow.questions.filter { it.type !in setOf("name", "email", "phone") || store.knownDetails[it.type] == null }
 }
+
 
 @Composable
 internal fun MessengerApp(store: MessengerStore, onClose: () -> Unit) {

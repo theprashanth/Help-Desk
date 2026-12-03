@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
@@ -61,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -113,6 +116,16 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val context = LocalContext.current
     val pendingOutbound by store.pendingOutbound.collectAsState()
     var showGifs by remember { mutableStateOf(false) }
+    // Chat flow details asked in the chat: answers so far (null = skipped), and the questions still to ask
+    val intake = remember { mutableStateListOf<Pair<com.helpdesk.sdk.HDFlowQuestion, String?>>() }
+    val intakeLeft = remember { mutableStateListOf<com.helpdesk.sdk.HDFlowQuestion>() }
+    var intakeError by remember { mutableStateOf<String?>(null) }
+    var cardText by remember { mutableStateOf("") }
+    val inIntake = conversationId == null && intakeLeft.isNotEmpty()
+    // Country for the phone question: the chat flow's default until the visitor picks another
+    var intakeCountry by remember { mutableStateOf<String?>(null) }
+    val phoneCountry = com.helpdesk.sdk.Countries.find(intakeCountry ?: flow?.defaultCountry) ?: com.helpdesk.sdk.Countries.find("IN")!!
+    val dial = phoneCountry.dial
     var micError by remember { mutableStateOf<String?>(null) }
 
     // Left without replying: the proactive message isn't carried into the next new conversation
@@ -123,7 +136,11 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         if (id == null) {
             // Chat flow on and nothing to ask: the bot starts the conversation with its menu
             // (not when answering a proactive message: that conversation is with its teammate)
-            if (flow != null && store.pendingOutbound.value == null) runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
+            if (flow != null && store.pendingOutbound.value == null) {
+                val qs = intakeQuestions(store)
+                if (qs.isNotEmpty() && intake.isEmpty()) { intakeLeft.clear(); intakeLeft.addAll(qs) }
+                else runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
+            }
         } else {
             store.loadMessages(id); store.markSeen(id)
         }
@@ -185,8 +202,40 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     }
     val canDictate = remember { speechIntent.resolveActivity(context.packageManager) != null }
 
+    /** An answer to the current details question (null = skipped). After the last one the conversation starts. */
+    fun answerIntake(raw: String?) {
+        val q = intakeLeft.firstOrNull() ?: return
+        var value = raw?.trim()?.ifEmpty { null }
+        if (value == null && q.required) { intakeError = "Please fill this in"; return }
+        if (value != null && q.type == "phone") {
+            var digits = value.replace(Regex("[\\s()-]"), "")
+            // Typed without "+": a local number in the chat flow's default country
+            if (!digits.startsWith("+")) digits = "+" + dial + digits.removePrefix("0")
+            if (!Regex("^\\+[1-9][0-9]{7,14}$").matches(digits)) { intakeError = "Enter a valid mobile number"; return }
+            value = digits
+        }
+        if (value != null && q.type == "email" && !Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$").matches(value)) { intakeError = "Enter a valid email address"; return }
+        intakeError = null; cardText = ""
+        intake.add(q to value)
+        intakeLeft.removeAt(0)
+        if (intakeLeft.isNotEmpty()) return
+        val answers = intake.mapNotNull { (qq, a) -> a?.let { qq.id to it } }.toMap()
+        busy = true
+        scope.launch {
+            runCatching { store.startChatFlow(answers) }
+                .onSuccess { conversationId = it.id }
+                .onFailure {
+                    // The server refused an answer: ask from the first question again
+                    intakeError = it.message
+                    intakeLeft.addAll(intake.map { p -> p.first }); intake.clear()
+                }
+            busy = false
+        }
+    }
+
     /** Send the message box, or just [only] (a picked GIF) leaving the typed text where it is. */
     fun send(only: List<HDAttachment>? = null) {
+        if (inIntake && only == null) return
         val text = if (only == null) draft.trim() else ""
         val files = only ?: pending.toList()
         if (text.isEmpty() && files.isEmpty()) return
@@ -241,6 +290,21 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             // A tapped proactive message: it opens the conversation; the reply starts it
             val outbound = pendingOutbound
             if (conversationId == null && outbound != null) item { OutboundBubble(outbound, store, theme) }
+            // Chat flow details, asked here before the conversation exists (the server then writes the same transcript)
+            if (conversationId == null && flow != null && (intake.isNotEmpty() || intakeLeft.isNotEmpty())) {
+                flow.welcome?.takeIf { it.isNotBlank() }?.let { w -> item { BotLine(flow.botName, w, theme) } }
+                intake.forEachIndexed { i, (q, a) ->
+                    item(key = "iq$i") { BotLine(flow.botName, q.label, theme) }
+                    item(key = "ia$i") { MineLine(a ?: l.t("skip"), theme) }
+                }
+                // The question being asked: a card with its own box, so it's clear an answer is needed
+                intakeLeft.firstOrNull()?.let { q ->
+                    item(key = "iq-now-${q.id}") {
+                        IntakeCard(q, cardText, { cardText = it; if (intakeError != null) intakeError = null }, intakeError, phoneCountry, { intakeCountry = it }, theme, busy, l,
+                            onContinue = { answerIntake(cardText) }, onSkip = { answerIntake(null) })
+                    }
+                }
+            }
             items(messages, key = { it.id }) { m ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (m.id in joinedAt) JoinedLine(m.sender.name, store.api.absolute(m.sender.avatar), theme, l)
@@ -282,8 +346,9 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             TextField(
                 value = draft,
                 onValueChange = { draft = it; conversationId?.let { id -> if (it.isNotEmpty()) store.userIsTyping(id) } },
-                enabled = !botWaiting,
-                placeholder = { Text(if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
+                // Locked while a details question is open: it's answered in its card above
+                enabled = !botWaiting && !inIntake,
+                placeholder = { Text(if (inIntake) flow?.detailsPlaceholder.orEmpty() else if (botWaiting) flow?.menuPlaceholder.orEmpty() else l.t("askQuestion")) },
                 maxLines = 5,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
@@ -291,19 +356,19 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (ws?.messengerInputs?.files != false) {
+                if (ws?.messengerInputs?.files != false && !inIntake) {
                     IconButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !uploading && !botWaiting) {
                         if (uploading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Icon(PaperclipIcon, "Attach a photo", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(45f))
                     }
                 }
-                if (ws?.messengerInputs?.gifs == true) {
+                if (ws?.messengerInputs?.gifs == true && !inIntake) {
                     IconButton(onClick = { showGifs = true }, enabled = !botWaiting && !busy) {
                         Text(l.t("gif"), fontSize = 11.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     }
                 }
-                if (canDictate && ws?.messengerInputs?.mic != false) {
+                if (canDictate && ws?.messengerInputs?.mic != false && !inIntake) {
                     IconButton(onClick = { micError = null; runCatching { speech.launch(speechIntent) }.onFailure { micError = l.t("micFailed") } }, enabled = !botWaiting) {
                         Icon(MicIcon, l.t("speak"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     }
@@ -317,6 +382,119 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                 }
             }
         }
+    }
+}
+
+/** The details question being asked, as a card in the chat: the question, a box, Continue (and Skip when optional). */
+@Composable
+private fun IntakeCard(
+    q: com.helpdesk.sdk.HDFlowQuestion, text: String, onText: (String) -> Unit, error: String?,
+    country: com.helpdesk.sdk.Countries.Country, onCountry: (String) -> Unit,
+    theme: MessengerTheme, busy: Boolean, l: Localizer, onContinue: () -> Unit, onSkip: () -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    if (picking) CountryPickerSheet(country.code, onPick = { onCountry(it); picking = false }, onDismiss = { picking = false })
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(q.id) { runCatching { focus.requestFocus() } }
+    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(q.label + if (q.required) " *" else "", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = text, onValueChange = onText, singleLine = true,
+            placeholder = { Text(q.placeholder.orEmpty()) },
+            // Country code: the chat flow's default, any country in the world on tap
+            leadingIcon = if (q.type == "phone") ({
+                Row(Modifier.clickable { picking = true }.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(com.helpdesk.sdk.Countries.flag(country.code) + " +" + country.dial, color = MaterialTheme.colorScheme.onSurface)
+                    Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+            }) else null,
+            isError = error != null,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = when (q.type) {
+                    "phone" -> androidx.compose.ui.text.input.KeyboardType.Phone
+                    "email" -> androidx.compose.ui.text.input.KeyboardType.Email
+                    else -> androidx.compose.ui.text.input.KeyboardType.Text
+                },
+                capitalization = if (q.type == "name") androidx.compose.ui.text.input.KeyboardCapitalization.Words else androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onContinue() }),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = theme.accent, focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onContinue, enabled = !busy, shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = onAccent),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text(if (busy) l.t("submitting") else l.t("continue"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            if (!q.required) TextButton(onClick = onSkip, enabled = !busy) { Text(l.t("skip"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Every country with its calling code, searchable by name, code or number. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CountryPickerSheet(selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase().removePrefix("+")
+    val list = if (q.isEmpty()) com.helpdesk.sdk.Countries.all
+        else com.helpdesk.sdk.Countries.all.filter { it.name.lowercase().contains(q) || it.code.lowercase() == q || it.dial.startsWith(q) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("Country code", fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.padding(bottom = 10.dp))
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search country or code") },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            LazyColumn(Modifier.fillMaxWidth().height(520.dp).padding(top = 8.dp)) {
+                items(list, key = { it.code }) { c ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(c.code) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(com.helpdesk.sdk.Countries.flag(c.code), fontSize = 20.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c.name, modifier = Modifier.weight(1f))
+                        Text("+${c.dial}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (c.code == selected) { Spacer(Modifier.width(8.dp)); Text("✓", color = MaterialTheme.colorScheme.primary) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A chat flow line from the bot, drawn like its messages (details questions asked in the chat). */
+@Composable
+private fun BotLine(name: String, text: String, theme: MessengerTheme) {
+    Row(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp))
+                .background(if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFF3F3F3))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(name, null, 24.dp, Color(0xFF1A1A1A), filled = true)
+                Spacer(Modifier.width(8.dp))
+                Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(richText(text, theme.accent), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 24.sp)
+        }
+    }
+}
+
+/** The visitor's answer to a details question, drawn like their messages. */
+@Composable
+private fun MineLine(text: String, theme: MessengerTheme) {
+    val onAccent = if (theme.accent.luminance() > 0.6f) Color.Black else Color.White
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Text(text, color = onAccent, fontSize = 17.sp,
+            modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(theme.accent).padding(horizontal = 18.dp, vertical = 14.dp))
     }
 }
 
