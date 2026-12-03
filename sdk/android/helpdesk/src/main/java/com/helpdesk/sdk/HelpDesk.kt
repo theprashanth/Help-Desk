@@ -44,11 +44,13 @@ object HelpDesk {
     @JvmStatic
     fun setup(context: Context, appId: String, server: String) {
         store?.shutdown()
+        // The screen showing now, so a banner can appear before the person moves to another one
+        val showing = banner?.currentActivity ?: (context as? android.app.Activity)
         banner?.stop()
         val s = MessengerStore(context, appId, server).also { it.boot() }
         store = s
         // New replies while the Messenger is closed show as a card over the app
-        (context.applicationContext as? android.app.Application)?.let { app -> banner = com.helpdesk.sdk.ui.InAppBanner(app, s).also { it.start() } }
+        (context.applicationContext as? android.app.Application)?.let { app -> banner = com.helpdesk.sdk.ui.InAppBanner(app, s).also { it.start(showing) } }
     }
 
     /** Someone signed in to your app: their conversations follow them across devices. */
@@ -87,6 +89,16 @@ object HelpDesk {
     @JvmStatic
     fun logout() { requireSetup()?.logout() }
 
+    internal val inAppVisible = kotlinx.coroutines.flow.MutableStateFlow(true)
+
+    /**
+     * Show or hide in-app messages (a teammate's new reply at the bottom, proactive banners and carousels) over your app.
+     * Visible by default, on every screen. Hide them on screens where they'd get in the way (checkout, a video player…)
+     * and show them again when the person leaves: anything that arrived meanwhile then appears.
+     */
+    @JvmStatic
+    fun setInAppMessageVisibility(visible: Boolean) { inAppVisible.value = visible }
+
     /** Open the Messenger. */
     @JvmStatic
     fun present(context: Context) {
@@ -94,6 +106,19 @@ object HelpDesk {
         context.startActivity(Intent(context, MessengerActivity::class.java).apply {
             if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
+    }
+
+    /**
+     * Open the Messenger straight on a new message, with [message] already typed in the box (the person
+     * can edit it before sending). Like Intercom's presentMessageComposer.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun presentMessageComposer(context: Context, message: String = "") {
+        val s = requireSetup() ?: return
+        s.composerDraft.value = message
+        s.openRequest.value = MessengerStore.NEW_CONVERSATION
+        if (!s.messengerVisible) present(context)
     }
 
     /** Unread replies across this person's conversations. */

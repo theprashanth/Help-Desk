@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
                         Button(onClick = { HelpDesk.present(this@MainActivity) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
                             Text(if (unread > 0) "Open Messenger ($unread unread)" else "Open Messenger")
                         }
+                        OutlinedButton(onClick = { HelpDesk.presentMessageComposer(this@MainActivity, "Hi, I need help with my order") }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+                            Text("New message (prefilled)")
+                        }
                         Text("SDK ${HelpDesk.sdkVersion}", style = MaterialTheme.typography.labelSmall)
                     }
                 }

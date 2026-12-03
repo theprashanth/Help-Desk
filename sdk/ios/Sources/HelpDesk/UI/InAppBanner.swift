@@ -15,6 +15,8 @@ final class InAppBanner {
     private var top: UIWindow?
     private var hideTask: Task<Void, Never>?
     private var bottomIsOutbound = false
+    /// A teammate's reply still waiting to be seen: stays until it's opened or swiped away.
+    private var waitingReply: HDMessage?
     private weak var carouselHost: UIViewController?
     private var bag = Set<AnyCancellable>()
 
@@ -32,11 +34,17 @@ final class InAppBanner {
         store.$messengerVisible.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] visible in
                 guard let self else { return }
-                if visible { self.hide(); self.hideTop() }
+                if visible { self.waitingReply = nil; self.hide(); self.hideTop() } // the reply is seen in the Messenger
                 else {
                     // Let the sheet finish closing first
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.showWaiting() }
                 }
+            }.store(in: &bag)
+        // HelpDesk.setInAppMessageVisibility: hidden on some screens, back when the app shows them again
+        HelpDesk.inAppVisible.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] visible in
+                guard let self else { return }
+                if visible { self.showWaiting() } else { self.hide(); self.hideTop() }
             }.store(in: &bag)
         // Back from the background with nothing new: show what's waiting once the app is active
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).receive(on: DispatchQueue.main)
@@ -47,7 +55,7 @@ final class InAppBanner {
 
     /// Bring back what's still waiting (after the Messenger or a carousel closes).
     private func showWaiting() {
-        if bottom == nil { showOutboundChat(store.outboundChat) }
+        if bottom == nil { if let r = waitingReply { showReply(r) } else { showOutboundChat(store.outboundChat) } }
         if top == nil { showTopBanner(store.outboundBanner) }
         if let c = store.carousel { showCarousel(c) }
     }
@@ -61,32 +69,33 @@ final class InAppBanner {
     private func showReply(_ msg: HDMessage) {
         store.banner = nil
         guard !store.messengerVisible else { return }
+        waitingReply = msg
+        guard HelpDesk.inAppVisible.value else { return }
         let theme = Theme(store.workspace, store.localizer)
         let card = BannerCard(name: msg.sender.name, avatar: msg.sender.avatar, text: msg.content.isEmpty ? "📎" : msg.content,
                               detail: "\(msg.sender.name) • \(timeLabel(msg.date, store.localizer))",
                               api: store.api, accent: theme.accent, showsClose: false,
                               onTap: { [weak self] in
+                                  self?.waitingReply = nil
                                   self?.hide()
                                   self?.store.openRequest = msg.conversationId
                                   HelpDesk.present()
                               },
-                              onDismiss: { [weak self] in self?.hide() })
+                              onDismiss: { [weak self] in
+                                  // Swiped away: a proactive message that was waiting under it comes back
+                                  guard let self else { return }
+                                  self.waitingReply = nil
+                                  self.hide()
+                                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.showOutboundChat(self.store.outboundChat) }
+                              })
         guard presentBottom(card) else { return }
         bottomIsOutbound = false
-        hideTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
-            if !Task.isCancelled {
-                self?.hide()
-                // A proactive message that was waiting under the reply comes back
-                if let self { self.showOutboundChat(self.store.outboundChat) }
-            }
-        }
     }
 
     /// A proactive chat message stays until it's opened or dismissed (no timer).
     private func showOutboundChat(_ chat: HDOutbound?) {
         guard let chat else { if bottomIsOutbound { hide() }; return }
-        guard !store.messengerVisible, bottom == nil || bottomIsOutbound else { return }
+        guard !store.messengerVisible, HelpDesk.inAppVisible.value, waitingReply == nil, bottom == nil || bottomIsOutbound else { return }
         let theme = Theme(store.workspace, store.localizer)
         let name = chat.sender?.name ?? theme.brandName
         let card = BannerCard(name: name, avatar: chat.sender?.avatar, text: chat.body, detail: name,
@@ -139,7 +148,7 @@ final class InAppBanner {
 
     private func showTopBanner(_ banner: HDOutbound?) {
         guard let banner else { hideTop(); return }
-        guard !store.messengerVisible, top == nil, let scene = activeScene else { return }
+        guard !store.messengerVisible, HelpDesk.inAppVisible.value, top == nil, let scene = activeScene else { return }
         let theme = Theme(store.workspace, store.localizer)
         let view = TopBannerView(banner: banner, accent: theme.accent,
                                  onLink: { [weak self] url in
@@ -174,7 +183,7 @@ final class InAppBanner {
     // MARK: Carousel
 
     private func showCarousel(_ carousel: HDOutbound) {
-        guard !store.messengerVisible, carouselHost == nil, activeScene != nil,
+        guard !store.messengerVisible, HelpDesk.inAppVisible.value, carouselHost == nil, activeScene != nil,
               let presenter = HelpDesk.topViewController() else { return }
         let theme = Theme(store.workspace, store.localizer)
         var host: UIViewController?
@@ -216,17 +225,22 @@ private struct BannerCard: View {
             Spacer()
             if shown {
                 Button(action: onTap) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Avatar(name: name, url: api.absolute(avatar), size: 40, tint: accent)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(MessageRow.rich(text))
-                                .font(.body).foregroundStyle(Color(white: 0.07)).lineLimit(3).multilineTextAlignment(.leading)
-                            Text(detail).font(.subheadline).foregroundStyle(Color(white: 0.55))
+                    // Sized like Intercom's (measured on an iPhone 17): 32pt avatar, 15pt text on up to two lines, 14pt grey name and time
+                    HStack(alignment: .top, spacing: 8) {
+                        // Neutral grey with a dark letter (like Intercom), whatever the brand colour
+                        Avatar(name: name, url: api.absolute(avatar), size: 32, tint: Color(white: 0.24))
+                        VStack(alignment: .leading, spacing: 5) {
+                            // One flowing preview: line breaks become spaces, two lines at most
+                            Text(MessageRow.rich(text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                                                    .trimmingCharacters(in: .whitespaces)))
+                                .font(.system(size: 15)).foregroundStyle(Color(white: 0.07)).lineLimit(2).multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true) // wrap onto the second line instead of cutting at one
+                            Text(detail).font(.system(size: 14)).foregroundStyle(Color(white: 0.6))
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(16)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 18))
+                    .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
                     .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
                 }
                 .buttonStyle(.plain)
@@ -273,7 +287,7 @@ private struct TopBannerView: View {
                     Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(fg.opacity(0.7)) }
                         .accessibilityLabel("Dismiss banner")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
                 .background(promo ? accent : Color.white, in: RoundedRectangle(cornerRadius: 14))
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                 .padding(.horizontal, 12)

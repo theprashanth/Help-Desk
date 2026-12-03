@@ -36,6 +36,8 @@ final class MessengerStore: ObservableObject {
     @Published var carousel: HDOutbound?
     /// A proactive chat message the person tapped: the new conversation starts with it.
     @Published var pendingOutbound: HDOutbound?
+    /// Text to put in the message box of the next new conversation (HelpDesk.presentMessageComposer).
+    @Published var composerDraft: String?
     var onUnreadCountChange: ((Int) -> Void)?
     private(set) var user: HelpDeskUser?
     let localizer = Localizer()

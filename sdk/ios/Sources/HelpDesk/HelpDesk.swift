@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -63,6 +64,13 @@ public enum HelpDesk {
     static var store: MessengerStore?
     private static var banner: InAppBanner?
 
+    static let inAppVisible = CurrentValueSubject<Bool, Never>(true)
+
+    /// Show or hide in-app messages (a teammate's new reply at the bottom, proactive banners and carousels) over your app.
+    /// Visible by default, on every screen. Hide them on screens where they'd get in the way (checkout, a video player…)
+    /// and show them again when the person leaves: anything that arrived meanwhile then appears.
+    public static func setInAppMessageVisibility(_ visible: Bool) { inAppVisible.send(visible) }
+
     /// Call once at launch with your App ID (Settings › Messenger › Install) and your help desk's address.
     public static func setup(appId: String, server: URL) {
         store?.shutdown()
@@ -120,6 +128,15 @@ public enum HelpDesk {
     public static func present(from viewController: UIViewController) {
         guard requireSetup() != nil else { return }
         viewController.present(messengerViewController(), animated: true)
+    }
+
+    /// Open the Messenger straight on a new message, with `message` already typed in the box (the person
+    /// can edit it before sending). Like Intercom's presentMessageComposer.
+    public static func presentMessageComposer(_ message: String = "") {
+        guard let store = requireSetup() else { return }
+        store.composerDraft = message
+        store.openRequest = MessengerStore.newConversation
+        if !store.messengerVisible { present() }
     }
 
     /// The Messenger as a view controller, to present or embed yourself.

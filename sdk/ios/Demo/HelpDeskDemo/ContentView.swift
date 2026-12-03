@@ -42,6 +42,7 @@ struct ContentView: View {
                         }
                     }
                     Button { showMessenger = true } label: { Label("Open Messenger (SwiftUI sheet)", systemImage: "rectangle.bottomhalf.inset.filled") }
+                    Button { HelpDesk.presentMessageComposer("Hi, I need help with my order") } label: { Label("New message (prefilled)", systemImage: "square.and.pencil") }
                 }
                 .disabled(!ready)
                 Section { Text("SDK \(HelpDesk.sdkVersion)").font(.footnote).foregroundStyle(.secondary) }
