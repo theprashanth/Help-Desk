@@ -1,5 +1,12 @@
 package com.helpdesk.sdk.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,34 +178,54 @@ internal fun TicketsScreen(store: MessengerStore, theme: MessengerTheme, l: Loca
     val types by store.ticketTypes.collectAsState()
     val convs by store.conversations.collectAsState()
     val tickets = convs.filter { it.isTicket }
-    Column(Modifier.fillMaxSize()) {
+    // Grouped list on a light grey page, as on iOS
+    Column(Modifier.fillMaxSize().background(GroupedBackground)) {
         Bar(l.t("tickets"), onBack = onBack)
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             if (types.isNotEmpty()) {
                 item { SectionTitle(l.t("submitTicket")) }
-                items(types, key = { it.id }) { t ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpen(Route.TicketForm(t)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t.emoji ?: "🎫", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(t.name, fontWeight = FontWeight.Medium)
-                            t.description?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2) }
+                item {
+                    Group {
+                        types.forEachIndexed { i, t ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            Row(Modifier.fillMaxWidth().clickable { onOpen(Route.TicketForm(t)) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(t.emoji ?: "🎫", style = MaterialTheme.typography.titleLarge)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.name)
+                                    t.description?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2) }
+                                }
+                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 20.sp)
+                            }
                         }
-                        Text("›", color = MaterialTheme.colorScheme.outline)
                     }
-                    HorizontalDivider()
                 }
             }
             item { SectionTitle(l.t("yourTickets")) }
-            if (tickets.isEmpty()) item { Text(l.t("noTickets"), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(tickets, key = { it.id }) { c -> ConversationRow(c, theme, l) { onOpen(Route.Chat(c.id)) }; HorizontalDivider() }
+            item {
+                Group {
+                    if (tickets.isEmpty()) Text(l.t("noTickets"), Modifier.padding(horizontal = 16.dp, vertical = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    tickets.forEachIndexed { i, c ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        ConversationRow(c, theme, l) { onOpen(Route.Chat(c.id)) }
+                    }
+                }
+            }
         }
     }
 }
 
+private val GroupedBackground = Color(0xFFF2F2F7)
+
+/** A white rounded block of rows (iOS's inset grouped list). */
+@Composable
+private fun Group(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), content = content)
+}
+
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Color(0xFF8E8E93), modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp))
 }
 
 @Composable

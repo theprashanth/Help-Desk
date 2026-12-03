@@ -72,7 +72,12 @@ struct ChatView: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(helper?.name ?? theme.brandName).font(.headline).lineLimit(1)
-                if helperActive { Text(l.t("active")).font(.subheadline).foregroundStyle(.secondary) }
+                // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
+                // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
+                let closed = conversation?.status == "resolved" || conversation?.status == "closed"
+                let botChat = conversation.map { $0.bot != nil && $0.bot?.state != "handoff" } ?? (store.workspace?.liveFlow != nil)
+                let sub = helperActive ? l.t("active") : closed ? "" : botChat ? (store.workspace?.liveFlow?.botSubtitle ?? "") : theme.greeting
+                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
             RoundButton(systemImage: "xmark", label: "Close", action: close)

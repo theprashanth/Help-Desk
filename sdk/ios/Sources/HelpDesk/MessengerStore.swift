@@ -109,8 +109,33 @@ final class MessengerStore: ObservableObject {
     }
 
     /// Reload everything (on open, and after sign-in changes).
+    /// Sent with each message: from the app (not a browser), on this phone.
+    private var messageMeta: [String: String] {
+        let d = DeviceInfo.current
+        return ["platform": "ios", "channel": "app", "os": d.os, "device": d.model, "appName": DeviceInfo.appName]
+    }
+
+    /// City and country from the IP (as the website Messenger does), for the dashboard's Location.
+    private var locationInfo: [String: String] {
+        (defaults.dictionary(forKey: "helpdesk.geo") as? [String: String]) ?? [:]
+    }
+
+    /// Looks the location up on ipapi.co (like the website Messenger), at most once a day.
+    private func loadLocation() async {
+        if Date().timeIntervalSince1970 < defaults.double(forKey: "helpdesk.geoUntil") { return }
+        guard let url = URL(string: "https://ipapi.co/json/"),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let country = o["country_name"] as? String else { return }
+        var geo = ["country": (o["city"] as? String).map { $0.isEmpty ? country : "\($0), \(country)" } ?? country]
+        if let ip = o["ip"] as? String { geo["ip"] = ip }
+        defaults.set(geo, forKey: "helpdesk.geo")
+        defaults.set(Date().timeIntervalSince1970 + 86_400, forKey: "helpdesk.geoUntil")
+    }
+
     func refresh(ping: Bool = false) async {
         if ping { await sendPing() }
+        Task { await loadLocation() }
         async let ws: HDWorkspace? = try? api.get("/api/workspace/public")
         async let convs: [HDConversation]? = try? api.get("/api/messenger/conversations")
         async let types: [HDTicketType]? = try? api.get("/api/messenger/ticket-types")
@@ -213,9 +238,9 @@ final class MessengerStore: ObservableObject {
             customerId: customerId, externalUserId: user?.userId, userHash: user?.userHash,
             name: user?.name, email: user?.email, phone: user?.phone,
             initialMessage: text, initialAttachments: attachments.isEmpty ? nil : attachments,
-            messageMetadata: ["platform": "ios", "channel": "ios", "os": device.os],
+            messageMetadata: messageMeta,
             session: ["os": device.os, "device": device.model, "currentPage": DeviceInfo.appName,
-                      "timezone": TimeZone.current.identifier],
+                      "timezone": TimeZone.current.identifier].merging(locationInfo) { a, _ in a },
             outboundId: outbound?.id
         )
         let conv: HDConversation = try await api.post("/api/tickets", body)
@@ -239,7 +264,7 @@ final class MessengerStore: ObservableObject {
         let body = NewMessage(conversationId: conversationId,
                               sender: .init(id: customerId, name: user?.name ?? "Visitor"),
                               content: text, attachments: attachments,
-                              metadata: ["platform": "ios", "channel": "ios", "os": DeviceInfo.current.os])
+                              metadata: messageMeta)
         let msg: HDMessage = try await api.post("/api/messages", body)
         append(msg)
     }
@@ -286,7 +311,7 @@ final class MessengerStore: ObservableObject {
         let body = FlowStart(customerId: customerId, externalUserId: user?.userId, userHash: user?.userHash,
                              answers: answers, known: knownDetails,
                              session: ["os": device.os, "device": device.model, "currentPage": DeviceInfo.appName,
-                                       "timezone": TimeZone.current.identifier])
+                                       "timezone": TimeZone.current.identifier].merging(locationInfo) { a, _ in a })
         let conv: HDConversation = try await api.post("/api/chat-flow/start", body)
         rememberDetails(answers)
         upsert(conv)
@@ -340,7 +365,7 @@ final class MessengerStore: ObservableObject {
                              name: user?.name, email: user?.email, phone: user?.phone,
                              ticketTypeId: type.id, title: title, ticketFields: fields,
                              initialMessage: (details?.isEmpty ?? true) ? nil : details,
-                             messageMetadata: ["platform": "ios", "channel": "ios", "os": DeviceInfo.current.os])
+                             messageMetadata: messageMeta)
         let conv: HDConversation = try await api.post("/api/tickets", body)
         upsert(conv)
         await sendPing()

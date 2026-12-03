@@ -47,7 +47,8 @@ internal class MessengerTheme(ws: HDWorkspace?, l: Localizer) {
     val accent = parseColor(ws?.messenger?.themeColor)
     val brandName = ws?.messenger?.brandName ?: ws?.name ?: "Support"
     val welcome = ws?.messenger?.welcome ?: "Ask us anything, or share your feedback."
-    val greeting = if (ws?.isOpenNow == false) l.t("away") else when (ws?.replyTime) {
+    // Under the name in the chat header: away, else the reply time (if shown), else your own text (Availability greeting)
+    val greeting = if (ws?.isOpenNow == false) l.t("away") else when (ws?.replyTime?.takeIf { ws.messenger?.conversation?.showReplyTime != false }) {
         "asap" -> l.t("replyAsap")
         "minutes" -> l.t("replyMinutes")
         "hours" -> l.t("replyHours")

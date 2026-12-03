@@ -58,7 +58,13 @@ export const DeviceHover: React.FC<{ iso: string; device: DeviceInfo; children: 
   };
 
   const platform = `${device.platform === 'ios' ? 'iOS' : device.platform === 'android' ? 'Android' : 'Web'} ${device.channel === 'app' ? 'app' : 'browser'}`;
-  const rows: [string, string][] = [
+  // Inside a mobile app there's no browser: show the phone and the app instead
+  const rows: [string, string][] = device.channel === 'app' ? [
+    ['Platform', platform],
+    ['Device', device.model || 'Unknown'],
+    ['OS', device.os || 'Unknown'],
+    ...(device.appName ? [['App', device.appName] as [string, string]] : []),
+  ] : [
     ['Platform', platform],
     ['Browser', device.browser || 'Unknown'],
     ['OS', device.os || 'Unknown'],

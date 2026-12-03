@@ -10,12 +10,15 @@ export interface DeviceInfo {
   browser?: string;
   os?: string;
   sourceUrl?: string;
+  /** Inside a mobile app: the phone model and the app's name */
+  model?: string;
+  appName?: string;
   /** Human label, e.g. "iOS app", "Safari on iOS 17.2", "Chrome on macOS" */
   label: string;
 }
 
-type Meta = { platform?: string; channel?: string; browser?: string; os?: string; sourceUrl?: string } | undefined;
-type Session = { browser?: string; os?: string; currentPage?: string } | undefined;
+type Meta = { platform?: string; channel?: string; browser?: string; os?: string; sourceUrl?: string; device?: string; appName?: string } | undefined;
+type Session = { browser?: string; os?: string; currentPage?: string; device?: string } | undefined;
 
 const browserKind = (browser?: string): DeviceKind => {
   const b = (browser || '').toLowerCase();
@@ -42,12 +45,17 @@ export function getDeviceInfo(metadata: Meta, session: Session): DeviceInfo {
   const os = (fresh ? metadata?.os : session?.os || metadata?.os)?.replace('OS X', 'macOS')
     .replace(/^macOS (Catalina|Mojave|Big Sur|Monterey)$/, 'macOS').replace(/^Windows 10$/, 'Windows');
   const browser = fresh ? metadata?.browser : session?.browser || metadata?.browser;
-  const sourceUrl = customerPageUrl(metadata?.sourceUrl) || customerPageUrl(session?.currentPage);
-
   const declared = (metadata?.platform || '').toLowerCase();
   const platform: DeviceInfo['platform'] =
     fresh && (declared === 'ios' || declared === 'android') ? declared : platformFromOs(os);
-  const channel: DeviceInfo['channel'] = fresh && metadata?.channel === 'app' ? 'app' : 'browser';
+  // The iOS and Android SDKs send channel "app" (older SDK builds sent "ios" / "android")
+  // Messages without their own channel (e.g. a tapped chat-flow button) fall back to the session: only the
+  // apps put a phone model there
+  const channel: DeviceInfo['channel'] = (fresh ? ['app', 'ios', 'android'].includes(metadata?.channel || '') : !!session?.device && platform !== 'web') ? 'app' : 'browser';
+  // Inside an app "currentPage" is the app's name, not a web page
+  const appName = channel === 'app' ? metadata?.appName || (session?.currentPage && !/^https?:/.test(session.currentPage) ? session.currentPage : undefined) : undefined;
+  const sourceUrl = channel === 'app' ? undefined : customerPageUrl(metadata?.sourceUrl) || customerPageUrl(session?.currentPage);
+  const model = channel === 'app' ? metadata?.device || session?.device : undefined;
 
   const kind: DeviceKind = platform === 'web' ? browserKind(browser) : platform;
   const platformName = platform === 'ios' ? 'iOS' : platform === 'android' ? 'Android' : '';
@@ -58,7 +66,7 @@ export function getDeviceInfo(metadata: Meta, session: Session): DeviceInfo {
   else if (browserName && os) label = `${browserName} on ${os}`;
   else label = browserName || os || 'Web';
 
-  return { kind, platform, channel, browser, os, sourceUrl, label };
+  return { kind, platform, channel, browser, os, sourceUrl, model, appName, label };
 }
 
 const AppleGlyph: React.FC<{ className?: string }> = ({ className }) => (

@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -278,7 +279,12 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(helper?.name ?: theme.brandName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                if (active) Text(l.t("active"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
+                // While the bot answers: the chat flow's own subtitle (as on the website); closed: nothing
+                val closed = conversation?.status == "resolved" || conversation?.status == "closed"
+                val botChat = if (conversation == null) flow != null else conversation.bot != null && conversation.bot.state != "handoff"
+                val sub = when { active -> l.t("active"); closed -> ""; botChat -> flow?.botSubtitle.orEmpty(); else -> theme.greeting }
+                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             RoundButton(Icons.Filled.Close, "Close", onClose)
         }

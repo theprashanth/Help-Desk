@@ -1317,7 +1317,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                   <h3 className={`font-bold truncate leading-tight ${compactHeader ? 'text-[15px]' : 'text-lg tracking-wide'}`}>{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
                   <p className="text-xs text-white/80 flex items-center gap-1.5 mt-0.5 min-w-0">
                     <span className={`w-2 h-2 rounded-full ${isAway ? 'bg-slate-300' : 'bg-emerald-400 animate-pulse'}`} />
-                    <span className="truncate">{inFlowChat && liveFlow?.botSubtitle ? liveFlow.botSubtitle : headerSubtitle}</span>
+                    <span className="truncate">{inFlowChat && liveFlow ? liveFlow.botSubtitle : activeTab === 'chat' && (activeConv?.status === 'resolved' || activeConv?.status === 'closed') ? '' : headerSubtitle}</span>
                   </p>
                 </div>
               </div>

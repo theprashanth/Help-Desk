@@ -90,6 +90,12 @@ public struct HDLook: Codable, Hashable, Sendable {
     public let logoUrl: String?
     public let autoLanguage: Bool?
     public let home: HDHome?
+    public let conversation: HDConversationLook?
+}
+
+/// Settings › Messenger › Conversation.
+public struct HDConversationLook: Codable, Hashable, Sendable {
+    public let showReplyTime: Bool?
 }
 
 /// Settings › Messenger › Home: the greeting at the top.

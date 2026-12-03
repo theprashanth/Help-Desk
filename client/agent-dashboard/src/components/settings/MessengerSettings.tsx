@@ -1379,7 +1379,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <p className="ic-help">Leave empty to use the customer-facing name from General settings.</p>
           </div>
           <div>
-            <label className="ic-label" htmlFor="msg-greeting">Availability greeting</label>
+            <label className="ic-label" htmlFor="msg-greeting">Chat header text</label>
             <input
               id="msg-greeting"
               value={draft.greeting}
@@ -1389,7 +1389,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               className="ic-input"
               placeholder="e.g. We reply in a few minutes"
             />
-            <p className="ic-help">Shown under the name when no reply time is set in Office hours.</p>
+            <p className="ic-help">Shown under your name at the top of the chat (website, iOS and Android). To always show this text, turn off “Show the expected reply time” under Conversation.</p>
           </div>
           <div>
             <label className="ic-label" htmlFor="msg-welcome">Welcome message</label>
@@ -1484,7 +1484,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <Toggle checked={conv.showReplyTime !== false} disabled={!isAdmin} onChange={v => setConv({ showReplyTime: v })} />
             <div>
               <p className="text-[14px] font-medium text-ink">Show the expected reply time</p>
-              <p className="ic-help">“We reply in a few minutes” from Office hours, under your name. Off shows the availability greeting instead.</p>
+              <p className="ic-help">“We reply in a few minutes” from Office hours, under your name. Off shows your own chat header text instead.</p>
             </div>
           </div>
           <div className="flex items-start gap-3">
