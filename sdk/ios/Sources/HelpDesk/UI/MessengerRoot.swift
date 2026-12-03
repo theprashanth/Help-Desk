@@ -220,6 +220,7 @@ struct HomeView: View {
                                 }
                                 .padding(20)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
@@ -232,6 +233,7 @@ struct HomeView: View {
                                 SendArrow().fill(Color.primary).frame(width: 22, height: 22)
                             }
                             .padding(20)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
