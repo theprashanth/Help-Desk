@@ -1,5 +1,6 @@
 package com.helpdesk.sdk
 
+import kotlinx.serialization.json.jsonObject
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -103,6 +104,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     suspend fun refresh(ping: Boolean = false) {
         if (ping) sendPing()
+        scope.launch { loadLocation() }
         val ws = scope.async { runCatching { api.get<HDWorkspace>("/api/workspace/public") }.getOrNull() }
         val convs = scope.async { runCatching { api.get<List<HDConversation>>("/api/messenger/conversations") }.getOrNull() }
         val types = scope.async { runCatching { api.get<List<HDTicketType>>("/api/messenger/ticket-types") }.getOrNull() }
@@ -231,6 +233,35 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     private fun session() = buildJsonObject {
         put("os", device.os); put("device", device.model); put("currentPage", device.appName); put("timezone", java.util.TimeZone.getDefault().id)
+        // Where the person is, from their IP (as the website Messenger does), for the dashboard's Location
+        prefs.getString(geoKey, null)?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }?.let { g ->
+            g["country"]?.jsonPrimitive?.contentOrNull?.let { put("country", it) }
+            g["ip"]?.jsonPrimitive?.contentOrNull?.let { put("ip", it) }
+        }
+    }
+
+    private val geoKey = "geo_info"
+    private val geoUntilKey = "geo_until"
+
+    /** City and country from the IP (ipapi.co, like the website Messenger), kept for a day. */
+    private suspend fun loadLocation() {
+        if (System.currentTimeMillis() < prefs.getLong(geoUntilKey, 0)) return
+        val text = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                (java.net.URL("https://ipapi.co/json/").openConnection() as java.net.HttpURLConnection).run {
+                    connectTimeout = 5000; readTimeout = 5000
+                    try { inputStream.bufferedReader().readText() } finally { disconnect() }
+                }
+            }
+        }.getOrNull() ?: return
+        val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        val country = o["country_name"]?.jsonPrimitive?.contentOrNull ?: return
+        val city = o["city"]?.jsonPrimitive?.contentOrNull
+        val geo = buildJsonObject {
+            put("country", if (city.isNullOrBlank()) country else "$city, $country")
+            o["ip"]?.jsonPrimitive?.contentOrNull?.let { put("ip", it) }
+        }
+        prefs.edit().putString(geoKey, geo.toString()).putLong(geoUntilKey, System.currentTimeMillis() + 24 * 3600_000L).apply()
     }
 
     private fun identityFields(b: kotlinx.serialization.json.JsonObjectBuilder) {
@@ -242,7 +273,9 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     private fun attachmentsJson(list: List<HDAttachment>) = json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(HDAttachment.serializer()), list)
 
-    private fun messageMetadata() = buildJsonObject { put("platform", "android"); put("channel", "android"); put("os", device.os) }
+    private fun messageMetadata() = buildJsonObject {
+        put("platform", "android"); put("channel", "app"); put("os", device.os); put("device", device.model); put("appName", device.appName)
+    }
 
     /** After a tapped proactive chat message, that message opens the conversation (from its teammate). */
     suspend fun startConversation(text: String, attachments: List<HDAttachment> = emptyList()): HDConversation {
