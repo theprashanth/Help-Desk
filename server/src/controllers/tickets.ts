@@ -709,7 +709,10 @@ export async function mergeTickets(req: AuthenticatedRequest, res: Response) {
     // Deduplicate summaries and limit to max 5 bullets
     const uniqueBullets = Array.from(new Set(summaryBullets)).slice(0, 5);
 
-    const mergedBy = req.user ? (req.user as any).name || 'Agent' : 'Agent';
+    // The login token has no name: look the teammate up, so the notes say who merged (not "Agent")
+    const me = req.user ? await RepositoryFactory.getUserRepository().findById(req.user.id) : null;
+    const mergedBy = me?.name || 'A teammate';
+    const avatar = me?.avatar ? { avatar: me.avatar } : {};
     const customerLocation = source.customer.session?.country || 'Hyderabad - India';
 
     // Add a system note to the target conversation about the merge
@@ -718,7 +721,8 @@ export async function mergeTickets(req: AuthenticatedRequest, res: Response) {
       sender: {
         type: 'agent',
         id: req.user?.id || 'system',
-        name: mergedBy
+        name: mergedBy,
+        ...avatar
       },
       content: `🔀 Merged ticket **${source.ticketNumber}** into this conversation.`,
       isInternalNote: true,
@@ -744,7 +748,8 @@ export async function mergeTickets(req: AuthenticatedRequest, res: Response) {
       sender: {
         type: 'agent',
         id: req.user?.id || 'system',
-        name: mergedBy
+        name: mergedBy,
+        ...avatar
       },
       content: `↳ ${mergedBy} merged this conversation into ${target.ticketNumber}`,
       isInternalNote: false,
