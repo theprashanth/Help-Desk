@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -94,7 +95,7 @@ import java.io.ByteArrayOutputStream
 
 /** One conversation (or a new one: [startId] == null until the first message is sent). */
 @Composable
-internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, startId: String?, onBack: () -> Unit, onClose: () -> Unit) {
+internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localizer, startId: String?, onBack: () -> Unit, onClose: () -> Unit, onOpenArticle: (String) -> Unit = {}) {
     var conversationId by remember { mutableStateOf(startId) }
     val ws by store.workspace.collectAsState()
     val convs by store.conversations.collectAsState()
@@ -141,7 +142,12 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
         if (id == null) {
             // Chat flow on and nothing to ask: the bot starts the conversation with its menu
             // (not when answering a proactive message: that conversation is with its teammate)
-            if (flow != null && store.pendingOutbound.value == null) {
+            // Opened by presentMessageComposer: their text is in the box, so no bot menu first
+            val prefilled = store.composerDraft.value
+            if (prefilled != null) {
+                store.composerDraft.value = null
+                draft = prefilled
+            } else if (flow != null && store.pendingOutbound.value == null) {
                 val qs = intakeQuestions(store)
                 if (qs.isNotEmpty() && intake.isEmpty()) { intakeLeft.clear(); intakeLeft.addAll(qs) }
                 else runCatching { store.startChatFlow(emptyMap()) }.onSuccess { conversationId = it.id }.onFailure { error = it.message }
@@ -357,6 +363,8 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                     if (m.id in joinedAt) JoinedLine(m.sender.name, store.api.absolute(m.sender.avatar), theme, l)
                     if (m.metadataType == "csat_request" && conversation != null) RatingCard(store, conversation, theme, l)
                     else MessageRow(m, theme, store, l)
+                    // Help articles shared in this message: open in the app's help center
+                    if (m.linkedArticles.isNotEmpty()) ArticleLinks(m.linkedArticles, theme, onOpenArticle)
                 }
             }
             if (buttons.isNotEmpty() && conversationId != null) item {
@@ -724,4 +732,29 @@ private fun agoShort(ms: Long): String {
     if (min < 60) return "${min}m"
     val h = min / 60
     return if (h < 24) "${h}h" else "${h / 24}d"
+}
+
+
+/** Help article cards under a message; tapping one opens the article inside the Messenger. */
+@Composable
+private fun ArticleLinks(articles: List<com.helpdesk.sdk.HDArticleLink>, theme: MessengerTheme, onOpen: (String) -> Unit) {
+    Column(Modifier.padding(start = 36.dp).widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        articles.forEach { a ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                    .clickable { onOpen(a.id) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(theme.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(BookIcon, null, Modifier.size(16.dp), tint = theme.accent)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(a.title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }

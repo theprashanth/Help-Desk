@@ -96,6 +96,19 @@ object HelpDesk {
         })
     }
 
+    /**
+     * Open the Messenger straight on a new message, with [message] already typed in the box (the person
+     * can edit it before sending). Like Intercom's presentMessageComposer.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun presentMessageComposer(context: Context, message: String = "") {
+        val s = requireSetup() ?: return
+        s.composerDraft.value = message
+        s.openRequest.value = MessengerStore.NEW_CONVERSATION
+        if (!s.messengerVisible) present(context)
+    }
+
     /** Unread replies across this person's conversations. */
     @JvmStatic
     val unreadCount: Int get() = store?.unreadCount?.value ?: 0

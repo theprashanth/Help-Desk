@@ -63,6 +63,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val carousel = MutableStateFlow<HDOutbound?>(null)
     /** A proactive chat message the person tapped: the new conversation starts with it. */
     val pendingOutbound = MutableStateFlow<HDOutbound?>(null)
+    /** Text to put in the message box of the next new conversation (HelpDesk.presentMessageComposer). */
+    val composerDraft = MutableStateFlow<String?>(null)
 
     var user: HelpDeskUser? = null
         private set

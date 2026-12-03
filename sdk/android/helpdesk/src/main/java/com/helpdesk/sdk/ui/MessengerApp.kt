@@ -131,7 +131,7 @@ internal fun MessengerApp(store: MessengerStore, onClose: () -> Unit) {
                     Route.Messages -> ConversationsScreen(store, theme, l, onBack = back, onOpen = open)
                     Route.Tickets -> TicketsScreen(store, theme, l, onBack = back, onOpen = open)
                     Route.Help -> HelpHomeScreen(store, theme, l, onBack = back, onOpen = open)
-                    is Route.Chat -> ChatScreen(store, theme, l, top.id, onBack = back, onClose = onClose)
+                    is Route.Chat -> ChatScreen(store, theme, l, top.id, onBack = back, onClose = onClose, onOpenArticle = { open(Route.Article(it)) })
                     Route.FlowIntake -> FlowIntakeScreen(store, theme, l, onBack = back, onStarted = { id -> replaceTop(stack, Route.Chat(id)) })
                     is Route.TicketForm -> TicketFormScreen(store, theme, l, top.type, onBack = back, onSubmitted = { id -> replaceTop(stack, Route.Chat(id)) })
                     is Route.Collection -> CollectionScreen(store, theme, l, top.id, onBack = back, onOpen = open)
@@ -508,6 +508,17 @@ internal val MessagesIcon: ImageVector by lazy {
             // Two lines cut out of it (the second shorter, to the right)
             moveTo(8f, 7.5f); lineTo(16f, 7.5f); quadTo(17f, 7.5f, 17f, 8.5f); quadTo(17f, 9.5f, 16f, 9.5f); lineTo(8f, 9.5f); quadTo(7f, 9.5f, 7f, 8.5f); quadTo(7f, 7.5f, 8f, 7.5f); close()
             moveTo(12f, 11.5f); lineTo(16f, 11.5f); quadTo(17f, 11.5f, 17f, 12.5f); quadTo(17f, 13.5f, 16f, 13.5f); lineTo(12f, 13.5f); quadTo(11f, 13.5f, 11f, 12.5f); quadTo(11f, 11.5f, 12f, 11.5f); close()
+        }
+    }.build()
+}
+
+/** A closed book (help articles), drawn like the other icons here. */
+internal val BookIcon: ImageVector by lazy {
+    ImageVector.Builder("Book", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = androidx.compose.ui.graphics.SolidColor(Color.Black)) {
+            moveTo(6.5f, 2f); lineTo(19f, 2f); quadTo(20f, 2f, 20f, 3f); lineTo(20f, 17f); quadTo(20f, 18f, 19f, 18f); lineTo(6.5f, 18f)
+            quadTo(5.5f, 18f, 5.5f, 19.25f); quadTo(5.5f, 20.5f, 6.5f, 20.5f); lineTo(20f, 20.5f); lineTo(20f, 22f); lineTo(6.5f, 22f)
+            quadTo(4f, 22f, 4f, 19.25f); lineTo(4f, 4.5f); quadTo(4f, 2f, 6.5f, 2f); close()
         }
     }.build()
 }

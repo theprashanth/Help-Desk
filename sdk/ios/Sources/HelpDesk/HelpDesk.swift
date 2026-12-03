@@ -122,6 +122,15 @@ public enum HelpDesk {
         viewController.present(messengerViewController(), animated: true)
     }
 
+    /// Open the Messenger straight on a new message, with `message` already typed in the box (the person
+    /// can edit it before sending). Like Intercom's presentMessageComposer.
+    public static func presentMessageComposer(_ message: String = "") {
+        guard let store = requireSetup() else { return }
+        store.composerDraft = message
+        store.openRequest = MessengerStore.newConversation
+        if !store.messengerVisible { present() }
+    }
+
     /// The Messenger as a view controller, to present or embed yourself.
     public static func messengerViewController() -> UIViewController {
         let host = UIHostingController(rootView: HelpDeskMessenger())

@@ -36,6 +36,16 @@ data class HDMessage(
     val isFromCustomer get() = sender.type == "customer"
     val isSystemLine get() = sender.type == "system"
     internal val metadataType: String? get() = metadata?.get("type")?.jsonPrimitive?.contentOrNull
+    /** Help articles to open from this message: ones a teammate shared, or the AI Agent's sources. */
+    internal val linkedArticles: List<HDArticleLink> get() {
+        fun list(key: String) = (metadata?.get(key) as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val title = o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            HDArticleLink(id, title)
+        }
+        return list("articles") + (if (metadataType == "ai_agent") list("sources") else emptyList())
+    }
     internal val instant get() = parseInstant(createdAt)
 
     /** Written by a person on the team (not the chat-flow bot, the AI Agent or an automatic message). */
@@ -238,3 +248,7 @@ internal data class PingResult(val allowed: Boolean? = null, val identity: Strin
 
 @Serializable
 internal data class I18nResult(val lang: String, val strings: Map<String, String>? = null)
+
+
+/** A help article linked from a message (shared by a teammate, or an AI Agent source). */
+data class HDArticleLink(val id: String, val title: String)

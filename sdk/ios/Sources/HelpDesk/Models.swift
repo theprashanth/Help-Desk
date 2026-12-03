@@ -38,6 +38,17 @@ public struct HDMessage: Codable, Identifiable, Hashable, Sendable {
     /// Server-made lines such as "Ticket resolved" (shown centred, not as a bubble).
     public var isSystemLine: Bool { sender.type == "system" }
     var metadataType: String? { metadata?["type"]?.stringValue }
+    /// Help articles to open from this message: ones a teammate shared, or the AI Agent's sources.
+    var linkedArticles: [HDArticleLink] {
+        func list(_ key: String) -> [HDArticleLink] {
+            guard case .array(let items)? = metadata?[key] else { return [] }
+            return items.compactMap { item in
+                guard let id = item["id"]?.stringValue, let title = item["title"]?.stringValue else { return nil }
+                return HDArticleLink(id: id, title: title)
+            }
+        }
+        return list("articles") + (metadataType == "ai_agent" ? list("sources") : [])
+    }
     var date: Date { HDDate.parse(createdAt) ?? Date() }
 }
 
@@ -200,4 +211,11 @@ enum HDDate {
     }()
     private static let plain = ISO8601DateFormatter()
     static func parse(_ s: String) -> Date? { withFraction.date(from: s) ?? plain.date(from: s) }
+}
+
+
+/// A help article linked from a message (shared by a teammate, or an AI Agent source).
+public struct HDArticleLink: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
 }

@@ -166,6 +166,8 @@ struct ChatView: View {
                                     RatingCard(store: store, conversation: conv, accent: theme.accent)
                                 } else {
                                     MessageRow(message: m, accent: theme.bubble, api: store.api, l: l, classic: theme.bubbleClassic)
+                                    // Help articles shared in this message: open in the app's help center
+                                    if !m.linkedArticles.isEmpty { ArticleLinks(articles: m.linkedArticles, accent: theme.accent) }
                                 }
                             }
                             .id(m.id)
@@ -224,7 +226,12 @@ struct ChatView: View {
             guard let id = conversationId else {
                 // Chat flow on and nothing to ask: the bot starts the conversation with its menu
                 // (not when answering a proactive message: that conversation is with its teammate)
-                if store.workspace?.liveFlow != nil && store.pendingOutbound == nil {
+                // Opened by presentMessageComposer: their text is in the box, so no bot menu first
+                if let text = store.composerDraft {
+                    store.composerDraft = nil
+                    draft = text
+                    focused = true
+                } else if store.workspace?.liveFlow != nil && store.pendingOutbound == nil {
                     let qs = intakeQuestions(store)
                     if !qs.isEmpty && intake.isEmpty { intakeQuestionsLeft = qs; cardFocused = true; return }
                     do { conversationId = try await store.startChatFlow(answers: [:]).id } catch { self.error = error.localizedDescription }
@@ -461,6 +468,37 @@ struct ChatView: View {
 }
 
 // MARK: - Rows
+
+/// Help article cards under a message; tapping one opens the article inside the Messenger.
+struct ArticleLinks: View {
+    let articles: [HDArticleLink]
+    let accent: Color
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(articles) { a in
+                NavigationLink(value: Route.article(a.id)) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "book.closed.fill").font(.system(size: 14))
+                            .foregroundStyle(accent).frame(width: 32, height: 32)
+                            .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                        Text(a.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(10)
+                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 300, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 36) // under the bubble, not the avatar
+    }
+}
 
 struct MessageRow: View {
     let message: HDMessage
