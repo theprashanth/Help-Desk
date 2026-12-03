@@ -1734,7 +1734,12 @@ export const ChatWindow: React.FC = () => {
                     {/* File Attachments */}
                     {m.attachments && m.attachments.length > 0 && (
                       <div className="flex flex-col gap-2 mt-2.5">
-                        {m.attachments.map((a, aIdx) => (
+                        {m.attachments.map((a, aIdx) => isGif(a) ? (
+                          // Customers' GIFs show as the GIF itself, like teammates' (not a file card)
+                          <a key={aIdx} href={a.url} target="_blank" rel="noreferrer" className="block w-fit">
+                            <img src={a.url} alt={a.name} className="max-w-[240px] max-h-[240px] rounded-xl border border-line" />
+                          </a>
+                        ) : (
                           <a
                             key={aIdx}
                             href={a.url}
