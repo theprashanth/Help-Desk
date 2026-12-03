@@ -10,6 +10,7 @@ enum Route: Hashable {
     case ticketForm(HDTicketType)
     case collection(String)
     case article(String)
+    case checklist
 }
 
 struct MessengerRoot: View {
@@ -36,11 +37,12 @@ struct MessengerRoot: View {
                     case .ticketForm(let type): TicketFormView(store: store, type: type, path: $path)
                     case .collection(let id): CollectionView(store: store, id: id, path: $path)
                     case .article(let id): ArticleView(store: store, id: id)
+                    case .checklist: ChecklistView(store: store)
                     }
                 }
         }
         .tint(Theme(store.workspace, l).accent)
-        .task { await store.refresh() }
+        .task { await store.refresh(); await store.refreshChecklist() }
         .onAppear {
             store.messengerVisible = true
             // Opened from a banner or notification: go to that conversation once the stack is ready
@@ -233,6 +235,10 @@ struct HomeView: View {
                                 homeRow(l.t("help")) { path.append(.help) } trailing: { Image(systemName: "questionmark.circle.fill").font(.system(size: 17)) }
                             }
                         }
+                    }
+                    // A checklist (Settings › Proactive messages): progress, opens the tasks
+                    if let list = store.checklist {
+                        card { ChecklistCard(list: list, accent: theme.accent, l: l) { path.append(.checklist) } }
                     }
                     // "We're aware of…" notices of open issues (the team writes them on the issue)
                     ForEach(store.knownIssues) { issue in

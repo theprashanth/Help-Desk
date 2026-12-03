@@ -73,6 +73,10 @@ enum Strings {
         "veryLikely": "Very likely",
         "typeAnswer": "Type your answer…",
         "surveyThanks": "Thanks for your feedback!",
+        "checklistProgress": "{done} of {total} done",
+        "markDone": "Mark as done",
+        "allDone": "All done! 🎉",
+        "hideChecklist": "Hide",
         "done": "Done",
     ]
 }

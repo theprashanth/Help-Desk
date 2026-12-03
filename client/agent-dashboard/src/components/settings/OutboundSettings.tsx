@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X, ClipboardList, ArrowUp, ArrowDown } from 'lucide-react';
+import { Plus, Trash2, AlertCircle, Check, Megaphone, MessageCircle, PanelTop, Bell, Images, Upload, ChevronLeft, ChevronRight, X, ClipboardList, ArrowUp, ArrowDown, ListChecks } from 'lucide-react';
+import ChecklistResults, { ChecklistEditor, ChecklistPreview, blankTask } from './ChecklistParts';
 import SurveyResults, { SurveyPreview, QUESTION_TYPES } from './SurveyParts';
 import { useStore } from '../../store/useStore';
-import { Agent, CarouselScreen, CustomAttributeDef, OutboundMessage, OutboundPlatform, SurveyQuestion } from '../../../../../shared/src/types';
+import { Agent, CarouselScreen, ChecklistTask, CustomAttributeDef, OutboundMessage, OutboundPlatform, SurveyQuestion } from '../../../../../shared/src/types';
 import { RichText } from '../../lib/richText';
 import { BACKEND_URL, SettingsPageHeader } from './shared';
 
@@ -12,6 +13,7 @@ type Draft = {
   linkLabel: string; linkUrl: string; bannerStyle: 'info' | 'promo';
   screens: CarouselScreen[];
   questions: SurveyQuestion[]; thanks: string;
+  tasks: ChecklistTask[];
   platforms: OutboundPlatform[];
   people: 'everyone' | 'leads' | 'users'; pageOp: 'contains' | 'equals' | 'starts_with'; pageValue: string;
   attrKey: string; attrValue: string; frequency: 'once' | 'every_page'; state: 'live' | 'paused';
@@ -31,19 +33,21 @@ const toDraft = (m?: OutboundMessage, me?: string): Draft => ({
   linkLabel: m?.link?.label || '', linkUrl: m?.link?.url || '', bannerStyle: m?.bannerStyle || 'info',
   screens: m?.screens?.length ? m.screens : [blankScreen()],
   questions: m?.questions?.length ? m.questions : [blankQuestion()], thanks: m?.thanks || '',
+  tasks: m?.tasks?.length ? m.tasks : [blankTask()],
   platforms: platformsOf(m),
   people: m?.audience.people || 'everyone', pageOp: m?.audience.pageUrl?.op || 'contains', pageValue: m?.audience.pageUrl?.value || '',
   attrKey: m?.audience.attribute?.key || '', attrValue: m?.audience.attribute?.value || '',
   frequency: m?.frequency || 'once', state: m?.state || 'paused',
 });
 
-const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images, survey: ClipboardList } as const;
+const KIND_ICON = { chat: MessageCircle, banner: PanelTop, push: Bell, carousel: Images, survey: ClipboardList, checklist: ListChecks } as const;
 const KINDS: [Kind, string, string][] = [
   ['chat', 'Chat message', 'Pops up from the Messenger launcher (website) or over the app; people can reply'],
   ['banner', 'Banner', 'A bar across the top of the page or app screen'],
   ['push', 'Push notification', 'Sent once to app users’ phones, even when the app is closed'],
   ['carousel', 'Carousel', 'Full-screen cards in the app (onboarding, what’s new); shown once'],
   ['survey', 'Survey', 'Questions one at a time: ratings, NPS, choices, text; shown once'],
+  ['checklist', 'Checklist', 'Tasks on the Messenger home (getting started); stays until all are done'],
 ];
 
 /**
@@ -115,12 +119,13 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
     const web = d.platforms.includes('web') && !APP_ONLY(d.kind);
     const body = {
       name: d.name, kind: d.kind, body: d.body, senderId: d.kind === 'chat' ? d.senderId || null : null,
-      title: d.kind === 'push' || d.kind === 'survey' ? d.title : undefined,
+      title: d.kind === 'push' || d.kind === 'survey' || d.kind === 'checklist' ? d.title : undefined,
       link: d.kind === 'banner' && (d.linkLabel || d.linkUrl) ? { label: d.linkLabel, url: d.linkUrl }
         : d.kind === 'push' && d.linkUrl.trim() ? { label: '', url: d.linkUrl } : null,
       bannerStyle: d.bannerStyle, frequency: d.frequency, state: s,
       ...(d.kind === 'carousel' ? { screens: d.screens } : {}),
       ...(d.kind === 'survey' ? { questions: d.questions.map(q => (q.type === 'choice' ? { ...q, options: (q.options || []).map(o => o.trim()).filter(Boolean) } : q)), thanks: d.thanks } : {}),
+      ...(d.kind === 'checklist' ? { tasks: d.tasks.map(t => ({ ...t, action: t.action?.url.trim() ? t.action : undefined })) } : {}),
       audience: {
         people: d.people, platforms: d.platforms,
         ...(web && d.pageValue.trim() ? { pageUrl: { op: d.pageOp, value: d.pageValue } } : {}),
@@ -143,7 +148,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
   const sender = agents.find(a => a.id === d.senderId);
   const sent = d.kind === 'push' && !!current?.sentAt;
   const ro = !isAdmin || sent;
-  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : d.kind === 'survey' ? d.questions.every(q => q.prompt.trim()) : !!d.body.trim();
+  const hasContent = d.kind === 'carousel' ? d.screens.some(s => s.title.trim()) : d.kind === 'survey' ? d.questions.every(q => q.prompt.trim()) : d.kind === 'checklist' ? !!d.title.trim() && d.tasks.every(t => t.title.trim() && (t.doneWhen === 'click' || t.event?.trim())) : !!d.body.trim();
   const ready = !!d.name.trim() && hasContent && d.platforms.length > 0;
   const showWeb = d.platforms.includes('web') && !APP_ONLY(d.kind);
   const screen = d.screens[Math.min(previewScreen, d.screens.length - 1)] || blankScreen();
@@ -175,7 +180,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </span>
                 </span>
                 <span className="mt-0.5 block text-[12px] text-faint pl-6">
-                  {where} · Sent {m.stats?.sent || 0} · Opened {m.stats?.opened || 0}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'survey' ? ` · Completed ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
+                  {where} · Sent {m.stats?.sent || 0}{m.kind === 'checklist' ? '' : ` · Opened ${m.stats?.opened || 0}`}{m.kind === 'chat' ? ` · Replied ${m.stats?.replied || 0}` : m.kind === 'survey' ? ` · Completed ${m.stats?.replied || 0}` : m.kind === 'checklist' ? ` · Started ${m.stats?.opened || 0} · Finished ${m.stats?.replied || 0}` : m.kind === 'push' ? '' : ` · Dismissed ${m.stats?.dismissed || 0}`}
                 </span>
               </button>
             );
@@ -233,14 +238,17 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                 {d.kind === 'survey' && (
                   <div><label className="ic-label">Heading (optional)</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Quick question" onChange={e => set('title', e.target.value)} /></div>
                 )}
+                {d.kind === 'checklist' && (
+                  <div><label className="ic-label">Title</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Get started" onChange={e => set('title', e.target.value)} /></div>
+                )}
                 {d.kind === 'push' && (
                   <div><label className="ic-label">Title</label><input className="ic-input" disabled={ro} value={d.title} maxLength={60} placeholder="Your workspace name" onChange={e => set('title', e.target.value)} /></div>
                 )}
                 {d.kind !== 'carousel' && (
                   <div>
-                    <label className="ic-label">{d.kind === 'survey' ? 'Intro (optional)' : 'Message'}</label>
-                    <textarea className="ic-textarea" rows={d.kind === 'banner' || d.kind === 'push' || d.kind === 'survey' ? 2 : 4} disabled={ro} maxLength={d.kind === 'banner' ? 300 : d.kind === 'push' ? 240 : d.kind === 'survey' ? 500 : 2000} value={d.body}
-                      placeholder={d.kind === 'banner' ? 'Scheduled maintenance on Sunday 2–4am UTC.' : d.kind === 'push' ? 'Your order is on its way 🚚' : d.kind === 'survey' ? 'Help us improve: it takes 30 seconds.' : 'Hi! Looking at plans? Happy to help you pick one.'} onChange={e => set('body', e.target.value)} />
+                    <label className="ic-label">{d.kind === 'survey' || d.kind === 'checklist' ? 'Intro (optional)' : 'Message'}</label>
+                    <textarea className="ic-textarea" rows={d.kind === 'banner' || d.kind === 'push' || d.kind === 'survey' || d.kind === 'checklist' ? 2 : 4} disabled={ro} maxLength={d.kind === 'banner' ? 300 : d.kind === 'push' ? 240 : d.kind === 'survey' || d.kind === 'checklist' ? 500 : 2000} value={d.body}
+                      placeholder={d.kind === 'banner' ? 'Scheduled maintenance on Sunday 2–4am UTC.' : d.kind === 'push' ? 'Your order is on its way 🚚' : d.kind === 'survey' ? 'Help us improve: it takes 30 seconds.' : d.kind === 'checklist' ? 'A few steps to get the most out of your account.' : 'Hi! Looking at plans? Happy to help you pick one.'} onChange={e => set('body', e.target.value)} />
                   </div>
                 )}
                 {d.kind === 'chat' && (
@@ -360,6 +368,8 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                   </div>
                 )}
 
+                {d.kind === 'checklist' && <ChecklistEditor tasks={d.tasks} ro={ro} onChange={tasks => setD(p => ({ ...p, tasks }))} />}
+
                 <div className="pt-2 border-t border-line">
                   <p className="ic-section-title mb-3">Audience</p>
                   <div className="flex flex-col gap-3">
@@ -389,7 +399,8 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                       </div>
                     )}
                     {d.kind === 'survey' && <p className="text-[12.5px] text-faint">Each person sees a survey once.</p>}
-                    {!APP_ONLY(d.kind) && d.kind !== 'survey' && (
+                    {d.kind === 'checklist' && <p className="text-[12.5px] text-faint">Shows on the Messenger home until the person finishes every task or dismisses it.</p>}
+                    {!APP_ONLY(d.kind) && d.kind !== 'survey' && d.kind !== 'checklist' && (
                       <div><label className="ic-label">Show</label>
                         <select className="ic-input w-64" disabled={ro} value={d.frequency} onChange={e => set('frequency', e.target.value as Draft['frequency'])}>
                           <option value="once">Once per person</option><option value="every_page">Every time (each page or app open) until dismissed</option>
@@ -410,6 +421,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                     {current && <button onClick={remove} className="ic-btn-ghost ml-auto text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /> Delete</button>}
                   </div>
                 )}
+                {current?.kind === 'checklist' && d.kind === 'checklist' && <ChecklistResults id={current.id} tasks={current.tasks || []} call={call} />}
                 {current?.kind === 'survey' && d.kind === 'survey' && <SurveyResults id={current.id} questions={current.questions || []} call={call} />}
                 {isAdmin && sent && current && (
                   <div className="flex pt-4 border-t border-line"><button onClick={remove} className="ic-btn-ghost ml-auto text-red-600 dark:text-red-400"><Trash2 className="w-4 h-4" /> Delete</button></div>
@@ -447,6 +459,7 @@ export default function OutboundSettings({ onBack }: { onBack: () => void }) {
                       </div>
                     </div>
                   )}
+                  {d.kind === 'checklist' && <ChecklistPreview title={d.title} intro={d.body} tasks={d.tasks} />}
                   {d.kind === 'survey' && (
                     <SurveyPreview title={d.title} intro={d.body} questions={d.questions} step={Math.min(previewScreen, d.questions.length - 1)} onStep={setPreviewScreen} />
                   )}

@@ -636,6 +636,16 @@ export interface SurveyQuestion {
   required?: boolean;         // can't be skipped
 }
 
+/** One task of a checklist (Settings › Proactive messages › Checklist). */
+export interface ChecklistTask {
+  id: string;                 // stable across edits, so progress stays matched to its task
+  title: string;
+  body?: string;              // markdown: what to do and why
+  action?: { label: string; url: string }; // a button: a web link or the app's own deep link (myapp://…)
+  doneWhen: 'click' | 'event'; // click: when they press the button or "Mark as done"; event: when the app or site logs `event`
+  event?: string;             // doneWhen 'event': an event name, e.g. "invited_teammate"
+}
+
 /** A person's answers to a survey: by question id; rating/nps/emoji a number, choice a list of options, text a string. */
 export type SurveyAnswer = number | string | string[];
 
@@ -647,7 +657,7 @@ export interface OutboundMessage {
   id: string;
   workspaceId?: string;
   name: string;               // internal name
-  kind: 'chat' | 'banner' | 'push' | 'carousel' | 'survey';
+  kind: 'chat' | 'banner' | 'push' | 'carousel' | 'survey' | 'checklist';
   body: string;               // markdown (push: plain text; survey: optional intro)
   title?: string;             // push: the notification's title; survey: optional heading
   senderId?: string;          // chat: teammate it comes from
@@ -656,6 +666,7 @@ export interface OutboundMessage {
   screens?: CarouselScreen[]; // carousel: 1–5 screens
   questions?: SurveyQuestion[]; // survey: 1–10 questions, one per step
   thanks?: string;            // survey: shown after the last answer
+  tasks?: ChecklistTask[];    // checklist: 1–10 tasks, shown on the Messenger home until all are done or it's dismissed
   audience: {
     people: 'everyone' | 'leads' | 'users';
     platforms?: OutboundPlatform[]; // unset = website only (messages made before the apps could show them)
@@ -665,7 +676,7 @@ export interface OutboundMessage {
   frequency: 'once' | 'every_page';  // once per person, or on every matching page until dismissed
   state: 'live' | 'paused';
   sentAt?: string;            // push: when it went out (sent once, when first set live)
-  stats?: { sent: number; opened: number; replied: number; dismissed: number }; // survey: replied = completed
+  stats?: { sent: number; opened: number; replied: number; dismissed: number }; // survey: replied = completed; checklist: opened = started, replied = all done
   createdAt?: string;
   updatedAt?: string;
 }

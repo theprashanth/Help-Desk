@@ -35,6 +35,8 @@ final class MessengerStore: ObservableObject {
     @Published var outboundBanner: HDOutbound?
     @Published var carousel: HDOutbound?
     @Published var survey: HDOutbound?
+    /// A checklist on the home screen, until every task is done or it's hidden.
+    @Published var checklist: HDOutbound?
     /// Survey answers go out one after another, so a step never overtakes the one before it.
     private var surveySend: Task<Void, Never>?
     /// A proactive chat message the person tapped: the new conversation starts with it.
@@ -216,7 +218,7 @@ final class MessengerStore: ObservableObject {
         conversations = []
         messages = [:]
         typing = [:]
-        outboundChat = nil; outboundBanner = nil; carousel = nil; survey = nil; pendingOutbound = nil
+        outboundChat = nil; outboundBanner = nil; carousel = nil; survey = nil; checklist = nil; pendingOutbound = nil
         recountUnread()
         saveCache()
         joinRoom()
@@ -304,6 +306,7 @@ final class MessengerStore: ObservableObject {
         Task {
             do { let _: OK = try await api.post("/api/messenger/events", EventBody(customerId: customerId, name: event)) }
             catch { print("[HelpDesk] logEvent(\"\(event)\") failed: \(error.localizedDescription)") }
+            if checklist != nil { await refreshChecklist() } // the event may have ticked off a checklist task
         }
     }
 
@@ -550,6 +553,40 @@ final class MessengerStore: ObservableObject {
         if outboundBanner == nil, let banner = list.first(where: { $0.kind == "banner" }) { outboundBanner = banner }
         if carousel == nil, let c = list.first(where: { $0.kind == "carousel" && !($0.screens ?? []).isEmpty }) { carousel = c }
         if survey == nil, let sv = list.first(where: { $0.kind == "survey" && !($0.questions ?? []).isEmpty }) { survey = sv }
+        applyChecklist(list)
+    }
+
+    /// The Messenger opened: the checklist's progress may have moved on (an event, another device).
+    func refreshChecklist() async {
+        guard !blocked,
+              let list: [HDOutbound] = try? await api.post("/api/messenger/outbound", OutboundQuery(customerId: customerId, url: "", platform: "ios"))
+        else { return }
+        applyChecklist(list)
+    }
+
+    private func applyChecklist(_ list: [HDOutbound]) {
+        checklist = list.first(where: { $0.kind == "checklist" && !($0.tasks ?? []).isEmpty })
+    }
+
+    private struct TaskDone: Encodable { let customerId: String; let taskId: String }
+    private struct TaskList: Decodable { let tasks: [HDChecklistTask] }
+
+    /// A checklist task finished (its button or "Mark as done").
+    func checklistTaskDone(_ taskId: String) {
+        guard let c = checklist else { return }
+        checklist?.tasks = c.tasks?.map { var t = $0; if t.id == taskId { t.done = true }; return t }
+        Task {
+            if let r: TaskList = try? await api.post("/api/messenger/outbound/\(c.id)/tasks", TaskDone(customerId: customerId, taskId: taskId)), checklist?.id == c.id {
+                checklist?.tasks = r.tasks
+            }
+        }
+    }
+
+    /// "Hide": the checklist goes away for good (counted as dismissed unless it was finished).
+    func hideChecklist() {
+        guard let c = checklist else { return }
+        if !(c.tasks ?? []).allSatisfy({ $0.done == true }) { outboundEvent(c.id, "dismissed") }
+        checklist = nil
     }
 
     private struct SurveyBody: Encodable { let customerId: String; let answers: [String: HDSurveyValue]; let done: Bool }
