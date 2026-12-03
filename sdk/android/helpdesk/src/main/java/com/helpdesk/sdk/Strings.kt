@@ -63,6 +63,9 @@ internal object Strings {
         "joined" to "{name} joined the conversation",
         "waitingTeammate" to "Waiting for a teammate",
         "active" to "Active",
+        "headerActive" to "Active now",
+        "headerLastSeen" to "Active {time} ago",
+        "headerClosed" to "This conversation has ended",
         "askQuestion" to "Ask a question…",
         "justNow" to "Just now",
     )
@@ -70,6 +73,17 @@ internal object Strings {
 
 internal class Localizer {
     @Volatile private var strings: Map<String, String> = emptyMap()
+
+    /** The owner's own text (Settings › Messenger › Chat header), translated when the server sent a translation. */
+    fun own(key: String?, text: String): String = key?.let { strings[it] } ?: text
+
+    /** A chat header line: null when switched off; the owner's text, else the built-in wording. */
+    fun headerLine(ws: HDWorkspace?, state: String, builtIn: String, showByDefault: Boolean = true): String? {
+        val line = ws?.chatHeader?.get(state)
+        if (!(line?.show ?: showByDefault)) return null
+        val text = line?.text.orEmpty().trim()
+        return if (text.isEmpty()) builtIn else own(line?.key, text)
+    }
 
     fun t(key: String, vars: Map<String, String> = emptyMap()): String {
         var s = strings[key] ?: Strings.english[key] ?: key

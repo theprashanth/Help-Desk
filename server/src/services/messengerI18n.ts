@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { RecordRepository } from '../repositories/records';
 import { RepositoryFactory } from '../repositories/factory';
 import { getActiveWorkspaceId } from '../context/tenant.context';
-import { appearanceOf } from './messenger';
+import { appearanceOf, chatHeaderOf } from './messenger';
 import { aiFor, askJson } from './aiAssist';
 import { MESSENGER_STRINGS, MessengerStrings } from '../../../shared/src/messengerStrings';
 
@@ -37,6 +37,9 @@ export async function messengerStringsFor(lang: string): Promise<MessengerString
   const look = appearanceOf(ws);
   if (!look.autoLanguage) return null;
   const source: Record<string, string> = { ...MESSENGER_STRINGS, welcome: look.welcome || '', greeting: look.greeting || '' };
+  // The owner's own chat header texts (Settings › Messenger › Chat header)
+  const { liveChatFlow } = await import('./chatFlow');
+  for (const l of Object.values(chatHeaderOf(ws, liveChatFlow(ws)?.flow.botSubtitle))) if ('key' in l && l.key) source[l.key] = l.text;
   const hash = crypto.createHash('sha1').update(JSON.stringify(source)).digest('hex').slice(0, 16);
   const all = await cache.list();
   const hit = all.find(c => c.lang === lang && c.hash === hash);

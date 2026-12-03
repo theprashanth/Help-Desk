@@ -53,15 +53,15 @@ const isLive = (i: MessengerInstallation) => Date.now() - new Date(i.lastSeenAt)
 
 /** Appearance options (Widget › Appearance); unset = today's look, so '' / undefined / the default compare equal. */
 const LOOK_DEFAULTS: Partial<MessengerAppearance> = {
-  colorScheme: 'light', themeColorDark: '', homeColor: '', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
+  colorScheme: 'light', themeColorDark: '', homeColor: '', bubbleStyle: 'brand', logoUrl: '', launcherLogoUrl: '', launcherIcon: 'chat', launcherLabel: '',
   launcherSize: 'standard', launcherSide: 12, launcherBottom: 12, unreadBadge: false, font: 'system',
   headerStyle: 'gradient', headerGradient: {}, corners: 'rounded', avatars: { mode: 'online' },
-  home: {}, conversation: {}, visibility: {},
+  home: {}, conversation: {}, visibility: {}, chatHeader: {},
 };
 const LOOK_KEYS = Object.keys(LOOK_DEFAULTS) as (keyof MessengerAppearance)[];
 const lookValue = (a: MessengerAppearance, k: keyof MessengerAppearance) => {
   const v = a[k] ?? LOOK_DEFAULTS[k];
-  if (k === 'home' || k === 'conversation' || k === 'visibility' || k === 'headerGradient') return JSON.stringify(v || {});
+  if (k === 'home' || k === 'conversation' || k === 'visibility' || k === 'headerGradient' || k === 'chatHeader') return JSON.stringify(v || {});
   if (k === 'avatars') { const av = v as MessengerAppearance['avatars']; return JSON.stringify(av?.mode === 'chosen' ? av : { mode: av?.mode || 'online' }); }
   return typeof v === 'string' ? v.toLowerCase() : v;
 };
@@ -80,6 +80,22 @@ function ErrorBox({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/** The preview's chat header line: Chat header › 4 (Waiting for a teammate) */
+const previewWaitingLine = (a: MessengerAppearance) => {
+  const w = a.chatHeader?.waiting;
+  if (w?.show === false) return '';
+  return (w?.text ?? a.greeting) || 'We’ll reply as soon as we can';
+};
+
+const CHAT_HEADER_ROWS: { key: keyof NonNullable<MessengerAppearance['chatHeader']>; n: number; title: string; help: string; placeholder: string; defaultShow: boolean }[] = [
+  { key: 'bot', n: 1, title: 'The bot is answering', help: 'Under the bot’s name while the chat flow runs.', placeholder: 'e.g. Here to help, anytime.', defaultShow: true },
+  { key: 'active', n: 2, title: 'Teammate online', help: 'Under the teammate who replied, while they’re online (and for 5 minutes after).', placeholder: 'Active now', defaultShow: true },
+  { key: 'lastSeen', n: 3, title: 'Teammate offline', help: 'Under the teammate who replied, once they’ve been offline for 5 minutes. {time} becomes 15m, 2h or 3d.', placeholder: 'Active {time} ago', defaultShow: true },
+  { key: 'waiting', n: 4, title: 'Waiting for a teammate', help: 'Under your company name until a teammate replies, during office hours.', placeholder: 'We’ll reply as soon as we can', defaultShow: true },
+  { key: 'away', n: 5, title: 'Outside office hours', help: 'Under your company name until a teammate replies, outside office hours.', placeholder: 'We’re away right now. We’ll reply when we’re back.', defaultShow: true },
+  { key: 'closed', n: 6, title: 'Closed conversation', help: 'Once the conversation is closed or resolved.', placeholder: 'This conversation has ended', defaultShow: false },
+];
 
 function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
@@ -238,7 +254,7 @@ function WidgetPreview({ a, brandName, screen, audience, dark, faces }: {
             <div className="min-w-0">
               <p className="font-semibold text-sm truncate">{brandName}</p>
               <p className="text-[11px] text-white/80 flex items-center gap-1 truncate">
-                <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full shrink-0" />{a.greeting || '—'}
+                <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full shrink-0" />{previewWaitingLine(a)}
               </p>
             </div>
           </div>
@@ -417,7 +433,7 @@ function AppPreview({ a, brandName, screen, audience, dark }: {
               <span className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-semibold text-white shrink-0" style={{ background: '#1f2937' }}>{brandName.charAt(0).toUpperCase()}</span>
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold truncate" style={{ color: c.text }}>{brandName}</p>
-                <p className="text-[11px] truncate" style={{ color: c.muted }}>{a.greeting || 'We reply in a few minutes'}</p>
+                <p className="text-[11px] truncate" style={{ color: c.muted }}>{previewWaitingLine(a)}</p>
               </div>
             </div>
             <div className="flex-1 p-3 flex flex-col gap-2 text-[13px] overflow-hidden">
@@ -1044,8 +1060,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const me = useStore(s => s.agent);
   const widgetSettings = useStore(s => s.widgetSettings);
   const setWidgetSettings = useStore(s => s.setWidgetSettings);
-  const chatColorTheme = useStore(s => s.chatColorTheme);
-  const setChatColorTheme = useStore(s => s.setChatColorTheme);
   const isAdmin = me?.role === 'admin';
   const origin = window.location.origin;
 
@@ -1063,6 +1077,11 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   // Widget › Content | Appearance, and the preview toolbar
   const [widgetSub, setWidgetSub] = useState<'content' | 'appearance'>('content');
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({ import: true, theme: true });
+  // Chat header lines as customers get them now (carries over the old settings until these are edited)
+  const [effectiveHeader, setEffectiveHeader] = useState<Record<string, { show: boolean; text: string; replyTime?: boolean }> | null>(null);
+  useEffect(() => {
+    fetch(`${BACKEND_URL}/api/workspace/public`).then(r => (r.ok ? r.json() : null)).then(ws => ws?.chatHeader && setEffectiveHeader(ws.chatHeader)).catch(() => {});
+  }, []);
   const [previewScreen, setPreviewScreen] = useState<PreviewScreen>('home');
   const [previewPlatform, setPreviewPlatform] = useState<PreviewPlatform>('web');
   const [previewAudience, setPreviewAudience] = useState<PreviewAudience>('users');
@@ -1188,6 +1207,7 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.error || 'Could not save Messenger settings');
     setData(d);
+    useStore.getState().setChatColorTheme(d.appearance?.bubbleStyle || 'brand'); // the Inbox follows at once
     return d;
   };
 
@@ -1540,19 +1560,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <p className="ic-help">Leave empty to use the customer-facing name from General settings.</p>
           </div>
           <div>
-            <label className="ic-label" htmlFor="msg-greeting">Chat header text</label>
-            <input
-              id="msg-greeting"
-              value={draft.greeting}
-              maxLength={80}
-              disabled={!isAdmin}
-              onChange={e => setA('greeting', e.target.value)}
-              className="ic-input"
-              placeholder="e.g. We reply in a few minutes"
-            />
-            <p className="ic-help">Shown under your name at the top of the chat (website, iOS and Android). To always show this text, turn off “Show the expected reply time” under Conversation.</p>
-          </div>
-          <div>
             <label className="ic-label" htmlFor="msg-welcome">Welcome message</label>
             <textarea
               id="msg-welcome"
@@ -1640,14 +1647,68 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           </div>
         </LookCard>
 
+        <LookCard title="Chat header" description="The line under the name at the top of a chat, on the website and in the iOS and Android apps." open={!!openCards.chatHeader} onToggle={() => setOpenCards(o => ({ ...o, chatHeader: !o.chatHeader }))}>
+          <p className="ic-help -mt-1">Each line has its own switch. Leave a text empty to use the built-in wording, which is translated with the rest of the Messenger.</p>
+          {CHAT_HEADER_ROWS.map(row => {
+            const cur = draft.chatHeader?.[row.key];
+            const eff = effectiveHeader?.[row.key];
+            const show = cur?.show ?? eff?.show ?? row.defaultShow;
+            const text = cur?.text ?? eff?.text ?? '';
+            const setLine = (patch: { show?: boolean; text?: string; replyTime?: boolean; handBack?: number }) =>
+              setDraft(d => ({ ...d, chatHeader: { ...(d.chatHeader || {}), [row.key]: { show, text, ...(row.key === 'waiting' ? { replyTime: (d.chatHeader?.waiting?.replyTime ?? effectiveHeader?.waiting?.replyTime ?? true) } : {}), ...(d.chatHeader?.[row.key] || {}), ...patch } } }));
+            const replyTime = row.key === 'waiting' ? (draft.chatHeader?.waiting?.replyTime ?? effectiveHeader?.waiting?.replyTime ?? true) : false;
+            return (
+              <div key={row.key} className="border-t border-line pt-3">
+                <div className="flex items-start gap-3">
+                  <Toggle checked={show} disabled={!isAdmin} onChange={v => setLine({ show: v })} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-medium text-ink">{row.n} · {row.title}</p>
+                    <p className="ic-help">{row.help}</p>
+                    {show && <>
+                      {row.key === 'waiting' && (
+                        <label className="flex items-center gap-2 mt-2 text-[13px] text-ink">
+                          <input type="checkbox" checked={replyTime} disabled={!isAdmin} onChange={e => setLine({ replyTime: e.target.checked })} />
+                          Show the expected reply time from Office hours instead (“We usually reply in a few minutes”)
+                        </label>
+                      )}
+                      {!(row.key === 'waiting' && replyTime) && (
+                        <input
+                          aria-label={`${row.title} text`}
+                          value={text}
+                          maxLength={80}
+                          disabled={!isAdmin}
+                          onChange={e => setLine({ text: e.target.value })}
+                          className="ic-input mt-2"
+                          placeholder={row.placeholder}
+                        />
+                      )}
+                      {row.key === 'lastSeen' && (
+                        <label className="block mt-2 text-[13px] text-ink">
+                          When the customer is waiting for a reply and the teammate has been offline for
+                          <select
+                            className="ic-input inline-block w-auto mx-1.5 py-1"
+                            value={draft.chatHeader?.lastSeen?.handBack ?? (effectiveHeader as any)?.lastSeen?.handBack ?? 30}
+                            disabled={!isAdmin}
+                            onChange={e => setLine({ handBack: Number(e.target.value) })}
+                          >
+                            <option value={30}>30 minutes</option>
+                            <option value={60}>1 hour</option>
+                            <option value={120}>2 hours</option>
+                            <option value={0}>never</option>
+                          </select>
+                          , show your company and line 4 (or 5 outside office hours) instead.
+                        </label>
+                      )}
+                      {row.key === 'waiting' && replyTime && <p className="ic-help">Your own text is used when no reply time is set in Office hours: {text || row.placeholder}</p>}
+                    </>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </LookCard>
+
         <LookCard title="Conversation" description="What customers can do inside a conversation." open={!!openCards.conv} onToggle={() => setOpenCards(o => ({ ...o, conv: !o.conv }))}>
-          <div className="flex items-start gap-3">
-            <Toggle checked={conv.showReplyTime !== false} disabled={!isAdmin} onChange={v => setConv({ showReplyTime: v })} />
-            <div>
-              <p className="text-[14px] font-medium text-ink">Show the expected reply time</p>
-              <p className="ic-help">“We reply in a few minutes” from Office hours, under your name. Off shows your own chat header text instead.</p>
-            </div>
-          </div>
           <div className="flex items-start gap-3">
             <Toggle checked={conv.allowNewWhileOpen !== false} disabled={!isAdmin} onChange={v => setConv({ allowNewWhileOpen: v })} />
             <div>
@@ -1886,26 +1947,31 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
           </>}
         </LookCard>
 
-        <SettingsFormSection title="Chat bubble colors" description="How message bubbles look in your Inbox and in the Messenger preview. Saved in this browser only.">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <SettingsFormSection title="Chat bubble colors" description="How message bubbles look for everyone: your team's Inbox, the website Messenger and the iOS and Android apps. The customer's own bubbles take the sender colour.">
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
             {([
-              { id: 'sky-blue', label: 'Sky blue', desc: 'Blue sender bubbles, soft grey recipient bubbles.', recipient: 'bg-subtle text-muted', sender: 'bg-[#0284c7] text-white' },
-              { id: 'classic', label: 'Classic violet', desc: 'Violet sender bubbles, bordered white recipient bubbles.', recipient: 'bg-surface border border-line text-muted', sender: 'bg-violet-600 text-white' },
-            ] as const).map(opt => (
+              { id: 'brand', label: 'Brand colour', desc: 'Your primary colour for sender bubbles, soft grey recipient bubbles.', recipient: 'bg-subtle text-muted', sender: { background: draft.themeColor, color: isLightColor(draft.themeColor) ? '#141414' : '#fff' } },
+              { id: 'sky-blue', label: 'Sky blue', desc: 'Blue sender bubbles, soft grey recipient bubbles.', recipient: 'bg-subtle text-muted', sender: { background: '#0284c7', color: '#fff' } },
+              { id: 'classic', label: 'Classic violet', desc: 'Violet sender bubbles, bordered white recipient bubbles.', recipient: 'bg-surface border border-line text-muted', sender: { background: '#7c3aed', color: '#fff' } },
+            ] as const).map(opt => {
+              const on = (draft.bubbleStyle || 'brand') === opt.id;
+              return (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setChatColorTheme(opt.id)}
-                className={`p-4 rounded-xl border text-left transition-colors ${chatColorTheme === opt.id ? 'border-ink ring-1 ring-ink bg-surface' : 'border-line hover:border-ink/30'}`}
+                disabled={!isAdmin}
+                onClick={() => setA('bubbleStyle', opt.id)}
+                className={`p-4 rounded-xl border text-left transition-colors disabled:cursor-not-allowed ${on ? 'border-ink ring-1 ring-ink bg-surface' : 'border-line hover:border-ink/30'}`}
               >
                 <span className="text-[14px] font-medium text-ink block mb-1">{opt.label}</span>
                 <span className="text-[13px] text-muted block mb-3">{opt.desc}</span>
                 <div className="flex flex-col gap-1.5 p-2 bg-subtle rounded-lg">
                   <div className={`${opt.recipient} w-2/3 px-1.5 py-1 rounded text-[11px]`}>Recipient bubble</div>
-                  <div className={`${opt.sender} w-2/3 px-1.5 py-1 rounded text-[11px] self-end text-right`}>Sender bubble</div>
+                  <div style={opt.sender} className="w-2/3 px-1.5 py-1 rounded text-[11px] self-end text-right">Sender bubble</div>
                 </div>
               </button>
-            ))}
+              );
+            })}
           </div>
         </SettingsFormSection>
         </>}

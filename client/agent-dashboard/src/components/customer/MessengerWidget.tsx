@@ -93,7 +93,18 @@ type Availability = {
   messenger?: Partial<MessengerAppearance>;
   inputs?: { files: boolean; mic: boolean; gifs?: boolean }; // Settings › Security › Attachments
   chatFlow?: LiveChatFlow | null;   // Settings › Chat flow (published), null when off
+  // Settings › Messenger › Chat header, filled in by the server (key = translation of the owner's own text)
+  chatHeader?: Record<string, { show: boolean; text: string; key?: string; replyTime?: boolean; handBack?: number }>;
+  teammates?: Record<string, { online: boolean; lastSeen?: string }>; // for "Active now" / "Active 15m ago"
 };
+
+/** 15m, 2h, 3d */
+function agoShort(ms: number) {
+  const min = Math.max(1, Math.floor(ms / 60000));
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
 
 /** "in 25 minutes", "at 9:00 AM", "tomorrow at 9:00 AM", "on Monday at 9:00 AM" */
 function describeBack(iso?: string): string {
@@ -112,9 +123,6 @@ function describeBack(iso?: string): string {
   return `on ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
 }
 
-function getStoredChatTheme(): 'sky-blue' | 'classic' {
-  return (localStorage.getItem('chat_color_theme') as any) || 'sky-blue';
-}
 
 /** Message body: **bold**, *italic*, `code`, safe links */
 const formatMarkdown = (text: string) => (
@@ -201,12 +209,10 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
 
   // ── Live theme settings (re-read whenever storage changes) ──────────────
   const [widgetSettings, setWidgetSettings] = useState(getStoredSettings);
-  const [chatColorTheme, setChatColorTheme] = useState<'sky-blue' | 'classic'>(getStoredChatTheme);
 
   useEffect(() => {
     const onStorage = () => {
       setWidgetSettings(getStoredSettings());
-      setChatColorTheme(getStoredChatTheme());
     };
     window.addEventListener('storage', onStorage);
     // Also poll every 500ms for same-tab changes (Zustand writes to localStorage)
@@ -385,6 +391,8 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
             messenger: data.messenger || undefined,
             chatFlow: data.chatFlow || null,
             inputs: data.messengerInputs || undefined,
+            chatHeader: data.chatHeader || undefined,
+            teammates: data.teammates || undefined,
           });
         })
         .catch(() => {})
@@ -450,7 +458,6 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   const homeCards: MessengerHomeCard[] = (m.home?.cards || DEFAULT_HOME_CARDS);
   const firstName = (identity.name || '').trim().split(/\s+/)[0];
   const homeHeading = m.home?.greetUser && identity.userId && firstName ? t('hiUser', { name: firstName }) : (m.home?.heading || t('hello'));
-  const greetingText = strings?.greeting || look.greeting;
   // Open tracker issues with a public notice ("We're aware of…"), shown on the home screen
   const [knownIssues, setKnownIssues] = useState<{ id: string; notice: string; updatedAt: string }[]>([]);
   useEffect(() => {
@@ -737,9 +744,47 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
 
   const inFlowChat = activeTab === 'chat' && (!!flowIntake || (!!activeConv?.bot && activeConv.bot.state !== 'handoff'));
   const flowLocked = !!availability?.chatFlow && inFlowChat;
+  // Settings › Messenger › Chat header: one line per state, each with its own switch and text (empty = built-in wording)
+  const chLine = (k: 'bot' | 'active' | 'lastSeen' | 'waiting' | 'away' | 'closed') => {
+    const saved = availability?.chatHeader?.[k], own = (m.chatHeader as any)?.[k];
+    const text = String(own?.text ?? saved?.text ?? '').trim();
+    return {
+      show: own?.show ?? saved?.show ?? k !== 'closed',
+      text: text && saved?.key && saved.text === text ? ((strings as any)?.[saved.key] || text) : text,
+    };
+  };
+  const waitingLine = chLine('waiting'), awayLine = chLine('away');
+  const replyTimeOn = (m.chatHeader?.waiting?.replyTime ?? availability?.chatHeader?.waiting?.replyTime ?? m.conversation?.showReplyTime) !== false;
   const headerSubtitle = isAway
-    ? t('awayBack', { when: describeBack(availability?.nextOpenAt) })
-    : (m.conversation?.showReplyTime !== false && availability?.replyTime && REPLY_TIME_KEY[availability.replyTime] ? t(REPLY_TIME_KEY[availability.replyTime]) : greetingText);
+    ? (awayLine.show ? awayLine.text || t('awayBack', { when: describeBack(availability?.nextOpenAt) }) : '')
+    : !waitingLine.show ? ''
+    : (replyTimeOn && availability?.replyTime && REPLY_TIME_KEY[availability.replyTime] ? t(REPLY_TIME_KEY[availability.replyTime]) : waitingLine.text || t('replyAsap'));
+  // Who the chat header shows: the bot, the teammate who replied last, or your company
+  const isTeammateReply = (x: Message) => x.sender?.type === 'agent' && !x.isInternalNote && x.sender.id !== 'bot' && x.sender.id !== 'ai-agent'
+    && !['bot', 'auto_reply', 'bot_choice'].includes(x.metadata?.type);
+  const lastReplyAt = activeTab === 'chat' ? chatMessages.map(x => isTeammateReply(x)).lastIndexOf(true) : -1;
+  const helper = lastReplyAt >= 0 ? chatMessages[lastReplyAt].sender : undefined;
+  // The customer wrote after the teammate's last reply: they're waiting for an answer
+  const customerWaiting = lastReplyAt >= 0 && chatMessages.slice(lastReplyAt + 1).some(x => x.sender?.type === 'customer' && !x.metadata?.type);
+  const convClosed = activeTab === 'chat' && (activeConv?.status === 'resolved' || activeConv?.status === 'closed');
+  const helperPresence = helper ? availability?.teammates?.[helper.id] : undefined;
+  const helperOffFor = helperPresence?.lastSeen ? Date.now() - new Date(helperPresence.lastSeen).getTime() : Infinity;
+  const helperOnline = !!helperPresence?.online || helperOffFor < 5 * 60_000; // "Active now" for 5 minutes after leaving
+  const chatHeader: { name: string; face?: { name: string; avatar?: string }; line: string; live: boolean } = (() => {
+    const flow = availability?.chatFlow;
+    if (inFlowChat && flow) { const l = chLine('bot'); return { name: flow.botName, line: l.show ? l.text : '', live: !isAway }; }
+    if (convClosed) { const l = chLine('closed'); return { name: helper?.name || look.brandName, face: helper, line: l.show ? l.text || t('headerClosed') : '', live: false }; }
+    if (helper) {
+      if (helperOnline) { const l = chLine('active'); return { name: helper.name, face: helper, line: l.show ? l.text || t('headerActive') : '', live: true }; }
+      // The customer is waiting and the teammate left long ago: your company and line 4/5 (Chat header › 3)
+      const handBack = (m.chatHeader?.lastSeen as any)?.handBack ?? availability?.chatHeader?.lastSeen?.handBack ?? 30;
+      if (customerWaiting && handBack > 0 && helperOffFor >= handBack * 60_000) return { name: look.brandName, line: headerSubtitle, live: !isAway };
+      const l = chLine('lastSeen');
+      const time = isFinite(helperOffFor) ? agoShort(helperOffFor) : '';
+      return { name: helper.name, face: helper, line: l.show && time ? (l.text || t('headerLastSeen')).replace('{time}', time) : '', live: false };
+    }
+    return { name: look.brandName, line: headerSubtitle, live: !isAway };
+  })();
   const chats = useMemo(() => sortedConversations.filter(c => c.kind !== 'ticket'), [sortedConversations]);
   // Widget › Content › Conversation: "Allow a new conversation while one is open" off → the button continues the open one
   const continueChat = m.conversation?.allowNewWhileOpen === false ? chats.find(c => c.status !== 'resolved' && c.status !== 'closed') || null : null;
@@ -1245,15 +1290,19 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   useEffect(() => { dictation.cancel(); dictation.clearError(); setGifPicker(false); }, [activeConv?.id, activeTab, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Bubble style helpers ─────────────────────────────────────────────────
+  // Settings › Messenger › Chat bubble colors (workspace): brand colour (default), sky blue or classic violet
+  const bubbleStyle = m.bubbleStyle || 'brand';
+  const themeIsLight = (() => { const h = themeColor.replace('#', ''); if (h.length !== 6) return false;
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7; })();
   const senderBubbleStyle =
-    chatColorTheme === 'sky-blue'
-      ? { background: '#0284c7', color: '#fff' }
-      : { background: 'linear-gradient(135deg, #7c3aed, #4f46e5)', color: '#fff' };
+    bubbleStyle === 'sky-blue' ? { background: '#0284c7', color: '#fff' }
+    : bubbleStyle === 'classic' ? { background: '#7c3aed', color: '#fff' }
+    : { background: themeColor, color: themeIsLight ? '#141414' : '#fff' };
 
   const recipientBubbleClass =
-    chatColorTheme === 'sky-blue'
-      ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
-      : 'bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 text-slate-800 dark:text-slate-200';
+    bubbleStyle === 'classic'
+      ? 'bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+      : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100';
 
   // Not allowed on this domain (Settings > Messenger > Security), or still waiting for the host page
   if (blocked || !booted) return null;
@@ -1314,14 +1363,18 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                 )}
-                {m.logoUrl && !(inFlowChat && liveFlow) && (
+                {chatHeader.face ? (
+                  chatHeader.face.avatar
+                    ? <img src={chatHeader.face.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+                    : <span className="w-9 h-9 rounded-full bg-black/25 flex items-center justify-center text-[14px] font-semibold uppercase shrink-0">{chatHeader.face.name.trim().charAt(0)}</span>
+                ) : m.logoUrl && !(inFlowChat && liveFlow) && (
                   <img src={m.logoUrl} alt="" className={`${compactHeader ? 'h-8 max-w-[64px]' : 'h-10 max-w-[96px]'} w-auto object-contain shrink-0`} />
                 )}
                 <div className="min-w-0 flex-1 pr-8 text-left">
-                  <h3 className={`font-bold truncate leading-tight ${compactHeader ? 'text-[15px]' : 'text-lg tracking-wide'}`}>{inFlowChat && liveFlow ? liveFlow.botName : look.brandName}</h3>
+                  <h3 className={`font-bold truncate leading-tight ${compactHeader ? 'text-[15px]' : 'text-lg tracking-wide'}`}>{chatHeader.name}</h3>
                   <p className="text-xs text-white/80 flex items-center gap-1.5 mt-0.5 min-w-0">
-                    <span className={`w-2 h-2 rounded-full ${isAway ? 'bg-slate-300' : 'bg-emerald-400 animate-pulse'}`} />
-                    <span className="truncate">{inFlowChat && liveFlow ? liveFlow.botSubtitle : activeTab === 'chat' && (activeConv?.status === 'resolved' || activeConv?.status === 'closed') ? '' : headerSubtitle}</span>
+                    {chatHeader.line && <span className={`w-2 h-2 rounded-full ${chatHeader.live ? 'bg-emerald-400 animate-pulse' : 'bg-slate-300'}`} />}
+                    <span className="truncate">{chatHeader.line}</span>
                   </p>
                 </div>
               </div>

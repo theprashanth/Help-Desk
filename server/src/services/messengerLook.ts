@@ -49,6 +49,11 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
     else if (typeof input.homeColor !== 'string' || !HEX.test(input.homeColor)) return 'homeColor must be a hex color like #000000';
     else next.homeColor = input.homeColor;
   }
+  if (input.bubbleStyle !== undefined) {
+    if (input.bubbleStyle === '' || input.bubbleStyle === null || input.bubbleStyle === 'brand') delete next.bubbleStyle;
+    else if (input.bubbleStyle !== 'sky-blue' && input.bubbleStyle !== 'classic') return 'bubbleStyle must be brand, sky-blue or classic';
+    else next.bubbleStyle = input.bubbleStyle;
+  }
   if (input.headerGradient !== undefined) {
     const g = input.headerGradient || {};
     if (g.to !== undefined && g.to !== '' && (typeof g.to !== 'string' || !HEX.test(g.to))) return 'The gradient colour must be a hex color like #1E293B';
@@ -114,6 +119,23 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
     if (patterns.some(x => x.length > 200)) return 'Page rules can be at most 200 characters';
     if ((pages === 'only' || pages === 'except') && !patterns.length) return 'Add at least one page address';
     next.visibility = { ...(pages ? { pages } : {}), ...(patterns.length ? { patterns } : {}), ...(audience ? { audience } : {}), ...(schedule ? { schedule } : {}), ...(devices ? { devices } : {}) };
+  }
+  if (input.chatHeader !== undefined) {
+    const h = input.chatHeader || {};
+    if (typeof h !== 'object') return 'chatHeader must be an object';
+    const out: Record<string, any> = {};
+    for (const k of ['bot', 'active', 'lastSeen', 'waiting', 'away', 'closed']) {
+      const l = h[k];
+      if (l === undefined || l === null) continue;
+      if (typeof l !== 'object') return `chatHeader.${k} must be an object`;
+      if (l.show !== undefined && typeof l.show !== 'boolean') return `chatHeader.${k}.show must be true or false`;
+      if (l.text !== undefined && (typeof l.text !== 'string' || l.text.trim().length > 80)) return 'Chat header texts can be at most 80 characters';
+      if (k === 'waiting' && l.replyTime !== undefined && typeof l.replyTime !== 'boolean') return 'chatHeader.waiting.replyTime must be true or false';
+      if (k === 'lastSeen' && l.handBack !== undefined && ![0, 30, 60, 120].includes(l.handBack)) return 'Show your company after 30 minutes, 1 hour, 2 hours or never';
+      out[k] = { ...(l.show !== undefined ? { show: l.show } : {}), ...(l.text !== undefined ? { text: l.text.trim() } : {}), ...(k === 'waiting' && l.replyTime !== undefined ? { replyTime: l.replyTime } : {}),
+        ...(k === 'lastSeen' && l.handBack !== undefined ? { handBack: l.handBack } : {}) };
+    }
+    next.chatHeader = out;
   }
   return oneOf('colorScheme', ['light', 'dark', 'system'])
     || oneOf('launcherIcon', ['chat', 'question', 'headset'])

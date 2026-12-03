@@ -347,7 +347,10 @@ async function startServer() {
           inWs(() => {
             SocketService.broadcastAgentOffline(agentId);
             // Update status in repo
-            RepositoryFactory.getUserRepository().update(agentId, { status: 'offline', lastSeen: new Date().toISOString() })
+            // Away teammates keep the time they went away (the Messenger's "Active 15m ago" counts from it)
+            const users = RepositoryFactory.getUserRepository();
+            users.findById(agentId)
+              .then(u => users.update(agentId, u?.away ? { status: 'offline' } : { status: 'offline', lastSeen: new Date().toISOString() }))
               .catch(err => console.error(`Failed to update offline status for agent ${agentId}:`, err.message));
           });
           console.log(`[Socket.IO] Agent ${value.name} went offline`);

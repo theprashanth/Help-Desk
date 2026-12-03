@@ -50,6 +50,9 @@ enum Strings {
         "joined": "{name} joined the conversation",
         "waitingTeammate": "Waiting for a teammate",
         "active": "Active",
+        "headerActive": "Active now",
+        "headerLastSeen": "Active {time} ago",
+        "headerClosed": "This conversation has ended",
         "askQuestion": "Ask a question…",
         "justNow": "Just now",
         "knownIssue": "Known issue",
@@ -70,6 +73,17 @@ enum Strings {
 @MainActor
 final class Localizer: ObservableObject {
     @Published private var strings: [String: String] = [:]
+
+    /// The owner's own text (Settings › Messenger › Chat header), translated when the server sent a translation.
+    func own(_ key: String?, _ text: String) -> String { key.flatMap { strings[$0] } ?? text }
+
+    /// A chat header line: nil when switched off; the owner's text, else the built-in wording.
+    func headerLine(_ ws: HDWorkspace?, _ state: String, builtIn: String, showByDefault: Bool = true) -> String? {
+        let line = ws?.chatHeader?[state]
+        guard line?.show ?? showByDefault else { return nil }
+        let text = (line?.text ?? "").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? builtIn : own(line?.key, text)
+    }
 
     func t(_ key: String, _ vars: [String: String] = [:]) -> String {
         var s = strings[key] ?? Strings.english[key] ?? key

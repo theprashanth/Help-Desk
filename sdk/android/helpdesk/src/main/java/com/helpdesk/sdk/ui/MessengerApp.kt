@@ -406,7 +406,7 @@ internal fun ConversationsScreen(store: MessengerStore, theme: MessengerTheme, l
         else if (list.isEmpty()) EmptyState(l.t("noConversations"))
         else LazyColumn {
             items(list, key = { it.id }) { c ->
-                Box(Modifier.clickable { onOpen(Route.Chat(c.id)) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Box(Modifier.fillMaxWidth().clickable { onOpen(Route.Chat(c.id)) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     RecentRow(store, c, allMessages[c.id].orEmpty().lastOrNull { it.isTeammateReply }?.sender, theme, l)
                 }
                 HorizontalDivider()
