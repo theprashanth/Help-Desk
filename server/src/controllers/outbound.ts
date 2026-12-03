@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
 import { RecordRepository, StoredRecord } from '../repositories/records';
 import { logAudit } from '../services/audit';
-import { CarouselScreen, Customer, OutboundMessage, OutboundPlatform } from '../../../shared/src/types';
+import { CarouselScreen, Customer, OutboundMessage, OutboundPlatform, SurveyAnswer, SurveyQuestion } from '../../../shared/src/types';
 
 /**
  * Proactive messages (Settings › Outbound): chat messages that pop up from the Messenger launcher,
@@ -13,9 +13,13 @@ import { CarouselScreen, Customer, OutboundMessage, OutboundPlatform } from '../
 export const outboundRepo = new RecordRepository<OutboundMessage>('outbound_messages', 'out');
 type Receipt = StoredRecord & { messageId: string; customerId: string; openedAt?: string; dismissedAt?: string; repliedAt?: string; conversationId?: string };
 export const receiptsRepo = new RecordRepository<Receipt>('outbound_receipts', 'orc');
+/** A person's answers to a survey, saved as they go (completedAt once they reach the end). */
+type SurveyResponse = StoredRecord & { messageId: string; customerId: string; answers: Record<string, SurveyAnswer>; completedAt?: string };
+export const surveyResponsesRepo = new RecordRepository<SurveyResponse>('survey_responses', 'srv');
 
 const OPS = ['contains', 'equals', 'starts_with'];
-const KINDS = ['chat', 'banner', 'push', 'carousel'];
+const KINDS = ['chat', 'banner', 'push', 'carousel', 'survey'];
+const QUESTION_TYPES: SurveyQuestion['type'][] = ['rating', 'nps', 'emoji', 'choice', 'text'];
 const PLATFORMS: OutboundPlatform[] = ['web', 'ios', 'android'];
 /** Push notifications and carousels only exist in the apps. */
 const APP_ONLY = (kind: string) => kind === 'push' || kind === 'carousel';
@@ -63,15 +67,57 @@ function cleanScreens(raw: unknown): { screens?: CarouselScreen[]; error?: strin
   return { screens };
 }
 
+function cleanQuestions(raw: unknown): { questions?: SurveyQuestion[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: 'A survey needs at least one question' };
+  if (raw.length > 10) return { error: 'A survey can have up to 10 questions' };
+  const questions: SurveyQuestion[] = [];
+  const seen = new Set<string>();
+  for (const [i, x] of raw.entries()) {
+    const n = i + 1;
+    const type = x?.type;
+    if (!QUESTION_TYPES.includes(type)) return { error: `Question ${n}: choose a type` };
+    const prompt = String(x?.prompt ?? '').trim();
+    if (!prompt) return { error: `Question ${n} needs a question` };
+    if (prompt.length > 200) return { error: `Question ${n}: questions can be up to 200 characters` };
+    // Keep the id a question had, so answers already given stay with it; new questions get one
+    let id = typeof x?.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : '';
+    if (!id || seen.has(id)) id = `q_${Math.random().toString(36).slice(2, 10)}`;
+    seen.add(id);
+    const q: SurveyQuestion = { id, type, prompt, ...(x?.required ? { required: true } : {}) };
+    if (type === 'choice') {
+      const options = Array.isArray(x?.options) ? x.options.map((o: unknown) => String(o ?? '').trim()).filter(Boolean) : [];
+      if (options.length < 2) return { error: `Question ${n}: add at least two options` };
+      if (options.length > 8) return { error: `Question ${n}: up to 8 options` };
+      if (options.some((o: string) => o.length > 80)) return { error: `Question ${n}: options can be up to 80 characters` };
+      if (new Set(options.map((o: string) => o.toLowerCase())).size !== options.length) return { error: `Question ${n}: options must be different` };
+      q.options = options;
+      if (x?.multiple) q.multiple = true;
+    }
+    questions.push(q);
+  }
+  return { questions };
+}
+
+/** Check one answer against its question; undefined = not a valid answer. */
+function cleanAnswer(q: SurveyQuestion, v: unknown): SurveyAnswer | undefined {
+  if (q.type === 'rating' || q.type === 'emoji') return Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5 ? v as number : undefined;
+  if (q.type === 'nps') return Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10 ? v as number : undefined;
+  if (q.type === 'text') { const t = typeof v === 'string' ? v.trim().slice(0, 2000) : ''; return t || undefined; }
+  const picked = (Array.isArray(v) ? v : [v]).filter((o): o is string => typeof o === 'string' && !!q.options?.includes(o));
+  const unique = Array.from(new Set(picked));
+  if (!unique.length || (!q.multiple && unique.length > 1)) return undefined;
+  return unique;
+}
+
 async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<OutboundMessage, 'id'>; error?: string }> {
   const name = b.name !== undefined ? String(b.name).trim() : cur?.name;
   if (!name) return { error: 'Give the message a name' };
   const kind = b.kind ?? cur?.kind ?? 'chat';
   if (!KINDS.includes(kind)) return { error: 'kind must be chat, banner, push or carousel' };
   const body = b.body !== undefined ? String(b.body).trim() : cur?.body || '';
-  if (kind !== 'carousel' && !body) return { error: 'Write the message' };
-  const maxBody = kind === 'banner' ? 300 : kind === 'push' ? 240 : 2000;
-  if (body.length > maxBody) return { error: kind === 'banner' ? 'Banners can be up to 300 characters' : kind === 'push' ? 'Push notifications can be up to 240 characters' : 'Messages can be up to 2000 characters' };
+  if (kind !== 'carousel' && kind !== 'survey' && !body) return { error: 'Write the message' };
+  const maxBody = kind === 'banner' ? 300 : kind === 'push' ? 240 : kind === 'survey' ? 500 : 2000;
+  if (body.length > maxBody) return { error: kind === 'banner' ? 'Banners can be up to 300 characters' : kind === 'push' ? 'Push notifications can be up to 240 characters' : kind === 'survey' ? 'The intro can be up to 500 characters' : 'Messages can be up to 2000 characters' };
   const title = b.title !== undefined ? String(b.title || '').trim() : cur?.title || '';
   if (title.length > 60) return { error: 'Titles can be up to 60 characters' };
   let senderId = b.senderId !== undefined ? b.senderId || undefined : cur?.senderId;
@@ -94,6 +140,15 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
     if (r.error) return { error: r.error };
     screens = r.screens;
   }
+  let questions: SurveyQuestion[] | undefined;
+  let thanks: string | undefined;
+  if (kind === 'survey') {
+    const r = cleanQuestions(b.questions !== undefined ? b.questions : cur?.questions);
+    if (r.error) return { error: r.error };
+    questions = r.questions;
+    thanks = String(b.thanks !== undefined ? b.thanks ?? '' : cur?.thanks ?? '').trim();
+    if (thanks.length > 200) return { error: 'The thank-you message can be up to 200 characters' };
+  }
   const a = b.audience ?? cur?.audience ?? { people: 'everyone' };
   if (!['everyone', 'leads', 'users'].includes(a.people)) return { error: 'Audience must be everyone, leads or users' };
   let platforms: OutboundPlatform[] | undefined;
@@ -111,18 +166,19 @@ async function clean(b: any, cur?: OutboundMessage): Promise<{ value?: Omit<Outb
     const defs = (await RepositoryFactory.getWorkspaceRepository().findById((await import('../context/tenant.context')).getActiveWorkspaceId()))?.customerAttributes || [];
     if (!defs.some(d => d.key === attribute.key)) return { error: 'Unknown attribute in the audience' };
   }
-  // Push notifications go out once; a carousel shows once per person
-  const frequency = APP_ONLY(kind) ? 'once' : b.frequency ?? cur?.frequency ?? 'once';
+  // Push notifications go out once; a carousel or survey shows once per person
+  const frequency = APP_ONLY(kind) || kind === 'survey' ? 'once' : b.frequency ?? cur?.frequency ?? 'once';
   if (!['once', 'every_page'].includes(frequency)) return { error: 'frequency must be once or every_page' };
   const state = b.state ?? cur?.state ?? 'paused';
   if (!['live', 'paused'].includes(state)) return { error: 'state must be live or paused' };
   return {
     value: {
-      name: name.slice(0, 80), kind, body, ...(kind === 'push' && title ? { title } : {}),
+      name: name.slice(0, 80), kind, body, ...((kind === 'push' || kind === 'survey') && title ? { title } : {}),
       ...(kind === 'chat' && senderId ? { senderId } : {}),
       ...((kind === 'banner' || kind === 'push') && link ? { link } : {}),
       ...(kind === 'banner' ? { bannerStyle: (b.bannerStyle ?? cur?.bannerStyle) === 'promo' ? 'promo' as const : 'info' as const } : {}),
       ...(screens ? { screens } : {}),
+      ...(questions ? { questions, ...(thanks ? { thanks } : {}) } : {}),
       audience: { people: a.people, ...(platforms ? { platforms } : cur?.audience?.platforms && cur.kind === kind ? { platforms: cur.audience.platforms } : {}), ...(pageUrl ? { pageUrl } : {}), ...(attribute ? { attribute } : {}) },
       frequency, state, ...(cur?.sentAt ? { sentAt: cur.sentAt } : {}),
       stats: cur?.stats || { sent: 0, opened: 0, replied: 0, dismissed: 0 },
@@ -153,6 +209,8 @@ export async function deleteOutbound(req: AuthenticatedRequest, res: Response) {
   const cur = await outboundRepo.get(req.params.id);
   if (!cur) return res.status(404).json({ error: 'Message not found' });
   await outboundRepo.delete(cur.id);
+  // A survey's answers go with it
+  for (const x of (await surveyResponsesRepo.list()).filter(x => x.messageId === cur.id)) await surveyResponsesRepo.delete(x.id);
   await logAudit(req, 'outbound.deleted', `Deleted the message “${cur.name}”`, { target: cur.name });
   return res.json({ success: true });
 }
@@ -218,6 +276,7 @@ export async function matchOutbound(req: AuthenticatedRequest, res: Response) {
       id: m.id, kind: m.kind, body: m.body, link: m.link, bannerStyle: m.bannerStyle || 'info',
       sender: sender ? { name: sender.name, avatar: sender.avatar } : null,
       ...(m.kind === 'carousel' ? { screens: m.screens || [] } : {}),
+      ...(m.kind === 'survey' ? { title: m.title || '', questions: m.questions || [], thanks: m.thanks || '' } : {}),
     });
   }
   return res.json(out.slice(0, 3));
@@ -236,6 +295,57 @@ export async function outboundEvent(req: AuthenticatedRequest, res: Response) {
     await bumpStat(req.params.id, event as 'opened' | 'dismissed');
   }
   return res.json({ ok: true });
+}
+
+/**
+ * POST /api/messenger/outbound/:id/answers { customerId, answers: { [questionId]: answer }, done? }
+ * Saved after each step, so a half-finished survey still counts; done = they reached the end.
+ */
+export async function surveyAnswers(req: AuthenticatedRequest, res: Response) {
+  const customerId = String(req.body?.customerId || '');
+  const raw = req.body?.answers;
+  if (!customerId || !raw || typeof raw !== 'object' || Array.isArray(raw)) return res.status(400).json({ error: 'customerId and answers are required' });
+  const m = await outboundRepo.get(req.params.id);
+  if (!m || m.kind !== 'survey') return res.status(404).json({ error: 'Survey not found' });
+  const r = (await receiptsRepo.list()).find(x => x.messageId === m.id && x.customerId === customerId);
+  if (!r) return res.status(404).json({ error: 'Not shown to this person' });
+  const answers: Record<string, SurveyAnswer> = {};
+  for (const q of m.questions || []) {
+    if (!(q.id in raw)) continue;
+    const v = cleanAnswer(q, raw[q.id]);
+    if (v === undefined) return res.status(400).json({ error: `That's not an answer to “${q.prompt}”` });
+    answers[q.id] = v;
+  }
+  const done = !!req.body?.done;
+  const existing = (await surveyResponsesRepo.list()).find(x => x.messageId === m.id && x.customerId === customerId);
+  if (done) {
+    const all = { ...(existing?.answers || {}), ...answers };
+    const missing = (m.questions || []).find(q => q.required && !(q.id in all));
+    if (missing) return res.status(400).json({ error: `“${missing.prompt}” needs an answer` });
+  }
+  const now = new Date().toISOString();
+  if (existing?.completedAt) return res.json({ ok: true }); // answered already: keep the first, finished response
+  if (existing) await surveyResponsesRepo.update(existing.id, { answers: { ...existing.answers, ...answers }, ...(done ? { completedAt: now } : {}) });
+  else await surveyResponsesRepo.create({ messageId: m.id, customerId, answers, ...(done ? { completedAt: now } : {}) });
+  // Started = opened; finished = completed (the stats' "replied")
+  if (!r.openedAt) { await receiptsRepo.update(r.id, { openedAt: now }); await bumpStat(m.id, 'opened'); }
+  if (done && !r.repliedAt) { await receiptsRepo.update(r.id, { repliedAt: now }); await bumpStat(m.id, 'replied'); }
+  return res.json({ ok: true });
+}
+
+/** GET /api/outbound/:id/responses → each person's answers, newest first. */
+export async function listSurveyResponses(req: AuthenticatedRequest, res: Response) {
+  const m = await outboundRepo.get(req.params.id);
+  if (!m || m.kind !== 'survey') return res.status(404).json({ error: 'Survey not found' });
+  const customers = RepositoryFactory.getCustomerRepository();
+  const list = (await surveyResponsesRepo.list()).filter(x => x.messageId === m.id)
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const out = [];
+  for (const x of list) {
+    const c = await customers.findById(x.customerId);
+    out.push({ id: x.id, customer: { id: x.customerId, name: c?.name || 'Visitor', email: c?.email || '' }, answers: x.answers, completedAt: x.completedAt || null, updatedAt: x.updatedAt });
+  }
+  return res.json(out);
 }
 
 /** createTicket: the customer answered a chat message → it starts the conversation, from its sender. */

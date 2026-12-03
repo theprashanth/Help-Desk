@@ -18,6 +18,7 @@ final class InAppBanner {
     /// A teammate's reply still waiting to be seen: stays until it's opened or swiped away.
     private var waitingReply: HDMessage?
     private weak var carouselHost: UIViewController?
+    private weak var surveyHost: UIViewController?
     private var bag = Set<AnyCancellable>()
 
     init(store: MessengerStore) {
@@ -30,6 +31,8 @@ final class InAppBanner {
             .sink { [weak self] b in self?.showTopBanner(b) }.store(in: &bag)
         store.$carousel.compactMap { $0 }.receive(on: DispatchQueue.main)
             .sink { [weak self] c in self?.showCarousel(c) }.store(in: &bag)
+        store.$survey.compactMap { $0 }.receive(on: DispatchQueue.main)
+            .sink { [weak self] s in self?.showSurvey(s) }.store(in: &bag)
         // The Messenger opened: nothing over it. Closed: bring back what's still waiting.
         store.$messengerVisible.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] visible in
@@ -58,6 +61,7 @@ final class InAppBanner {
         if bottom == nil { if let r = waitingReply { showReply(r) } else { showOutboundChat(store.outboundChat) } }
         if top == nil { showTopBanner(store.outboundBanner) }
         if let c = store.carousel { showCarousel(c) }
+        if let s = store.survey { showSurvey(s) }
     }
 
     private var activeScene: UIWindowScene? {
@@ -116,7 +120,8 @@ final class InAppBanner {
 
     @discardableResult
     private func presentBottom(_ card: BannerCard) -> Bool {
-        guard let scene = activeScene else { return false }
+        // Not over a survey: it comes back when the survey closes
+        guard surveyHost == nil, let scene = activeScene else { return false }
         hide()
         let host = UIHostingController(rootView: card)
         host.view.backgroundColor = .clear
@@ -183,7 +188,7 @@ final class InAppBanner {
     // MARK: Carousel
 
     private func showCarousel(_ carousel: HDOutbound) {
-        guard !store.messengerVisible, HelpDesk.inAppVisible.value, carouselHost == nil, activeScene != nil,
+        guard !store.messengerVisible, HelpDesk.inAppVisible.value, carouselHost == nil, surveyHost == nil, activeScene != nil,
               let presenter = HelpDesk.topViewController() else { return }
         let theme = Theme(store.workspace, store.localizer)
         var host: UIViewController?
@@ -203,6 +208,36 @@ final class InAppBanner {
         carouselHost = h
         hide(); hideTop()
         presenter.present(h, animated: true)
+    }
+
+    // MARK: Survey
+
+    /// A card over a dimmed app; one at a time, never over a carousel or the Messenger.
+    private func showSurvey(_ survey: HDOutbound) {
+        guard !store.messengerVisible, HelpDesk.inAppVisible.value, surveyHost == nil, carouselHost == nil, activeScene != nil,
+              let presenter = HelpDesk.topViewController() else { return }
+        let theme = Theme(store.workspace, store.localizer)
+        var host: UIViewController?
+        var answered = false
+        let view = SurveyView(survey: survey, accent: theme.accent, l: store.localizer,
+                              onAnswer: { [weak self] answers, done in
+                                  answered = true
+                                  self?.store.sendSurveyAnswers(survey.id, answers, done: done)
+                              },
+                              onClose: { [weak self] _ in
+                                  // Closed before answering anything: it doesn't come back
+                                  if !answered { self?.store.outboundEvent(survey.id, "dismissed") }
+                                  self?.store.survey = nil
+                                  host?.dismiss(animated: false) { self?.showWaiting() }
+                              })
+        let h = UIHostingController(rootView: view)
+        h.view.backgroundColor = .clear
+        h.modalPresentationStyle = .overFullScreen
+        h.modalTransitionStyle = .crossDissolve
+        host = h
+        surveyHost = h
+        hide(); hideTop()
+        presenter.present(h, animated: false)
     }
 }
 

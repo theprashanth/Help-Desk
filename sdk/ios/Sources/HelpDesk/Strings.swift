@@ -68,6 +68,11 @@ enum Strings {
         "searchGifs": "Search GIFs",
         "noGifs": "No GIFs found",
         "next": "Next",
+        "stepOf": "{n} of {total}",
+        "notLikely": "Not likely",
+        "veryLikely": "Very likely",
+        "typeAnswer": "Type your answer…",
+        "surveyThanks": "Thanks for your feedback!",
         "done": "Done",
     ]
 }

@@ -31,7 +31,7 @@
   var frameReady = false;
   var pending = [];        // messages waiting for the iframe
   var open = false;
-  var layout = { position: 'right', showLauncher: true, hidden: false, preview: false, launcher: null, side: 12, bottom: 12 };
+  var layout = { position: 'right', showLauncher: true, hidden: false, preview: false, survey: false, launcher: null, side: 12, bottom: 12 };
   var bannerEl = null;     // proactive banner drawn across the top of the host page
 
   function send(type, extra) {
@@ -57,6 +57,10 @@
     if (open) {
       s.width = Math.min(roomW, 432) + 'px';
       s.height = Math.min(roomH, 696) + 'px';
+    } else if (layout.survey) {
+      // A survey pops up above the launcher: room for its tallest step
+      s.width = Math.min(roomW, 400) + 'px';
+      s.height = Math.min(roomH, 600) + 'px';
     } else if (layout.preview) {
       // A proactive message pops up above the launcher
       s.width = Math.min(roomW, Math.max(340, (layout.launcher ? layout.launcher.w : 64) + 24)) + 'px';
@@ -95,6 +99,7 @@
       layout.showLauncher = d.showLauncher !== false;
       layout.hidden = !!d.hidden;
       layout.preview = !!d.preview;
+      layout.survey = !!d.survey;
       var px = function (v) { v = Number(v); return isFinite(v) ? Math.max(0, Math.min(200, Math.round(v))) : 12; };
       layout.side = d.side === undefined ? 12 : px(d.side);
       layout.bottom = d.bottom === undefined ? 12 : px(d.bottom);

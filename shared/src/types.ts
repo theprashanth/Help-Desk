@@ -626,6 +626,19 @@ export interface CarouselScreen {
   button?: { label: string; url?: string }; // url: a web link or the app's own deep link (myapp://…); none = next screen / done
 }
 
+/** One question of a survey. */
+export interface SurveyQuestion {
+  id: string;                 // stable across edits, so answers stay matched to their question
+  type: 'rating' | 'nps' | 'emoji' | 'choice' | 'text'; // rating 1–5 stars, nps 0–10, emoji 1–5 faces, choice, free text
+  prompt: string;
+  options?: string[];         // choice: 2–8 options
+  multiple?: boolean;         // choice: people may pick several
+  required?: boolean;         // can't be skipped
+}
+
+/** A person's answers to a survey: by question id; rating/nps/emoji a number, choice a list of options, text a string. */
+export type SurveyAnswer = number | string | string[];
+
 /**
  * Proactive (outbound) message: a chat message or a banner (website and apps), or a mobile-only push
  * notification or full-screen carousel.
@@ -634,13 +647,15 @@ export interface OutboundMessage {
   id: string;
   workspaceId?: string;
   name: string;               // internal name
-  kind: 'chat' | 'banner' | 'push' | 'carousel';
-  body: string;               // markdown (push: plain text)
-  title?: string;             // push: the notification's title
+  kind: 'chat' | 'banner' | 'push' | 'carousel' | 'survey';
+  body: string;               // markdown (push: plain text; survey: optional intro)
+  title?: string;             // push: the notification's title; survey: optional heading
   senderId?: string;          // chat: teammate it comes from
   link?: { label: string; url: string }; // banner: optional button; push: url opened on tap (label unused)
   bannerStyle?: 'info' | 'promo';
   screens?: CarouselScreen[]; // carousel: 1–5 screens
+  questions?: SurveyQuestion[]; // survey: 1–10 questions, one per step
+  thanks?: string;            // survey: shown after the last answer
   audience: {
     people: 'everyone' | 'leads' | 'users';
     platforms?: OutboundPlatform[]; // unset = website only (messages made before the apps could show them)
@@ -650,7 +665,7 @@ export interface OutboundMessage {
   frequency: 'once' | 'every_page';  // once per person, or on every matching page until dismissed
   state: 'live' | 'paused';
   sentAt?: string;            // push: when it went out (sent once, when first set live)
-  stats?: { sent: number; opened: number; replied: number; dismissed: number };
+  stats?: { sent: number; opened: number; replied: number; dismissed: number }; // survey: replied = completed
   createdAt?: string;
   updatedAt?: string;
 }
