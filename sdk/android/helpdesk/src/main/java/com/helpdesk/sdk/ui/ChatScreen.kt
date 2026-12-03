@@ -297,7 +297,8 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             // Settings › Messenger › Chat header: the bot, the teammate who replied last, or your logo and company name
             val closed = conversation?.status == "resolved" || conversation?.status == "closed"
             val botChat = if (conversation == null) flow != null else conversation.botActive
-            val person = if (botChat || (!closed && handedBack)) null else helper
+            // Closed: your company, not the teammate
+            val person = if (botChat || closed || handedBack) null else helper
             val logo = store.api.absolute(ws?.messenger?.logoUrl)
             Box {
                 if (person != null) Avatar(person.name, store.api.absolute(person.avatar), 36.dp, avatarFill(), filled = true)

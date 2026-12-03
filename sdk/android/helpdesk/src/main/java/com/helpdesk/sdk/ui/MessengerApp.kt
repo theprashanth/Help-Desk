@@ -223,7 +223,8 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val unread = convs.filter { !it.isTicket }.sumOf { it.unread }
     val showTickets = true
     // The conversation worth showing: an unread reply first, then the latest open one, then the latest of all
-    val recent = convs.firstOrNull { it.unread > 0 } ?: convs.firstOrNull { it.isOpen } ?: convs.firstOrNull()
+    // Unread first, then the latest chat a teammate answered (even closed), then the latest open one
+    val recent = convs.firstOrNull { it.unread > 0 } ?: convs.firstOrNull { it.teammateReplied == true } ?: convs.firstOrNull { it.isOpen } ?: convs.firstOrNull()
     val bg = MaterialTheme.colorScheme.background
     // Status bar icons readable on the home background (white on dark), back to normal when leaving home
     val view = androidx.compose.ui.platform.LocalView.current

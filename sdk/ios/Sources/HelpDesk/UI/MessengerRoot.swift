@@ -136,7 +136,8 @@ struct HomeView: View {
         let tickets = convs.filter(\.isTicket)
         let showTickets = true
         // The conversation worth showing: an unread reply first, then the latest open one, then the latest of all
-        let recent = convs.first { $0.unread > 0 } ?? convs.first(where: \.isOpen) ?? convs.first
+        // Unread first, then the latest chat a teammate answered (even closed), then the latest open one
+        let recent = convs.first { $0.unread > 0 } ?? convs.first { $0.teammateReplied == true } ?? convs.first(where: \.isOpen) ?? convs.first
         // Unread replies in conversations (tickets show their own dot)
         let unread = convs.filter { !$0.isTicket }.reduce(0) { $0 + $1.unread }
         let home = store.workspace?.messenger?.home

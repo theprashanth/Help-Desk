@@ -57,6 +57,8 @@ public struct HDConversation: Codable, Identifiable, Hashable, Sendable {
     public let bot: HDBotState?
     public let rating: HDRating?
     public let csatRequestedAt: String?
+    /// A teammate has answered in it (the home's "Recent message" prefers these, even closed)
+    public let teammateReplied: Bool?
 
     public var unread: Int { unreadCountCustomer ?? 0 }
     var preview: String { customerSnippet ?? lastMessageSnippet ?? title ?? "" }

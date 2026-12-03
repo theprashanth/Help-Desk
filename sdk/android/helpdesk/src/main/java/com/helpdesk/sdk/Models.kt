@@ -75,6 +75,8 @@ data class HDConversation(
     val bot: HDBotState? = null,
     val rating: HDRating? = null,
     val csatRequestedAt: String? = null,
+    /** A teammate has answered in it (the home's "Recent message" prefers these, even closed) */
+    val teammateReplied: Boolean? = null,
 ) {
     val unread get() = unreadCountCustomer ?: 0
     internal val preview get() = customerSnippet ?: lastMessageSnippet ?: title ?: ""
