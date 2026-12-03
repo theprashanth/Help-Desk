@@ -72,7 +72,9 @@ struct ChatView: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(helper?.name ?? theme.brandName).font(.headline).lineLimit(1)
-                if helperActive { Text(l.t("active")).font(.subheadline).foregroundStyle(.secondary) }
+                // Active teammate, else the reply time / your own text (Settings › Messenger › Availability greeting)
+                let sub = helperActive ? l.t("active") : theme.greeting
+                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
             RoundButton(systemImage: "xmark", label: "Close", action: close)

@@ -99,7 +99,12 @@ data class HDLook(
     val logoUrl: String? = null,
     val autoLanguage: Boolean? = null,
     val home: HDHome? = null,
+    val conversation: HDConversationLook? = null,
 )
+
+/** Settings › Messenger › Conversation. */
+@Serializable
+data class HDConversationLook(val showReplyTime: Boolean? = null)
 
 /** Settings › Messenger › Home: the greeting at the top. */
 @Serializable

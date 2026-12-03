@@ -157,11 +157,14 @@ internal fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) 
 @Composable
 internal fun Bar(title: String, onBack: (() -> Unit)? = null, onClose: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     CenterAlignedTopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 17.sp) },
+        // Round bordered buttons, as on iOS and in the chat
         navigationIcon = {
-            when {
-                onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                onClose != null -> IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") }
+            Box(Modifier.padding(start = 14.dp)) {
+                when {
+                    onBack != null -> RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                    onClose != null -> RoundButton(Icons.Filled.Close, "Close", onClose)
+                }
             }
         },
         actions = { actions() },

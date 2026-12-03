@@ -27,7 +27,8 @@ struct Theme {
         if ws?.isOpenNow == false {
             greeting = l.t("away")
         } else {
-            switch ws?.replyTime {
+            // Under the name in the chat header: the reply time (if shown), else your own text (Availability greeting)
+            switch ws?.messenger?.conversation?.showReplyTime == false ? nil : ws?.replyTime {
             case "asap": greeting = l.t("replyAsap")
             case "minutes": greeting = l.t("replyMinutes")
             case "hours": greeting = l.t("replyHours")
