@@ -63,6 +63,8 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     val outboundBanner = MutableStateFlow<HDOutbound?>(null)
     val carousel = MutableStateFlow<HDOutbound?>(null)
     val survey = MutableStateFlow<HDOutbound?>(null)
+    /** A checklist on the home screen, until every task is done or it's hidden. */
+    val checklist = MutableStateFlow<HDOutbound?>(null)
     /** Survey answers go out one after another, so a later save never lands before an earlier one. */
     private val surveySend = kotlinx.coroutines.sync.Mutex()
     /** A proactive chat message the person tapped: the new conversation starts with it. */
@@ -208,7 +210,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         conversations.value = emptyList()
         messages.value = emptyMap()
         typing.value = emptyMap()
-        outboundChat.value = null; outboundBanner.value = null; carousel.value = null; survey.value = null; pendingOutbound.value = null
+        outboundChat.value = null; outboundBanner.value = null; carousel.value = null; survey.value = null; checklist.value = null; pendingOutbound.value = null
         recountUnread()
         saveCache()
         scope.launch {
@@ -261,6 +263,38 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         if (outboundBanner.value == null) list.firstOrNull { it.kind == "banner" }?.let { outboundBanner.value = it }
         if (carousel.value == null) list.firstOrNull { it.kind == "carousel" && !it.screens.isNullOrEmpty() }?.let { carousel.value = it }
         if (survey.value == null) list.firstOrNull { it.kind == "survey" && !it.questions.isNullOrEmpty() }?.let { survey.value = it }
+        applyChecklist(list)
+    }
+
+    /** The Messenger opened: the checklist's progress may have moved on (an event, another device). */
+    suspend fun refreshChecklist() {
+        if (blocked.value) return
+        val body = buildJsonObject { put("customerId", customerId); put("url", ""); put("platform", "android") }
+        val list = runCatching { api.post<List<HDOutbound>>("/api/messenger/outbound", body) }.getOrNull() ?: return
+        applyChecklist(list)
+    }
+
+    private fun applyChecklist(list: List<HDOutbound>) {
+        checklist.value = list.firstOrNull { it.kind == "checklist" && !it.tasks.isNullOrEmpty() }
+    }
+
+    @kotlinx.serialization.Serializable private data class TaskList(val tasks: List<HDChecklistTask>)
+
+    /** A checklist task finished (its button or "Mark as done"). */
+    fun checklistTaskDone(taskId: String) {
+        val c = checklist.value ?: return
+        checklist.value = c.copy(tasks = c.tasks?.map { if (it.id == taskId) it.copy(done = true) else it })
+        scope.launch {
+            val r = runCatching { api.post<TaskList>("/api/messenger/outbound/${c.id}/tasks", buildJsonObject { put("customerId", customerId); put("taskId", taskId) }) }.getOrNull()
+            if (r != null && checklist.value?.id == c.id) checklist.value = checklist.value?.copy(tasks = r.tasks)
+        }
+    }
+
+    /** "Hide": the checklist goes away for good (counted as dismissed unless it was finished). */
+    fun hideChecklist() {
+        val c = checklist.value ?: return
+        if (c.tasks.orEmpty().any { !it.done }) outboundEvent(c.id, "dismissed")
+        checklist.value = null
     }
 
     /** Save a survey's answers so far (after each step); [done] once they reach the end. Values: Int, String or List<String>. */
@@ -362,6 +396,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         scope.launch {
             runCatching { api.post<Ok>("/api/messenger/events", buildJsonObject { put("customerId", customerId); put("name", event) }) }
                 .onFailure { Log.w("HelpDesk", "logEvent(\"$event\") failed: ${it.message}") }
+            if (checklist.value != null) refreshChecklist() // the event may have ticked off a checklist task
         }
     }
 

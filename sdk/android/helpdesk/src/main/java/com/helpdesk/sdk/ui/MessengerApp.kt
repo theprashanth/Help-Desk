@@ -88,6 +88,7 @@ internal sealed interface Route {
     data class TicketForm(val type: HDTicketType) : Route
     data class Collection(val id: String) : Route
     data class Article(val id: String) : Route
+    data object Checklist : Route
 }
 
 /** "New conversation": the chat flow's details questions are asked inside the chat (like the website Messenger). */
@@ -113,7 +114,7 @@ internal fun MessengerApp(store: MessengerStore, onClose: () -> Unit) {
     val stack = remember { mutableStateListOf<Route>() }
     val openRequest by store.openRequest.collectAsState()
 
-    LaunchedEffect(Unit) { store.refresh() }
+    LaunchedEffect(Unit) { store.refresh(); store.refreshChecklist() }
     LaunchedEffect(openRequest) {
         val id = openRequest ?: return@LaunchedEffect
         stack.clear(); stack.add(Route.Chat(if (id == MessengerStore.NEW_CONVERSATION) null else id))
@@ -136,6 +137,7 @@ internal fun MessengerApp(store: MessengerStore, onClose: () -> Unit) {
                     is Route.TicketForm -> TicketFormScreen(store, theme, l, top.type, onBack = back, onSubmitted = { id -> replaceTop(stack, Route.Chat(id)) })
                     is Route.Collection -> CollectionScreen(store, theme, l, top.id, onBack = back, onOpen = open)
                     is Route.Article -> ArticleScreen(store, theme, l, top.id, onBack = back)
+                    Route.Checklist -> ChecklistScreen(store, theme, l, onBack = back)
                 }
             }
         }
@@ -239,6 +241,7 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
     val blocked by store.blocked.collectAsState()
     val allMessages by store.messages.collectAsState()
     val knownIssues by store.knownIssues.collectAsState()
+    val checklist by store.checklist.collectAsState()
     var helpTotal by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { helpTotal = runCatching { store.helpHome().total }.getOrDefault(0) }
 
@@ -338,6 +341,11 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
                             HomeRow(l.t("help"), onClick = { onOpen(Route.Help) }) { Icon(Icons.Filled.Info, null, Modifier.size(20.dp)) }
                         }
                     }
+                }
+                // A checklist (Settings › Proactive messages): progress, opens the tasks
+                checklist?.let { list ->
+                    Spacer(Modifier.height(12.dp))
+                    Card(Modifier.clickable { onOpen(Route.Checklist) }) { ChecklistCard(list, theme.accent, l) }
                 }
                 // "We're aware of…" notices of open issues (the team writes them on the issue)
                 knownIssues.forEach { issue ->
