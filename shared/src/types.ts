@@ -514,6 +514,7 @@ export interface Conversation {
   reportCount?: number;            // issues (computed, not stored): how many conversations are linked to it
   lastMessageAt?: string;          // computed for lists: when the latest public message was sent (updatedAt also moves on status/assignment changes)
   lastMessageFrom?: 'customer' | 'team'; // computed for lists: who sent the latest public message (↩ avatar when it's the team)
+  lastMessageBy?: { id: string; name: string }; // computed for lists: that sender (a teammate, the bot 'bot', the AI Agent…)
   participants?: string[];         // extra people (email addresses) who get every teammate reply by email
   participantThreadIds?: string[]; // Messenger conversations: Message-IDs of the participants' email thread
   aiAgent?: ConversationAiAgent;   // set while/after the AI Agent answered this conversation
