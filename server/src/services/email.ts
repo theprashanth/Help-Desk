@@ -303,7 +303,7 @@ export async function handleInbound(mail: InboundMail): Promise<{ conversationId
     const { inBackground, translateCustomerMessage } = await import('./aiAssist');
     const cid = conv.id;
     inBackground('translation', () => translateCustomerMessage(cid, msg.id));
-    if (conv.aiAgent && conv.aiAgent.state !== 'handoff') {
+    if (conv.aiAgent) {
       const ai = await import('./aiAgent');
       inBackground('ai agent', () => ai.respond(cid, msg.id));
     }

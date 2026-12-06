@@ -4,7 +4,9 @@ import { SocketService } from './socket';
 import { recordEvent, recordUpdateEvents } from './events';
 import { aiFor, askJson, afterBotHandoff, inBackground } from './aiAssist';
 import { plainText } from './conversationView';
-import { AiAgentSettings, Conversation, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
+import { isOpenAt, isValidTimeZone, nextOpening } from './officeHours';
+import { formatBack } from './autoReply';
+import { AiAgentSettings, AiTraining, Conversation, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
 
 /**
  * Settings › AI Agent: an AI teammate that answers customers itself and hands the conversation to a
@@ -13,6 +15,8 @@ import { AiAgentSettings, Conversation, ConversationAiAgent, HelpArticle, Messag
  *  - respond(conversationId): answer the customer's latest message (or hand over);
  *  - decide(question, history): the model call (also used by the "Test AI Agent" box in Settings);
  *  - handOff(conv, reason): give the conversation to the team (routing, summary, SLA clock).
+ * What the team teaches it (guidance, training) wins over help articles. Outside office hours it says when the
+ * team is back, and can keep answering after a hand-over.
  * Swapping the model, the retrieval or the prompt only touches this file. Off by default.
  */
 
@@ -29,11 +33,34 @@ export const DEFAULT_AI_AGENT: AiAgentSettings = {
   channels: { messenger: true, email: false },
   afterChatFlow: true,
   askFeedback: true,
+  guidance: '',
+  training: [],
+  when: 'always',
+  awayMessage: 'Our team is away right now and will reply {time}. Feel free to add any details that will help them.',
+  keepHelpingAway: true,
 };
 
 export function aiAgentSettingsOf(ws?: Workspace | null): AiAgentSettings {
   const s = ws?.aiAgent || {};
   return { ...DEFAULT_AI_AGENT, ...s, channels: { ...DEFAULT_AI_AGENT.channels, ...(s.channels || {}) } };
+}
+
+/** Outside office hours (Settings › Office hours): when the team is back, e.g. "tomorrow at 9:00 AM". Null = open now. */
+export function awayUntil(ws?: Workspace | null, now = new Date()): string | null {
+  const hours = ws?.officeHours;
+  if (!hours || isOpenAt(hours, now)) return null;
+  const next = nextOpening(hours, now);
+  return next ? formatBack(next, now, isValidTimeZone(hours.timezone) ? hours.timezone : 'UTC') : 'as soon as they’re back';
+}
+
+async function away(): Promise<string | null> {
+  return awayUntil(await RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId()));
+}
+
+/** What the customer sees when it hands over: the away message outside office hours. */
+export function handoffText(s: AiAgentSettings, back: string | null): string {
+  const text = back && s.awayMessage.trim() ? s.awayMessage.split('{time}').join(back) : s.handoffMessage;
+  return text.trim();
 }
 
 async function settings(): Promise<AiAgentSettings> {
@@ -51,6 +78,7 @@ export async function agentReady(): Promise<AiAgentSettings | null> {
 export async function takesNew(channel: 'messenger' | 'email' | 'chatflow'): Promise<ConversationAiAgent | null> {
   const s = await agentReady();
   if (!s) return null;
+  if (s.when === 'away' && !(await away())) return null; // the team is in: they answer
   const on = channel === 'chatflow' ? s.afterChatFlow : s.channels[channel];
   return on ? { state: 'active', replies: 0, startedAt: new Date().toISOString() } : null;
 }
@@ -61,6 +89,7 @@ export type Decision = {
   reply: string;
   confidence: number;
   sources: { id: string; title: string }[];
+  trained?: { id: string; question: string }; // the taught reply it used
   handoff: boolean;
   reason?: string;
 };
@@ -75,8 +104,27 @@ export function ruleHandoff(s: AiAgentSettings, text: string): string | null {
   return topic ? `Topic that always goes to a person: “${topic}”` : null;
 }
 
-/** The model call: an answer from the knowledge base (and general knowledge if allowed), or a hand-over. */
-export async function decide(s: AiAgentSettings, question: string, history: string): Promise<Decision> {
+const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+const TRAINING_CHARS = 24_000;
+
+/** Taught replies for the prompt: all of them while they fit, otherwise the closest to the question first. */
+export function pickTraining(list: AiTraining[], text: string): AiTraining[] {
+  const on = list.filter(t => t.enabled);
+  const size = (t: AiTraining) => t.question.length + t.answer.length + 40;
+  if (on.reduce((n, t) => n + size(t), 0) <= TRAINING_CHARS) return on;
+  const asked = words(text);
+  const score = (t: AiTraining) => {
+    let n = 0;
+    for (const w of words(t.question)) if (asked.has(w)) n += 3;
+    for (const w of words(t.answer)) if (asked.has(w)) n += 1;
+    return n;
+  };
+  let left = TRAINING_CHARS;
+  return on.map(t => ({ t, n: score(t) })).sort((a, b) => b.n - a.n).map(x => x.t).filter(t => (left -= size(t)) >= 0);
+}
+
+/** The model call: an answer from what the team taught it and the knowledge base (and general knowledge if allowed), or a hand-over. */
+export async function decide(s: AiAgentSettings, question: string, history: string, back: string | null = null): Promise<Decision> {
   const setup = await aiFor();
   if (!setup) return { reply: '', confidence: 0, sources: [], handoff: true, reason: 'The AI assistant isn’t set up' };
   const { relevantArticles } = await import('../controllers/help');
@@ -84,21 +132,30 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   const kb = articles.length
     ? articles.map((a, i) => `[${i + 1}] id=${a.id} title="${a.title}"\n${plainText(a.body).slice(0, 2500)}`).join('\n\n')
     : '(no matching articles)';
+  const training = pickTraining(s.training, `${question}\n${history.slice(-600)}`);
+  const taught = training.length
+    ? training.map((t, i) => `[T${i + 1}]${t.exact ? ' (sent word for word)' : ''}\nWhen customers ask: ${t.question}\nReply: ${t.answer}`).join('\n\n')
+    : '(none)';
   const rules = [
     `You are ${s.name}, the support assistant of ${setup.brand}, answering a customer in a chat.`,
     s.answerFrom === 'knowledge'
-      ? 'Answer ONLY with facts from the help articles below. If they don’t contain the answer, hand over to a person.'
-      : 'Prefer facts from the help articles below; you may use general knowledge for simple, safe questions. Never invent account details, prices, policies or promises.',
+      ? 'Answer ONLY with facts from the team’s replies, the team guidance and the help articles. If they don’t contain the answer, hand over to a person.'
+      : 'Prefer facts from the team’s replies, the team guidance and the help articles; you may use general knowledge for simple, safe questions. Never invent account details, prices, policies or promises.',
+    'The team’s replies come first: when one fits the customer’s question (in any wording or language), use it and set "training" to its label, even if a help article says otherwise. Don’t force one that doesn’t fit.',
     'Keep answers short (1–5 sentences), friendly and practical. Use the customer’s language. No greeting if the chat is already going.',
     'Hand over to a person (handoff=true) when: the customer needs something done on their account, is upset, asks for a person, or you are not sure.',
-    setup.ai.instructions ? `Team guidance: ${setup.ai.instructions}` : '',
-    'Return JSON: {"reply": string, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off}.',
+    back ? `The team is away right now (outside office hours) and will be back ${back}. Help as much as you can yourself; never promise that a person will reply sooner.` : '',
+    [setup.ai.instructions, s.guidance].some(g => g?.trim()) ? `Team guidance:\n${[setup.ai.instructions, s.guidance].filter(g => g?.trim()).join('\n')}` : '',
+    'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off}.',
   ].filter(Boolean).join('\n');
-  const out = await askJson<{ reply?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown }>(setup.ai, rules,
-    `Help articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`);
+  const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown }>(setup.ai, rules,
+    `The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`);
   const ids = Array.isArray(out.sources) ? out.sources.map(String) : [];
+  const label = /^\[?T(\d+)\]?$/i.exec(String(out.training ?? '').trim());
+  const used = label ? training[Number(label[1]) - 1] : undefined;
   return {
-    reply: typeof out.reply === 'string' ? out.reply.trim() : '',
+    reply: used?.exact ? used.answer : typeof out.reply === 'string' ? out.reply.trim() : '',
+    ...(used ? { trained: { id: used.id, question: used.question } } : {}),
     confidence: Math.max(0, Math.min(1, Number(out.confidence) || 0)),
     sources: articles.filter(a => ids.includes(a.id)).map(a => ({ id: a.id, title: a.title })),
     handoff: out.handoff === true,
@@ -140,7 +197,8 @@ export async function handOff(conv: Conversation, reason: string, opts: { silent
   // Check the current state: a teammate may have taken over while the AI was thinking
   const fresh = (await RepositoryFactory.getConversationRepository().findById(conv.id)) || conv;
   if (!fresh.aiAgent || fresh.aiAgent.state === 'handoff') return;
-  if (!opts.silent && s.handoffMessage.trim()) await say(fresh, s, s.handoffMessage.trim(), { handoff: true });
+  const text = handoffText(s, await away());
+  if (!opts.silent && text) await say(fresh, s, text, { handoff: true });
   const { routeNewConversation } = await import('./teams');
   const route = fresh.assignedAgentId ? null : await routeNewConversation();
   const updated = await setState(fresh, { state: 'handoff', endedAt: new Date().toISOString(), reason }, {
@@ -157,7 +215,7 @@ export async function handOff(conv: Conversation, reason: string, opts: { silent
   }
   if (updated) {
     // The hand-off message already told the customer a teammate is coming; otherwise say when to expect a reply
-    if (opts.silent || !s.handoffMessage.trim()) {
+    if (opts.silent || !text) {
       const { sendReplyTimeNotice } = await import('./autoReply');
       await sendReplyTimeNotice(updated, getActiveWorkspaceId());
     }
@@ -169,11 +227,35 @@ export async function handOff(conv: Conversation, reason: string, opts: { silent
   }
 }
 
+/**
+ * Handed over, but nobody is in: the AI may still answer new questions until the team is back.
+ * The conversation stays with the team. Never after a person took it or replied.
+ */
+async function helpWhileAway(conv: Conversation, messageId: string): Promise<void> {
+  const s = await settings();
+  if (!s.enabled || !s.keepHelpingAway || conv.aiAgent?.takenOver || (conv.aiAgent?.replies || 0) >= s.maxReplies) return;
+  const back = await away();
+  if (!back || !(await aiFor())) return;
+  const msgs = await RepositoryFactory.getMessageRepository().findByConversationId(conv.id, 100_000);
+  const person = (list: Message[]) => list.some(m => m.sender.type === 'agent' && !m.isInternalNote && m.sender.id !== 'bot' && m.sender.id !== AI_AGENT_ID
+    && m.createdAt >= conv.aiAgent!.startedAt);
+  const question = msgs.find(m => m.id === messageId)?.content?.trim();
+  if (!question || person(msgs) || ruleHandoff(s, question)) return;
+  const d = await decide(s, question, historyOf(msgs, messageId), back);
+  if (d.handoff || !d.reply || d.confidence < s.minConfidence) return; // the team will answer; it already said when
+  const now = await RepositoryFactory.getConversationRepository().findById(conv.id);
+  if (!now?.aiAgent || now.aiAgent.state !== 'handoff' || now.aiAgent.takenOver) return;
+  if (person(await RepositoryFactory.getMessageRepository().findByConversationId(conv.id, 100_000))) return;
+  await say(now, s, d.reply, { sources: d.sources, confidence: d.confidence, ...(d.trained ? { trained: d.trained.id } : {}) });
+  await setState(now, { replies: (now.aiAgent.replies || 0) + 1 });
+}
+
 /** The customer wrote while the AI Agent has the conversation: answer, or hand over. */
 export async function respond(conversationId: string, messageId: string): Promise<void> {
   const convRepo = RepositoryFactory.getConversationRepository();
   let conv = await convRepo.findById(conversationId);
-  if (!conv?.aiAgent || conv.aiAgent.state === 'handoff') return;
+  if (!conv?.aiAgent) return;
+  if (conv.aiAgent.state === 'handoff') return helpWhileAway(conv, messageId);
   const s = await settings();
   if (!s.enabled) return handOff(conv, `${s.name} is switched off`, { silent: true });
   // A customer writing again after the AI resolved it: the AI picks it back up
@@ -190,7 +272,7 @@ export async function respond(conversationId: string, messageId: string): Promis
   typing(conversationId, s.name, true);
   let d: Decision;
   try {
-    d = await decide(s, question, historyOf(msgs, messageId));
+    d = await decide(s, question, historyOf(msgs, messageId), await away());
   } catch (err: any) {
     typing(conversationId, s.name, false);
     const why = /quota|rate limit/i.test(err.message || '') ? 'the AI provider is out of quota' : String(err.message || 'error').split('\n')[0].slice(0, 80);
@@ -203,7 +285,7 @@ export async function respond(conversationId: string, messageId: string): Promis
   if (d.handoff || !d.reply || d.confidence < s.minConfidence) {
     return handOff(now, d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%)` : 'No answer found'));
   }
-  await say(now, s, d.reply, { sources: d.sources, confidence: d.confidence, askFeedback: s.askFeedback });
+  await say(now, s, d.reply, { sources: d.sources, confidence: d.confidence, askFeedback: s.askFeedback, ...(d.trained ? { trained: d.trained.id } : {}) });
   await setState(now, { replies: (now.aiAgent.replies || 0) + 1 });
 }
 
@@ -226,7 +308,9 @@ export async function customerFeedback(conv: Conversation, action: 'helpful' | '
 
 /** A teammate took the conversation over (or replied): the AI Agent steps back without a message. */
 export async function takeOver(conv: Conversation, who: string): Promise<void> {
-  if (!conv.aiAgent || conv.aiAgent.state !== 'active') return;
-  await setState(conv, { state: 'handoff', endedAt: new Date().toISOString(), reason: `${who} took over` });
+  if (!conv.aiAgent) return;
+  if (conv.aiAgent.state === 'handoff') { await setState(conv, { takenOver: true }); return; }
+  if (conv.aiAgent.state !== 'active') return;
+  await setState(conv, { state: 'handoff', endedAt: new Date().toISOString(), reason: `${who} took over`, takenOver: true });
   await recordEvent(conv.id, 'status', `${who} took over from the AI Agent`, undefined, { field: 'aiAgent', to: 'handoff' });
 }

@@ -891,6 +891,15 @@ export interface SideConversation {
  * Settings › AI Agent: an AI teammate that answers customers itself (from the knowledge base) and hands
  * the conversation to a person when it can't help. Off by default.
  */
+/** Something the team taught the AI Agent: when customers ask this, reply that. */
+export interface AiTraining {
+  id: string;
+  question: string;                   // what customers ask, in one or more wordings
+  answer: string;
+  exact: boolean;                     // send the answer word for word (else the AI puts it in its own words)
+  enabled: boolean;
+}
+
 export interface AiAgentSettings {
   enabled: boolean;
   name: string;                       // shown to customers, e.g. "AI Agent"
@@ -902,6 +911,11 @@ export interface AiAgentSettings {
   channels: { messenger: boolean; email: boolean };
   afterChatFlow: boolean;             // also answer chats the chat-flow bot hands to the team
   askFeedback: boolean;               // "Did that answer your question?" under each answer
+  guidance: string;                   // how it should behave: tone, rules, facts about the business
+  training: AiTraining[];             // taught replies; they win over help articles
+  when: 'always' | 'away';            // take new conversations any time, or only outside office hours
+  awayMessage: string;                // hand-over message outside office hours; {time} = when the team is back
+  keepHelpingAway: boolean;           // outside office hours, keep answering after handing over
 }
 
 export interface ConversationAiAgent {
@@ -910,4 +924,5 @@ export interface ConversationAiAgent {
   startedAt: string;
   endedAt?: string;
   reason?: string;                    // why it handed over
+  takenOver?: boolean;                // a teammate took it: the AI stays out
 }

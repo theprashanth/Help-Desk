@@ -4,9 +4,10 @@ import { RepositoryFactory } from '../repositories/factory';
 import { getActiveWorkspaceId } from '../context/tenant.context';
 import { logAudit } from '../services/audit';
 import { aiFor } from '../services/aiAssist';
-import { aiAgentSettingsOf, decide, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
+import crypto from 'crypto';
+import { awayUntil, handoffText, aiAgentSettingsOf, decide, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
 import { toCustomerView } from '../services/conversationView';
-import { AiAgentSettings } from '../../../shared/src/types';
+import { AiAgentSettings, AiTraining } from '../../../shared/src/types';
 
 /** Settings › AI Agent, its test box and numbers; "Take over" in the chat; the customer's buttons. */
 
@@ -14,11 +15,30 @@ async function workspace() {
   return RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId());
 }
 
+/** Taught replies as saved: both sides filled in, sensible lengths. */
+function cleanTraining(input: unknown): { error: string } | { value: AiTraining[] } {
+  if (!Array.isArray(input)) return { error: 'training must be a list' };
+  if (input.length > 200) return { error: 'You can teach up to 200 replies' };
+  const value: AiTraining[] = [];
+  const seen = new Set<string>();
+  for (const [i, t] of input.entries()) {
+    const question = String(t?.question || '').trim(), answer = String(t?.answer || '').trim();
+    if (!question || !answer) return { error: `Reply ${i + 1}: fill in both what customers ask and the reply` };
+    if (question.length > 500) return { error: `Reply ${i + 1}: what customers ask is too long (500 characters at most)` };
+    if (answer.length > 2000) return { error: `Reply ${i + 1}: the reply is too long (2,000 characters at most)` };
+    let id = typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) ? t.id : crypto.randomUUID();
+    if (seen.has(id)) id = crypto.randomUUID();
+    seen.add(id);
+    value.push({ id, question, answer, exact: !!t.exact, enabled: t.enabled !== false });
+  }
+  return { value };
+}
+
 /** GET /api/ai-agent/settings */
 export async function getAiAgentSettings(_req: AuthenticatedRequest, res: Response) {
   const ws = await workspace();
   if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-  return res.json({ settings: aiAgentSettingsOf(ws), aiReady: !!(await aiFor()) });
+  return res.json({ settings: aiAgentSettingsOf(ws), aiReady: !!(await aiFor()), hasOfficeHours: !!(ws.officeHours?.intervals?.length || ws.officeHours?.closures?.length) });
 }
 
 /** PUT /api/ai-agent/settings (admins) */
@@ -59,24 +79,43 @@ export async function saveAiAgentSettings(req: AuthenticatedRequest, res: Respon
   }
   if (b.afterChatFlow !== undefined) next.afterChatFlow = !!b.afterChatFlow;
   if (b.askFeedback !== undefined) next.askFeedback = !!b.askFeedback;
+  if (b.guidance !== undefined) {
+    const g = String(b.guidance || '').trim();
+    if (g.length > 4000) return res.status(400).json({ error: 'Guidance is too long (4,000 characters at most)' });
+    next.guidance = g;
+  }
+  if (b.training !== undefined) {
+    const t = cleanTraining(b.training);
+    if ('error' in t) return res.status(400).json({ error: t.error });
+    next.training = t.value;
+  }
+  if (b.when !== undefined) {
+    if (!['always', 'away'].includes(b.when)) return res.status(400).json({ error: 'when must be always or away' });
+    next.when = b.when;
+  }
+  if (b.awayMessage !== undefined) next.awayMessage = String(b.awayMessage || '').slice(0, 300);
+  if (b.keepHelpingAway !== undefined) next.keepHelpingAway = !!b.keepHelpingAway;
   await RepositoryFactory.getWorkspaceRepository().update(ws.id, { aiAgent: next });
   if (cur.enabled !== next.enabled) await logAudit(req, 'settings.ai_agent', next.enabled ? 'Turned the AI Agent on' : 'Turned the AI Agent off');
   else await logAudit(req, 'settings.ai_agent', 'Changed AI Agent settings');
   return res.json({ settings: next, aiReady: !!(await aiFor()) });
 }
 
-/** POST /api/ai-agent/test { question } — what it would say, without any customer involved. */
+/** POST /api/ai-agent/test { question, away? } — what it would say, without any customer involved. */
 export async function testAiAgent(req: AuthenticatedRequest, res: Response) {
   const question = String(req.body?.question || '').trim().slice(0, 2000);
   if (!question) return res.status(400).json({ error: 'Type a question to test' });
-  const s = aiAgentSettingsOf(await workspace());
+  const ws = await workspace();
+  const s = aiAgentSettingsOf(ws);
+  // "As if the team were away" also works during office hours
+  const back = awayUntil(ws) || (req.body?.away ? 'when we’re back' : null);
   if (!(await aiFor())) return res.status(409).json({ error: 'The AI assistant isn’t set up yet (Settings › AI assistant).' });
   const rule = ruleHandoff(s, question);
-  if (rule) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: s.handoffMessage });
+  if (rule) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: handoffText(s, back) });
   try {
-    const d = await decide(s, question, '');
+    const d = await decide(s, question, '', back);
     const handoff = d.handoff || !d.reply || d.confidence < s.minConfidence;
-    return res.json({ ...d, handoff, reason: handoff ? (d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%, needs ${Math.round(s.minConfidence * 100)}%)` : 'No answer found')) : undefined, wouldSay: handoff ? s.handoffMessage : d.reply });
+    return res.json({ ...d, handoff, reason: handoff ? (d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%, needs ${Math.round(s.minConfidence * 100)}%)` : 'No answer found')) : undefined, wouldSay: handoff ? handoffText(s, back) : d.reply });
   } catch (err: any) {
     return res.status(502).json({ error: `The AI couldn’t answer: ${err.message}` });
   }

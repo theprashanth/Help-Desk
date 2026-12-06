@@ -962,7 +962,7 @@ export const Settings: React.FC = () => {
         {section === 'teammates' && <TeammatesSettings onBack={() => setSection('home')} />}
         {section === 'officeHours' && <OfficeHoursSettings onBack={() => setSection('home')} />}
         {section === 'multilingual' && <MultilingualSettings onBack={() => setSection('home')} />}
-        {section === 'aiAgent' && <AiAgentSettings onBack={() => setSection('home')} onOpenAi={() => setSection('ai')} />}
+        {section === 'aiAgent' && <AiAgentSettings onBack={() => setSection('home')} onOpenAi={() => setSection('ai')} onOpenHours={() => setSection('officeHours')} />}
         {section === 'sla' && <SlaSettings onBack={() => setSection('home')} />}
         {section === 'teams' && <TeamsSettings onBack={() => setSection('home')} />}
         {section === 'email' && <EmailSettings onBack={() => setSection('home')} />}
