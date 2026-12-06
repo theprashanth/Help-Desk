@@ -6,7 +6,7 @@ import AiCollectEditor from './AiCollectEditor';
 import AiTrainingEditor from './AiTrainingEditor';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection } from './shared';
 
-type TestResult = { reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; asking?: boolean; handoff: boolean; reason?: string; wouldSay: string };
+type TestResult = { reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; asking?: boolean; backup?: string; direct?: string; handoff: boolean; reason?: string; wouldSay: string };
 type Stats = { days: number; total: number; active: number; resolved: number; handoff: number; resolutionRate: number | null; replies: number; topHandoffReasons: { reason: string; count: number }[] };
 
 function Toggle({ checked, onChange, disabled, label, hint }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; hint?: string }) {
@@ -245,11 +245,13 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                         {test.handoff
                           ? <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300"><UserRound className="w-3.5 h-3.5" /> Would hand over: {test.reason}</span>
                           : test.asking ? <span className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300"><UserRound className="w-3.5 h-3.5" /> Would ask for details, then hand over</span>
-                          : <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300"><Sparkles className="w-3.5 h-3.5" /> Would answer · {Math.round(test.confidence * 100)}% sure</span>}
+                          : <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300"><Sparkles className="w-3.5 h-3.5" /> {test.direct ? 'Would send your reply as written' : `Would answer · ${Math.round(test.confidence * 100)}% sure`}</span>}
                       </div>
                       <p className="text-ink whitespace-pre-wrap">{test.wouldSay}</p>
                       {test.handoff && test.reply && <p className="text-[13px] text-muted">Its draft (not sent): {test.reply}</p>}
                       {test.trained && <p className="text-[13px] text-muted">From your reply: {test.trained.question}</p>}
+                      {test.backup && <p className="text-[13px] text-muted">Answered by the backup model: {test.backup}</p>}
+                      {test.direct && <p className="text-[13px] text-amber-700 dark:text-amber-300 break-words">The AI couldn’t be reached: {test.direct}</p>}
                       {test.sources.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">{test.sources.map(s => <span key={s.id} className="ic-badge text-[12px]">{s.title}</span>)}</div>
                       )}

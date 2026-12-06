@@ -2,6 +2,7 @@ import { RepositoryFactory } from '../repositories/factory';
 import { getActiveWorkspaceId } from '../context/tenant.context';
 import { SocketService } from './socket';
 import { recordEvent, recordUpdateEvents } from './events';
+import { AiError, CompleteOptions } from './ai';
 import { aiFor, askJson, afterBotHandoff, inBackground } from './aiAssist';
 import { plainText } from './conversationView';
 import { isOpenAt, isValidTimeZone, nextOpening } from './officeHours';
@@ -14,6 +15,7 @@ import { AiAgentSettings, AiTraining, AiSettings, Conversation, CustomerSession,
  *  - takesNew(channel): should it answer a brand-new conversation?
  *  - respond(conversationId): answer the customer's latest message (or hand over);
  *  - decide(question, history): the model call (also used by the "Test AI Agent" box in Settings);
+ *  - answer(...): decide, or the taught reply itself when the AI can't be reached and the question is a close match;
  *  - handOff(conv, reason): give the conversation to the team (routing, summary, SLA clock).
  * What the team teaches it (guidance, training) wins over help articles. Outside office hours it says when the
  * team is back, and can keep answering after a hand-over.
@@ -97,6 +99,8 @@ export type Decision = {
   reason?: string;
   asking?: boolean;  // the reply asks for details the team needs; hand over once they're in
   details?: string;  // what the customer gave, for the team
+  backup?: string;   // the backup model that answered
+  direct?: string;   // the AI failed (why), so this is the taught reply as written
 };
 
 export type DecideOptions = {
@@ -120,7 +124,7 @@ export function ruleHandoff(s: AiAgentSettings, text: string): string | null {
   return topic ? `Topic that always goes to a person: “${topic}”` : null;
 }
 
-const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{M}\p{N}]{2,}/gu) || []);
 const TRAINING_CHARS = 24_000;
 
 /** Taught replies for the prompt: all of them while they fit, otherwise the closest to the question first. */
@@ -143,7 +147,7 @@ export function pickTraining(list: AiTraining[], text: string): AiTraining[] {
  * Long lists: the model reads just the questions and names the closest, so other wordings and languages
  * still match; word overlap fills the rest (and is the fallback when that call fails).
  */
-async function findTraining(ai: AiSettings, list: AiTraining[], text: string): Promise<AiTraining[]> {
+async function findTraining(ai: AiSettings, list: AiTraining[], text: string, opts: CompleteOptions): Promise<AiTraining[]> {
   const byWords = pickTraining(list, text);
   const on = list.filter(t => t.enabled);
   if (byWords.length === on.length) return byWords;
@@ -151,10 +155,46 @@ async function findTraining(ai: AiSettings, list: AiTraining[], text: string): P
   try {
     const out = await askJson<{ matches?: unknown }>(ai,
       'Below is a numbered list of customer questions a support team has replies for. Pick up to 10 that could help with the customer’s message, closest first. Match by meaning, in any wording or language. Return JSON: {"matches": [numbers]}. Use an empty list if none fit.',
-      `Questions:\n${on.map((t, i) => `${i + 1}. ${t.question.replace(/\s+/g, ' ').slice(0, 140)}`).join('\n')}\n\nCustomer’s message:\n${text}`);
+      `Questions:\n${on.map((t, i) => `${i + 1}. ${t.question.replace(/\s+/g, ' ').slice(0, 140)}`).join('\n')}\n\nCustomer’s message:\n${text}`, opts);
     if (Array.isArray(out.matches)) best = [...new Set(out.matches.map(Number))].map(n => on[n - 1]).filter(Boolean).slice(0, 10);
-  } catch (err: any) { console.warn(`[AI] matching replies by words only: ${err?.message || err}`); }
+  } catch (err: any) {
+    if (err instanceof AiError && [429, 503, 504].includes(err.status)) throw err; // the AI is down: don’t wait for it twice
+    console.warn(`[AI] matching replies by words only: ${err?.message || err}`);
+  }
   return [...best, ...byWords.filter(t => !best.includes(t)).slice(0, 10)];
+}
+
+// Words that don't change what is being asked. "not", "where", "when" and the like do, so they stay.
+const FILLER = new Set('a an the i im me my we our you your it its is are am was be do does did how can could would will to of for in on at and or with this that please pls plz hi hello hey sir madam bro team there some any have has'.split(' '));
+const NEGATIVE = /^(not|no|never|without|cant|cannot|dont|didnt|doesnt|isnt|wont|unable)$/;
+const plain = (t: string) => (t.toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{M}\p{N}]+/gu) || []);
+const meaning = (t: string) => new Set(plain(t).filter(w => !FILLER.has(w)).map(w => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)));
+
+/**
+ * Without the AI: the taught reply whose question is nearly the same as the customer's. Deliberately strict,
+ * because nothing checks it: every word that matters must be in one wording of the question, with almost none
+ * left over, and two different replies that fit equally well mean none is sent.
+ */
+export function closeMatch(list: AiTraining[], question: string, session?: CustomerSession): AiTraining | null {
+  const asked = meaning(question), said = plain(question).join(' ');
+  const negative = (set: Set<string>) => [...set].some(w => NEGATIVE.test(w));
+  const score = (wording: string) => {
+    if (said && plain(wording).join(' ') === said) return 2;
+    const w = meaning(wording);
+    if (asked.size < 2 || [...asked].some(x => !w.has(x)) || negative(asked) !== negative(w)) return 0;
+    const n = (2 * asked.size) / (asked.size + w.size);
+    return n >= 0.8 ? n : 0;
+  };
+  const found = list.filter(t => t.enabled)
+    .map(t => ({ t, n: Math.max(...[t.question, ...t.question.split(/[,;?\n/|()]+/)].map(score)) }))
+    .filter(x => x.n > 0);
+  const top = Math.max(...found.map(x => x.n));
+  let best = found.filter(x => x.n === top).map(x => x.t);
+  // The same question taught for iPhone and for Android: the one for this customer's phone
+  const os = `${session?.platform || ''} ${session?.os || ''}`.toLowerCase();
+  const phone = /android/.test(os) ? /android|google play/i : /ios|iphone/.test(os) ? /\bios\b|iphone|app store/i : null;
+  if (best.length > 1 && phone) best = best.filter(t => phone.test(t.question));
+  return best.length === 1 ? best[0] : null;
 }
 
 const oneLine = (v?: string) => (v || '').replace(/\s+/g, ' ').trim().slice(0, 100);
@@ -183,13 +223,15 @@ async function knownProblems(): Promise<string[]> {
 export async function decide(s: AiAgentSettings, question: string, history: string, opts: DecideOptions = {}): Promise<Decision> {
   const { back, must } = opts;
   const setup = await aiFor();
+  let backup: string | undefined;
+  const call: CompleteOptions = { patience: 12_000, onBackup: m => { backup = m; } }; // a customer is waiting
   if (!setup) return { reply: '', confidence: 0, sources: [], handoff: true, reason: 'The AI assistant isn’t set up' };
   const { relevantArticles } = await import('../controllers/help');
   const articles: HelpArticle[] = await relevantArticles(`${question}\n${history.slice(-600)}`, 4);
   const kb = articles.length
     ? articles.map((a, i) => `[${i + 1}] id=${a.id} title="${a.title}"\n${plainText(a.body).slice(0, 2500)}`).join('\n\n')
     : '(no matching articles)';
-  const training = must ? [] : await findTraining(setup.ai, s.training, `${question}\n${history.slice(-600)}`);
+  const training = must ? [] : await findTraining(setup.ai, s.training, `${question}\n${history.slice(-600)}`, call);
   const device = s.useDevice ? deviceLine(opts.session) : '';
   const problems = s.useIssues && !must ? await knownProblems() : [];
   const mayAsk = s.collect.length > 0 && (opts.asked || 0) < MAX_ASKS;
@@ -216,7 +258,8 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off, "ask": true only when the reply asks for details before handing over, "details": string or null}.',
   ].filter(Boolean).join('\n');
   const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown; ask?: unknown; details?: unknown }>(setup.ai, rules,
-    `${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`);
+    `${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`, call);
+  const via = backup ? { backup } : {};
   const ids = Array.isArray(out.sources) ? out.sources.map(String) : [];
   const label = /^\[?T(\d+)\]?$/i.exec(String(out.training ?? '').trim());
   const used = label ? training[Number(label[1]) - 1] : undefined;
@@ -224,9 +267,9 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   const asking = out.ask === true && out.handoff !== true && mayAsk && !!text;
   const details = typeof out.details === 'string' ? out.details.trim().slice(0, 1000) : '';
   const reason = typeof out.reason === 'string' ? out.reason.slice(0, 200) : undefined;
-  if (asking) return { reply: text, confidence: 1, sources: [], handoff: false, asking: true };
+  if (asking) return { reply: text, confidence: 1, sources: [], handoff: false, asking: true, ...via };
   // Already asked twice, or only a person may answer: no more replies, whatever the model says
-  if (must || out.ask === true) return { reply: '', confidence: 0, sources: [], handoff: true, reason: must || reason, ...(details ? { details } : {}) };
+  if (must || out.ask === true) return { reply: '', confidence: 0, sources: [], handoff: true, reason: must || reason, ...(details ? { details } : {}), ...via };
   return {
     reply: used?.exact ? used.answer : text,
     ...(used ? { trained: { id: used.id, question: used.question } } : {}),
@@ -235,8 +278,23 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     handoff: out.handoff === true,
     reason,
     ...(details ? { details } : {}),
+    ...via,
   };
 }
+
+/** decide(), or when the AI can't be reached, a taught reply that closely matches. Never for topics that go to a person. */
+export async function answer(s: AiAgentSettings, question: string, history: string, opts: DecideOptions & { sent?: string[] } = {}): Promise<Decision> {
+  try {
+    return await decide(s, question, history, opts);
+  } catch (err: any) {
+    const t = opts.must || opts.asked || (err instanceof AiError && err.status === 422) ? null : closeMatch(s.training, question, opts.session);
+    if (!t || opts.sent?.includes(t.id)) throw err; // the same reply twice doesn't help: a person should look
+    return { reply: t.answer, trained: { id: t.id, question: t.question }, confidence: 1, sources: [], handoff: false, direct: String(err?.message || 'error').slice(0, 300) };
+  }
+}
+
+/** Taught replies this conversation already got. */
+const sentReplies = (msgs: Message[]) => msgs.map(m => m.metadata?.trained).filter(Boolean) as string[];
 
 /** What the customer and the team said, oldest first (no notes or events). */
 function historyOf(msgs: Message[], exceptId?: string): string {
@@ -332,7 +390,7 @@ async function helpWhileAway(conv: Conversation, messageId: string): Promise<voi
     && m.createdAt >= conv.aiAgent!.startedAt);
   const question = msgs.find(m => m.id === messageId)?.content?.trim();
   if (!question || person(msgs) || ruleHandoff(s, question)) return;
-  const d = await decide({ ...s, collect: [] }, question, historyOf(msgs, messageId), { back, session: await sessionOf(conv) });
+  const d = await answer({ ...s, collect: [] }, question, historyOf(msgs, messageId), { sent: sentReplies(msgs), back, session: await sessionOf(conv) });
   if (d.handoff || !d.reply || d.confidence < s.minConfidence) return; // the team will answer; it already said when
   const now = await RepositoryFactory.getConversationRepository().findById(conv.id);
   if (!now?.aiAgent || now.aiAgent.state !== 'handoff' || now.aiAgent.takenOver) return;
@@ -366,7 +424,7 @@ export async function respond(conversationId: string, messageId: string): Promis
   typing(conversationId, s.name, true);
   let d: Decision;
   try {
-    d = await decide(s, question, historyOf(msgs, messageId), { back: await away(), session: await sessionOf(conv), must, asked: collecting?.asked });
+    d = await answer(s, question, historyOf(msgs, messageId), { sent: sentReplies(msgs), back: await away(), session: await sessionOf(conv), must, asked: collecting?.asked });
   } catch (err: any) {
     typing(conversationId, s.name, false);
     const why = /quota|rate limit/i.test(err.message || '') ? 'the AI provider is out of quota' : String(err.message || 'error').split('\n')[0].slice(0, 80);

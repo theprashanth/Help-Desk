@@ -98,8 +98,17 @@ export interface AiSettings {
   apiKey?: string;         // stored server-side only
   instructions?: string;   // extra guidance added to every request (tone, policies, product facts)
   features?: AiFeatures;
+  backup?: AiBackup;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+/** The model used when the main one is busy, slow or failing. */
+export interface AiBackup {
+  provider: AiProvider;
+  model: string;
+  baseUrl?: string;
+  apiKey?: string;         // stored server-side only; empty = the main key, only for the same provider and address
 }
 
 /** AI that runs on its own (Settings › AI assistant › Automations). */

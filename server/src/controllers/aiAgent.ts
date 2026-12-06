@@ -6,7 +6,7 @@ import { logAudit } from '../services/audit';
 import { aiFor } from '../services/aiAssist';
 import crypto from 'crypto';
 import { parseCsv } from '../services/csv';
-import { awayUntil, asksForPerson, handoffText, aiAgentSettingsOf, decide, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
+import { awayUntil, asksForPerson, handoffText, aiAgentSettingsOf, answer, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
 import { toCustomerView } from '../services/conversationView';
 import { AiAgentSettings, AiCollect, AiTraining, CustomerSession } from '../../../shared/src/types';
 
@@ -61,19 +61,20 @@ export async function parseTrainingFile(req: AuthenticatedRequest, res: Response
   let q = col(['question', 'questions', 'customer asks', 'when customers ask']);
   let a = col(['reply', 'answer', 'response', 'replies', 'answers']);
   const exact = col(['word for word', 'exact']);
+  const inUse = col(['in use', 'enabled']);
   const titled = q >= 0 && a >= 0;
   if (!titled) {
     if (q >= 0 || a >= 0 || rows[0].length !== 2) return res.status(400).json({ error: 'The file needs two columns: question and reply (a CSV file separated by commas)' });
     q = 0; a = 1;
   }
-  const out: { question: string; answer: string; exact: boolean }[] = [];
+  const out: { question: string; answer: string; exact: boolean; enabled?: boolean }[] = [];
   const problems: string[] = [];
   rows.slice(titled ? 1 : 0).forEach((r, i) => {
     const question = (r[q] || '').trim(), answer = (r[a] || '').trim(), row = i + (titled ? 2 : 1);
     if (!question || !answer) problems.push(`Row ${row}: ${question ? 'no reply' : 'no question'}`);
     else if (question.length > 500) problems.push(`Row ${row}: the question is over 500 characters`);
     else if (answer.length > 2000) problems.push(`Row ${row}: the reply is over 2,000 characters`);
-    else out.push({ question, answer, exact: titled && exact >= 0 && /^(yes|true|1|y)$/i.test((r[exact] || '').trim()) });
+    else out.push({ question, answer, exact: titled && exact >= 0 && /^(yes|true|1|y)$/i.test((r[exact] || '').trim()), ...(titled && inUse >= 0 && (r[inUse] || '').trim() ? { enabled: /^(yes|true|1|y)$/i.test(r[inUse].trim()) } : {}) });
   });
   return res.json({ replies: out, problems });
 }
@@ -170,7 +171,7 @@ export async function testAiAgent(req: AuthenticatedRequest, res: Response) {
   const rule = ruleHandoff(s, question);
   if (rule && (asksForPerson(question) || !s.collect.length)) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: handoffText(s, back) });
   try {
-    const d = await decide(s, question, '', { back, session: TEST_DEVICES[String(req.body?.device)], must: rule || undefined });
+    const d = await answer(s, question, '', { back, session: TEST_DEVICES[String(req.body?.device)], must: rule || undefined });
     const handoff = d.handoff || !d.reply || d.confidence < s.minConfidence;
     return res.json({ ...d, handoff, reason: handoff ? (d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%, needs ${Math.round(s.minConfidence * 100)}%)` : 'No answer found')) : undefined, wouldSay: handoff ? handoffText(s, back) : d.reply });
   } catch (err: any) {

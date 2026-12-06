@@ -74,22 +74,65 @@ export function systemPrompt(workspaceName: string, conv: Conversation, transcri
   ].join('\n');
 }
 
-/** Send one request to the configured provider and return the reply text. */
-export async function complete(settings: AiSettings, system: string, turns: AskTurn[]): Promise<string> {
+/** The backup as settings of its own. The main key is only reused for the same provider and address. */
+export function backupOf(ai: AiSettings): AiSettings | null {
+  const b = ai.backup;
+  if (!b) return null;
+  const same = b.provider === ai.provider && (b.baseUrl || '') === (ai.baseUrl || '');
+  return { ...ai, provider: b.provider, model: b.model, baseUrl: b.baseUrl, apiKey: b.apiKey || (same ? ai.apiKey : undefined), backup: undefined };
+}
+
+export type CompleteOptions = {
+  patience?: number;                  // ms to give the first model before trying the other one (only with a backup)
+  onBackup?: (model: string) => void; // told when the backup answered
+};
+type Limits = { timeout: number; tries: number };
+
+// Models that just failed: the other one goes first for a minute, so nobody waits for the same failure again
+const DOWN_MS = 60_000;
+const downUntil = new Map<string, number>();
+const idOf = (s: AiSettings) => JSON.stringify([s.provider, s.baseUrl || '', s.model, s.apiKey || '']);
+const isDown = (s: AiSettings) => (downUntil.get(idOf(s)) || 0) > Date.now();
+
+/** Ask the configured model, or the backup when it's busy, slow or failing. Returns the reply text. */
+export async function complete(settings: AiSettings, system: string, turns: AskTurn[], opts: CompleteOptions = {}): Promise<string> {
+  const backup = backupOf(settings);
+  if (!backup) return completeWith(settings, system, turns);
+  const order = isDown(settings) && !isDown(backup) ? [backup, settings] : [settings, backup];
+  const errors = new Map<AiSettings, any>();
+  for (const [i, s] of order.entries()) {
+    try {
+      const text = await completeWith(s, system, turns, { timeout: i ? 45_000 : opts.patience || 25_000, tries: i ? 2 : 1 });
+      downUntil.delete(idOf(s));
+      if (s === backup) opts.onBackup?.(backup.model);
+      return text;
+    } catch (err: any) {
+      if (err instanceof AiError && err.status === 422) throw err; // it declined: not an outage
+      errors.set(s, err);
+      downUntil.set(idOf(s), Date.now() + DOWN_MS);
+      console.warn(`[AI] ${s === backup ? 'backup ' : ''}model "${s.model}" failed: ${err?.message || err}`);
+    }
+  }
+  const main = errors.get(settings);
+  throw new AiError(`${main.message} The backup model failed too: ${errors.get(backup).message}`, main.status || 502);
+}
+
+/** One request to one provider. */
+async function completeWith(settings: AiSettings, system: string, turns: AskTurn[], limits?: Limits): Promise<string> {
   if (!settings.apiKey && settings.provider !== 'openai_compatible') throw new AiError('Add an API key in Settings › AI assistant', 400);
   const model = settings.model?.trim() || DEFAULT_MODELS[settings.provider];
   if (!model) throw new AiError('Choose a model in Settings › AI assistant', 400);
 
-  if (settings.provider === 'anthropic') return completeAnthropic(settings.apiKey!, model, system, turns);
+  if (settings.provider === 'anthropic') return completeAnthropic(settings.apiKey!, model, system, turns, limits);
   const baseUrl = settings.provider === 'openai'
     ? 'https://api.openai.com/v1'
     : (settings.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) throw new AiError('Add the provider\'s base URL in Settings › AI assistant', 400);
-  return completeChatCompletions(baseUrl, settings.apiKey || '', model, system, turns);
+  return completeChatCompletions(baseUrl, settings.apiKey || '', model, system, turns, limits);
 }
 
-async function completeAnthropic(apiKey: string, model: string, system: string, turns: AskTurn[]): Promise<string> {
-  const client = new Anthropic({ apiKey, timeout: 120_000, maxRetries: 2 });
+async function completeAnthropic(apiKey: string, model: string, system: string, turns: AskTurn[], limits: Limits = { timeout: 120_000, tries: 3 }): Promise<string> {
+  const client = new Anthropic({ apiKey, timeout: limits.timeout, maxRetries: limits.tries - 1 });
   const params: Anthropic.Beta.MessageCreateParamsNonStreaming = {
     model,
     max_tokens: 4000,
@@ -137,30 +180,30 @@ function providerMessage(body: any, fallback: string): string {
   return String(b?.error?.message || b?.message || b?.detail || fallback).trim();
 }
 
-async function completeChatCompletions(baseUrl: string, apiKey: string, model: string, system: string, turns: AskTurn[]): Promise<string> {
+async function completeChatCompletions(baseUrl: string, apiKey: string, model: string, system: string, turns: AskTurn[], { timeout, tries }: Limits = { timeout: 45_000, tries: 3 }): Promise<string> {
   const request = () => fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
     body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...turns], max_tokens: 4000 }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(timeout),
   });
 
   // Up to 3 tries with a short backoff when the provider is busy (honours Retry-After up to 10s)
   let res: Response | null = null;
   let body: any = {};
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < tries; attempt++) {
     try {
       res = await request();
     } catch (err: any) {
       // A request that hangs means the provider is swamped; don't make people wait through retries
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-        throw new AiError(`"${model}" didn't answer within 45 seconds. The provider may be overloaded; try again shortly or pick a different model.`, 504);
+        throw new AiError(`"${model}" didn't answer within ${Math.round(timeout / 1000)} seconds. The provider may be overloaded; try again shortly or pick a different model.`, 504);
       }
-      if (attempt < 2) { await sleep(1000 * (attempt + 1)); continue; }
+      if (attempt < tries - 1) { await sleep(1000 * (attempt + 1)); continue; }
       throw new AiError(`Couldn't reach ${baseUrl}. Check the base URL and your network.`);
     }
     body = await res.json().catch(() => ({}));
-    if (res.ok || !RETRYABLE.has(res.status) || attempt === 2) break;
+    if (res.ok || !RETRYABLE.has(res.status) || attempt === tries - 1) break;
     const retryAfter = Number(res.headers.get('retry-after'));
     await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 10) * 1000 : 1500 * (attempt + 1));
   }

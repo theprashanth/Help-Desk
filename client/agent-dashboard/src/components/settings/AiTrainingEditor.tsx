@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
-import { Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Download, Plus, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { AiTraining } from '../../../../../shared/src/types';
 import { BACKEND_URL } from './shared';
 import { hasBlanks, newId, ottReplies, sameQuestion } from './aiStarterPack';
 
 const MAX = 500;
-type Found = { question: string; answer: string; exact: boolean };
+type Found = { question: string; answer: string; exact: boolean; enabled?: boolean };
 type Filter = 'all' | 'on' | 'off' | 'blanks';
 
 const blank = (): AiTraining => ({ id: newId(), question: '', answer: '', exact: false, enabled: true });
@@ -41,9 +41,18 @@ export default function AiTrainingEditor({ list, ro, token, topics, onChange }: 
   const unique = (file?.replies || []).filter((x, i, all) => !all.slice(i + 1).some(y => sameQuestion(x.question, y.question)));
   const fresh = unique.filter(x => !list.some(t => sameQuestion(t.question, x.question)));
   const addFile = () => {
-    const updated = list.map(t => { const x = unique.find(y => sameQuestion(y.question, t.question)); return x ? { ...t, answer: x.answer, exact: x.exact, enabled: t.enabled && !hasBlanks(x) } : t; });
-    onChange([...fresh.map(x => ({ ...x, id: newId(), enabled: !hasBlanks(x) })), ...updated]);
+    const updated = list.map(t => { const x = unique.find(y => sameQuestion(y.question, t.question)); return x ? { ...t, answer: x.answer, exact: x.exact, enabled: (x.enabled ?? t.enabled) && !hasBlanks(x) } : t; });
+    onChange([...fresh.map(x => ({ ...x, id: newId(), enabled: (x.enabled ?? true) && !hasBlanks(x) })), ...updated]);
     setFile(null);
+  };
+  // A copy to keep: the same columns Import CSV reads, so it can be brought back
+  const download = () => {
+    const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [['Question', 'Reply', 'Word for word', 'In use'], ...list.map(t => [t.question, t.answer, t.exact ? 'yes' : 'no', t.enabled ? 'yes' : 'no'])];
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `ai-replies-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const add = () => { const t = blank(); setQ(''); setFilter('all'); onChange([t, ...list]); setOpen(t.id); };
 
@@ -58,6 +67,7 @@ export default function AiTrainingEditor({ list, ro, token, topics, onChange }: 
         )}
         {!ro && <button type="button" className="ic-btn-secondary shrink-0" onClick={add} disabled={list.length >= MAX}><Plus className="w-4 h-4" /> Add reply</button>}
         {!ro && <button type="button" className="ic-btn-ghost shrink-0" onClick={() => picker.current?.click()}><Upload className="w-4 h-4" /> Import CSV</button>}
+        {list.length > 0 && <button type="button" className="ic-btn-ghost shrink-0" onClick={download}><Download className="w-4 h-4" /> Download a copy</button>}
         {!ro && starters.length > 0 && <button type="button" className="ic-btn-ghost shrink-0" disabled={list.length + starters.length > MAX} onClick={() => { onChange([...list, ...starters]); setFilter('all'); }}><Sparkles className="w-4 h-4" /> Add streaming app starters ({starters.length})</button>}
         <input ref={picker} type="file" accept=".csv,text/csv" className="hidden" aria-label="CSV file of replies" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readFile(f); }} />
       </div>
@@ -83,6 +93,7 @@ export default function AiTrainingEditor({ list, ro, token, topics, onChange }: 
           ))}
         </div>
       )}
+      {list.length > 0 && <p className="text-[13px] text-muted">If the AI can’t be reached, a question that closely matches one of these still gets its reply, as written. Anything else goes to your team.</p>}
       {list.length === 0 && <p className="text-[13px] text-muted">Nothing taught yet. Start with the questions your team answers most often, or import a CSV with a question and a reply column.</p>}
       {shown.map(t => open === t.id ? (
         <div key={t.id} className="rounded-xl border border-line p-3.5 flex flex-col gap-3">

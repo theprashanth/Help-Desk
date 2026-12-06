@@ -2,7 +2,7 @@ import { RepositoryFactory } from '../repositories/factory';
 import { getActiveWorkspaceId } from '../context/tenant.context';
 import { SocketService } from './socket';
 import { recordUpdateEvents } from './events';
-import { complete, transcriptOf, AiError } from './ai';
+import { complete, transcriptOf, AiError, CompleteOptions } from './ai';
 import { plainText } from './conversationView';
 import { AiFeatures, AiSettings, Conversation, Message, TicketPriority } from '../../../shared/src/types';
 
@@ -34,8 +34,8 @@ export async function aiFor(feature?: keyof Omit<AiFeatures, 'teamLanguage'>): P
 }
 
 /** Ask for JSON and parse it (models sometimes wrap it in a code fence or add a sentence). */
-export async function askJson<T>(ai: AiSettings, system: string, user: string): Promise<T> {
-  const text = await complete(ai, `${system}\n\nRespond with a single JSON object only. No code fences, no commentary.`, [{ role: 'user', content: user }]);
+export async function askJson<T>(ai: AiSettings, system: string, user: string, opts?: CompleteOptions): Promise<T> {
+  const text = await complete(ai, `${system}\n\nRespond with a single JSON object only. No code fences, no commentary.`, [{ role: 'user', content: user }], opts);
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end <= start) throw new AiError('The AI didn’t return the expected format');
