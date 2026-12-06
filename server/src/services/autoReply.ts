@@ -12,7 +12,7 @@ const REPLY_TEXT: Record<string, string> = {
 };
 
 /** "Tue 9:00 AM" / "today at 9:00 AM" / "tomorrow at 9:00 AM" in the workspace timezone. */
-function formatBack(at: Date, now: Date, timeZone: string): string {
+export function formatBack(at: Date, now: Date, timeZone: string): string {
   const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(at);
   if (day(at) === day(now)) return `today at ${time}`;

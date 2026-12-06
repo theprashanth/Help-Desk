@@ -98,8 +98,17 @@ export interface AiSettings {
   apiKey?: string;         // stored server-side only
   instructions?: string;   // extra guidance added to every request (tone, policies, product facts)
   features?: AiFeatures;
+  backup?: AiBackup;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+/** The model used when the main one is busy, slow or failing. */
+export interface AiBackup {
+  provider: AiProvider;
+  model: string;
+  baseUrl?: string;
+  apiKey?: string;         // stored server-side only; empty = the main key, only for the same provider and address
 }
 
 /** AI that runs on its own (Settings › AI assistant › Automations). */
@@ -891,6 +900,43 @@ export interface SideConversation {
  * Settings › AI Agent: an AI teammate that answers customers itself (from the knowledge base) and hands
  * the conversation to a person when it can't help. Off by default.
  */
+/** Something the team taught the AI Agent: when customers ask this, reply that. */
+export interface AiTraining {
+  id: string;
+  question: string;                   // what customers ask, in one or more wordings
+  answer: string;
+  exact: boolean;                     // send the answer word for word (else the AI puts it in its own words)
+  enabled: boolean;
+}
+
+/** Details the AI Agent asks for before it hands this kind of problem to the team. */
+export interface AiCollect {
+  id: string;
+  topic: string;                      // "Paid but still locked, money deducted"
+  details: string;                    // "payment ID, date, registered mobile number"
+}
+
+/** Something that's true now or every week: "New episodes every Friday at 6 PM", "Today: UPI payments are slow". */
+export interface AiNote {
+  id: string;
+  text: string;
+  from?: string;                      // YYYY-MM-DD in the workspace's time zone; empty = already
+  until?: string;                     // last day, included; empty = always
+}
+
+/** A reply found in finished chats, waiting for an admin to add or skip it. */
+export interface AiSuggestion {
+  id: string;
+  workspaceId?: string;
+  question: string;
+  answer: string;
+  chats: string[];                    // conversations it was asked in
+  varies?: boolean;                   // teammates answered it differently
+  state: 'new' | 'skipped';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface AiAgentSettings {
   enabled: boolean;
   name: string;                       // shown to customers, e.g. "AI Agent"
@@ -902,6 +948,16 @@ export interface AiAgentSettings {
   channels: { messenger: boolean; email: boolean };
   afterChatFlow: boolean;             // also answer chats the chat-flow bot hands to the team
   askFeedback: boolean;               // "Did that answer your question?" under each answer
+  guidance: string;                   // how it should behave: tone, rules, facts about the business
+  training: AiTraining[];             // taught replies; they win over help articles
+  notes: AiNote[];                    // the routine and what's going on today; they win over everything else
+  learnDaily: boolean;                // look for new replies in finished chats once a day
+  when: 'always' | 'away';            // take new conversations any time, or only outside office hours
+  awayMessage: string;                // hand-over message outside office hours; {time} = when the team is back
+  collect: AiCollect[];               // details to ask for before handing over
+  useDevice: boolean;                 // tell it the customer's phone/browser and app version
+  useIssues: boolean;                 // tell it about open issues with a public notice
+  keepHelpingAway: boolean;           // outside office hours, keep answering after handing over
 }
 
 export interface ConversationAiAgent {
@@ -910,4 +966,6 @@ export interface ConversationAiAgent {
   startedAt: string;
   endedAt?: string;
   reason?: string;                    // why it handed over
+  collecting?: { asked: number; must?: string }; // asking for details before handing over; must = why it has to go to a person
+  takenOver?: boolean;                // a teammate took it: the AI stays out
 }

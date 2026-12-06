@@ -226,9 +226,10 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
       if (conv.bot) inBackground('hand-off', () => onCustomerTyped(conversationId, createdMsg.id));
     }
     // Settings › AI Agent: it answers the customer while it has the conversation; a teammate's reply takes over
-    if (conv.aiAgent && conv.aiAgent.state !== 'handoff' && !isInternalNote) {
+    // (after handing over, respond() only helps outside office hours)
+    if (conv.aiAgent && !isInternalNote) {
       const ai = await import('../services/aiAgent');
-      if (sender.type === 'customer' && content) {
+      if (sender.type === 'customer' && (content || createdMsg.attachments?.length)) {
         const msgId = createdMsg.id;
         inBackground('ai agent', () => ai.respond(conversationId, msgId));
       } else if (sender.type === 'agent' && sender.id !== ai.AI_AGENT_ID && conv.aiAgent.state === 'active') {

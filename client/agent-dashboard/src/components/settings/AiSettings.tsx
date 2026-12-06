@@ -9,7 +9,9 @@ type Saved = {
   enabled: boolean; provider: Provider; model: string; baseUrl: string; instructions: string;
   hasApiKey: boolean; apiKeyHint: string; configured: boolean; updatedAt?: string;
   features: Features;
+  backup: (Backup & { hasApiKey: boolean; apiKeyHint: string }) | null;
 };
+type Backup = { provider: Provider; model: string; baseUrl: string };
 type Features = { handoffSummary: boolean; suggestedReplies: boolean; autoTriage: boolean; translation: boolean; teamLanguage: string };
 const DEFAULT_FEATURES: Features = { handoffSummary: true, suggestedReplies: true, autoTriage: true, translation: false, teamLanguage: 'English' };
 const AUTOMATIONS: { key: Exclude<keyof Features, 'teamLanguage'>; label: string; hint: string }[] = [
@@ -45,17 +47,20 @@ const BASE_URL_EXAMPLES = [
   { label: 'Ollama (local)', url: 'http://localhost:11434/v1' },
 ];
 
+const pickBackup = (b: Saved['backup']): Backup | null => (b ? { provider: b.provider, model: b.model, baseUrl: b.baseUrl } : null);
+
 /** Settings › AI assistant: the model behind the inbox's "Ask AI" panel. The API key stays on the server. */
 const AiSettings: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const token = useStore(s => s.token);
   const agent = useStore(s => s.agent);
   const isAdmin = agent?.role === 'admin';
   const [saved, setSaved] = useState<Saved | null>(null);
-  const [draft, setDraft] = useState({ enabled: false, provider: 'anthropic' as Provider, model: '', baseUrl: '', instructions: '', features: DEFAULT_FEATURES });
+  const [draft, setDraft] = useState({ enabled: false, provider: 'anthropic' as Provider, model: '', baseUrl: '', instructions: '', features: DEFAULT_FEATURES, backup: null as Backup | null });
+  const [backupKey, setBackupKey] = useState('');
   const [newKey, setNewKey] = useState('');
   const [removeKey, setRemoveKey] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [testing, setTesting] = useState<'' | 'main' | 'backup'>('');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Results show at the top of the page; bring them into view
@@ -64,8 +69,8 @@ const AiSettings: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const load = (s: Saved) => {
     setSaved(s);
-    setDraft({ enabled: s.enabled, provider: s.provider, model: s.model, baseUrl: s.baseUrl, instructions: s.instructions, features: { ...DEFAULT_FEATURES, ...(s.features || {}) } });
-    setNewKey(''); setRemoveKey(false);
+    setDraft({ enabled: s.enabled, provider: s.provider, model: s.model, baseUrl: s.baseUrl, instructions: s.instructions, features: { ...DEFAULT_FEATURES, ...(s.features || {}) }, backup: pickBackup(s.backup) });
+    setBackupKey(''); setNewKey(''); setRemoveKey(false);
   };
 
   useEffect(() => {
@@ -79,14 +84,20 @@ const AiSettings: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const dirty = useMemo(() => !!saved && (
     draft.enabled !== saved.enabled || draft.provider !== saved.provider || draft.model !== saved.model ||
     draft.baseUrl !== saved.baseUrl || draft.instructions !== saved.instructions || !!newKey.trim() || removeKey ||
-    JSON.stringify(draft.features) !== JSON.stringify({ ...DEFAULT_FEATURES, ...(saved.features || {}) })
-  ), [draft, saved, newKey, removeKey]);
+    JSON.stringify(draft.features) !== JSON.stringify({ ...DEFAULT_FEATURES, ...(saved.features || {}) }) ||
+    JSON.stringify(draft.backup) !== JSON.stringify(pickBackup(saved.backup)) || !!backupKey.trim()
+  ), [draft, saved, newKey, removeKey, backupKey]);
 
   const body = () => ({
     ...draft,
     model: draft.model.trim(),
     baseUrl: draft.provider === 'openai_compatible' ? draft.baseUrl.trim() : '',
     ...(newKey.trim() ? { apiKey: newKey.trim() } : removeKey ? { apiKey: '' } : {}),
+    backup: draft.backup && {
+      provider: draft.backup.provider, model: draft.backup.model.trim(),
+      baseUrl: draft.backup.provider === 'openai_compatible' ? draft.backup.baseUrl.trim() : '',
+      ...(backupKey.trim() ? { apiKey: backupKey.trim() } : {}),
+    },
   });
 
   const save = async () => {
@@ -105,30 +116,40 @@ const AiSettings: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     } finally { setSaving(false); }
   };
 
-  const test = async () => {
-    setTesting(true); setNotice(null);
+  const test = async (which: 'main' | 'backup') => {
+    setTesting(which); setNotice(null);
     try {
       const res = await fetch(`${BACKEND_URL}/api/ai/test`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body()),
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        // Testing the main model doesn't need a finished backup
+        body: JSON.stringify(which === 'backup' ? { ...body(), which } : { ...body(), backup: null }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'The test failed');
       setNotice({ ok: true, text: `Connected to ${data.model} (${(data.ms / 1000).toFixed(1)}s)` });
     } catch (e: any) {
       setNotice({ ok: false, text: e.message });
-    } finally { setTesting(false); }
+    } finally { setTesting(''); }
   };
 
   const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) => { setDraft(d => ({ ...d, [k]: v })); setNotice(null); };
   const keyMissing = draft.provider !== 'openai_compatible' && !newKey.trim() && (!saved?.hasApiKey || removeKey);
+
+  const backup = draft.backup;
+  const setBackup = (patch: Partial<Backup>) => set('backup', { ...backup!, ...patch });
+  const url = (x: Backup) => (x.provider === 'openai_compatible' ? x.baseUrl.trim().replace(/\/+$/, '') : '');
+  const sameAccount = (a: Backup | null, b: Backup | null) => !!a && !!b && a.provider === b.provider && url(a) === url(b);
+  const backupKeySaved = !!saved?.backup?.hasApiKey && sameAccount(backup, saved.backup);
+  const backupModels = PROVIDERS.find(p => p.id === backup?.provider)?.models || [];
+  const turnOnBackup = () => set('backup', { provider: draft.provider, model: '', baseUrl: draft.baseUrl });
 
   return (
     <div className="flex-1 min-w-0 h-full flex flex-col ic-panel overflow-hidden">
       <SettingsPageHeader title="AI assistant" onBack={onBack}>
         {isAdmin && (
           <>
-            <button onClick={test} disabled={testing || !saved || keyMissing} className="ic-btn-ghost disabled:opacity-50">
-              {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Test connection
+            <button onClick={() => test('main')} disabled={!!testing || !saved || keyMissing} className="ic-btn-ghost disabled:opacity-50">
+              {testing === 'main' ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Test connection
             </button>
             <button onClick={save} disabled={saving || !dirty} className="ic-btn-primary disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
           </>
@@ -220,6 +241,53 @@ const AiSettings: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   placeholder={saved.hasApiKey ? 'Paste a new key to replace it' : 'Paste your API key'}
                   onChange={e => { setNewKey(e.target.value); setNotice(null); }}
                 />
+              </SettingsFormSection>
+
+              <SettingsFormSection title="Backup model" description="Used when the main model is busy, slow or failing, so customers and teammates still get an answer. A different provider is safest, because one provider’s models often go down together.">
+                <label className="flex items-center justify-between gap-4">
+                  <span className="text-[14px] text-ink">Use a backup model</span>
+                  <button type="button" role="switch" aria-checked={!!backup} aria-label="Use a backup model" disabled={!isAdmin}
+                    onClick={() => { setBackupKey(''); if (backup) set('backup', null); else turnOnBackup(); }}
+                    className={`ic-toggle shrink-0 ${backup ? 'ic-toggle-on' : ''} disabled:cursor-not-allowed`}><span className="ic-toggle-knob" /></button>
+                </label>
+                {backup && (
+                  <div className="flex flex-col gap-3 mt-3">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-medium text-ink">Provider</span>
+                      <select className="ic-input" value={backup.provider} disabled={!isAdmin}
+                        onChange={e => { const p = PROVIDERS.find(x => x.id === e.target.value)!; setBackupKey(''); setBackup({ provider: p.id, model: p.models[0] || '', baseUrl: '' }); }}>
+                        {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                      </select>
+                    </label>
+                    {backup.provider === 'openai_compatible' && (
+                      <div className="flex flex-col gap-1.5">
+                        <label className="flex flex-col gap-1.5">
+                          <span className="text-[13px] font-medium text-ink">Base URL</span>
+                          <input className="ic-input font-mono text-[13px]" value={backup.baseUrl} disabled={!isAdmin} placeholder="https://api.groq.com/openai/v1" onChange={e => setBackup({ baseUrl: e.target.value })} />
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {BASE_URL_EXAMPLES.map(ex => <button key={ex.label} type="button" disabled={!isAdmin} onClick={() => setBackup({ baseUrl: ex.url })} className="ic-badge hover:bg-ink/10">{ex.label}</button>)}
+                        </div>
+                      </div>
+                    )}
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-medium text-ink">Model</span>
+                      <input className="ic-input font-mono text-[13px]" list="ai-backup-models" value={backup.model} disabled={!isAdmin} placeholder="The exact model name" onChange={e => setBackup({ model: e.target.value })} />
+                      <datalist id="ai-backup-models">{backupModels.map(m => <option key={m} value={m} />)}</datalist>
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-medium text-ink">API key</span>
+                      <input type="password" autoComplete="off" spellCheck={false} className="ic-input font-mono text-[13px]" value={backupKey} disabled={!isAdmin}
+                        placeholder={backupKeySaved ? `Saved ${saved.backup!.apiKeyHint}. Paste a new key to replace it` : sameAccount(backup, draft) ? 'Leave empty to use the main key' : 'Paste this provider’s API key'}
+                        onChange={e => { setBackupKey(e.target.value); setNotice(null); }} />
+                    </label>
+                    {isAdmin && (
+                      <button type="button" className="ic-btn-secondary self-start disabled:opacity-50" onClick={() => test('backup')} disabled={!!testing || !backup.model.trim()}>
+                        {testing === 'backup' && <Loader2 className="w-4 h-4 animate-spin" />} Test backup
+                      </button>
+                    )}
+                  </div>
+                )}
               </SettingsFormSection>
 
               <SettingsFormSection title="Instructions" description="Optional guidance added to every request: your tone of voice, policies, product facts, or what not to promise.">

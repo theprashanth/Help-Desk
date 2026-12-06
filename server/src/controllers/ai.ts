@@ -1,8 +1,8 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { RepositoryFactory } from '../repositories/factory';
-import { AiProvider, AiSettings, Workspace } from '../../../shared/src/types';
-import { AiError, AskTurn, DEFAULT_MODELS, complete, systemPrompt, transcriptOf } from '../services/ai';
+import { AiBackup, AiProvider, AiSettings, Workspace } from '../../../shared/src/types';
+import { AiError, AskTurn, DEFAULT_MODELS, backupOf, complete, systemPrompt, transcriptOf } from '../services/ai';
 import { logAudit } from '../services/audit';
 import { relevantArticles } from './help';
 import { featuresOf, suggestReplies, summarizeConversation, translateReply } from '../services/aiAssist';
@@ -24,6 +24,10 @@ function publicSettings(ws: Workspace) {
     apiKeyHint: key ? `…${key.slice(-4)}` : '',
     configured: !!ai?.enabled && (!!key || ai?.provider === 'openai_compatible') && !!(ai?.model || DEFAULT_MODELS[ai?.provider || 'anthropic']),
     features: featuresOf(ai),
+    backup: ai?.backup ? {
+      provider: ai.backup.provider, model: ai.backup.model, baseUrl: ai.backup.baseUrl || '',
+      hasApiKey: !!ai.backup.apiKey, apiKeyHint: ai.backup.apiKey ? `…${ai.backup.apiKey.slice(-4)}` : '',
+    } : null,
     updatedAt: ai?.updatedAt,
   };
 }
@@ -40,8 +44,8 @@ export async function getAiSettings(req: AuthenticatedRequest, res: Response) {
   if (ws) res.json(publicSettings(ws));
 }
 
-/** Validate a settings body; apiKey: undefined = keep, '' = remove, string = replace. */
-function nextSettings(current: AiSettings | undefined, body: any, userId?: string): AiSettings {
+/** Provider, model, address and key. apiKey: undefined = keep, '' = remove, string = replace. */
+function nextModel(current: Partial<AiBackup> | undefined, body: any): AiBackup {
   const provider: AiProvider = PROVIDERS.includes(body?.provider) ? body.provider : (current?.provider || 'anthropic');
   const model = typeof body?.model === 'string' ? body.model.trim().slice(0, 120) : (current?.model || '');
   if (body?.model !== undefined && !/^[\w.:\/@-]*$/.test(model)) throw new AiError('Model names can only contain letters, numbers and . _ - : / @', 400);
@@ -60,6 +64,23 @@ function nextSettings(current: AiSettings | undefined, body: any, userId?: strin
     if (k.length > 400) throw new AiError('That API key is too long', 400);
     apiKey = k || undefined;
   }
+  return { provider, model: model || DEFAULT_MODELS[provider], baseUrl: provider === 'openai_compatible' ? baseUrl : undefined, apiKey };
+}
+
+/** The backup model: undefined = keep, null = remove. A saved key never follows to another provider. */
+function nextBackup(main: AiSettings, current: AiBackup | undefined, body: any): AiBackup | undefined {
+  if (body === null || (body === undefined && !current)) return undefined;
+  const next = nextModel(current, body);
+  if (current && typeof body?.apiKey !== 'string' && (current.provider !== next.provider || (current.baseUrl || '') !== (next.baseUrl || ''))) next.apiKey = undefined;
+  if (!next.model) throw new AiError('Choose a backup model', 400);
+  if (next.provider === main.provider && (next.baseUrl || '') === (main.baseUrl || '') && next.model === main.model) throw new AiError('The backup must be a different model from the main one', 400);
+  if (next.provider !== 'openai_compatible' && !backupOf({ ...main, backup: next })?.apiKey) throw new AiError('Add an API key for the backup model', 400);
+  return next;
+}
+
+/** Validate a settings body; apiKey: undefined = keep, '' = remove, string = replace. */
+function nextSettings(current: AiSettings | undefined, body: any, userId?: string): AiSettings {
+  const { provider, model, baseUrl, apiKey } = nextModel(current, body);
   const instructions = typeof body?.instructions === 'string' ? body.instructions.slice(0, 4000) : (current?.instructions || '');
   const enabled = typeof body?.enabled === 'boolean' ? body.enabled : !!current?.enabled;
   const features = featuresOf(current);
@@ -73,7 +94,9 @@ function nextSettings(current: AiSettings | undefined, body: any, userId?: strin
       features.teamLanguage = l;
     }
   }
-  return { enabled, provider, model: model || DEFAULT_MODELS[provider], baseUrl: provider === 'openai_compatible' ? baseUrl : undefined, apiKey, instructions, features, updatedAt: new Date().toISOString(), updatedBy: userId };
+  const next: AiSettings = { enabled, provider, model, baseUrl, apiKey, instructions, features, updatedAt: new Date().toISOString(), updatedBy: userId };
+  const backup = nextBackup(next, current?.backup, body?.backup);
+  return backup ? { ...next, backup } : next;
 }
 
 /** PUT /api/ai/settings — admins only. */
@@ -85,18 +108,20 @@ export async function saveAiSettings(req: AuthenticatedRequest, res: Response) {
   let ai: AiSettings;
   try { ai = nextSettings(ws.ai, req.body, req.user.id); } catch (e: any) { return res.status(e.status || 400).json({ error: e.message }); }
   const updated = await RepositoryFactory.getWorkspaceRepository().update(ws.id, { ai });
-  await logAudit(req, 'settings.ai', req.body?.apiKey ? 'Changed AI assistant settings and API key' : 'Changed AI assistant settings', { details: { provider: ai.provider, enabled: ai.enabled } });
+  await logAudit(req, 'settings.ai', req.body?.apiKey || req.body?.backup?.apiKey ? 'Changed AI assistant settings and API key' : 'Changed AI assistant settings', { details: { provider: ai.provider, enabled: ai.enabled, backup: ai.backup?.provider || 'none' } });
   return res.json(publicSettings(updated || { ...ws, ai }));
 }
 
-/** POST /api/ai/test — admins: try the (unsaved) settings with a tiny request. */
+/** POST /api/ai/test { …settings, which?: 'backup' } — admins: try one of the (unsaved) models with a tiny request. */
 export async function testAiSettings(req: AuthenticatedRequest, res: Response) {
   if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admins can test AI settings' });
   const ws = await loadWorkspace(req, res);
   if (!ws) return;
   try {
-    const ai = nextSettings(ws.ai, req.body, req.user.id);
+    const all = nextSettings(ws.ai, req.body, req.user.id);
+    const ai = req.body?.which === 'backup' ? backupOf(all) : { ...all, backup: undefined }; // never the other one in its place
+    if (!ai) return res.status(400).json({ ok: false, error: 'Add a backup model first' });
     const started = Date.now();
     const reply = await complete(ai, 'You are a connection test. Reply with exactly: OK', [{ role: 'user', content: 'Reply with OK.' }]);
     return res.json({ ok: true, model: ai.model, reply: reply.slice(0, 80), ms: Date.now() - started });
