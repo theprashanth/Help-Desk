@@ -5,9 +5,9 @@ import { recordEvent, recordUpdateEvents } from './events';
 import { AiError, CompleteOptions } from './ai';
 import { aiFor, askJson, afterBotHandoff, inBackground } from './aiAssist';
 import { plainText } from './conversationView';
-import { isOpenAt, isValidTimeZone, nextOpening } from './officeHours';
+import { isOpenAt, isValidTimeZone, nextOpening, zonedParts } from './officeHours';
 import { formatBack } from './autoReply';
-import { AiAgentSettings, AiTraining, AiSettings, Conversation, CustomerSession, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
+import { AiAgentSettings, AiNote, AiTraining, AiSettings, Conversation, CustomerSession, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
 
 /**
  * Settings › AI Agent: an AI teammate that answers customers itself and hands the conversation to a
@@ -37,6 +37,8 @@ export const DEFAULT_AI_AGENT: AiAgentSettings = {
   askFeedback: true,
   guidance: '',
   training: [],
+  notes: [],
+  learnDaily: false,
   when: 'always',
   awayMessage: 'Our team is away right now and will reply {time}. Feel free to add any details that will help them.',
   collect: [],
@@ -210,6 +212,25 @@ export function deviceLine(x?: CustomerSession): string {
   return on ? `Website, ${on}` : '';
 }
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const zoneOf = (ws?: Workspace | null) => [ws?.timezone, ws?.officeHours?.timezone].find(isValidTimeZone) || 'UTC';
+
+/** Notes that count today (in the workspace's time zone). */
+export const notesOn = (notes: AiNote[], today: string) => notes.filter(n => n.text.trim() && (!n.from || n.from <= today) && (!n.until || n.until >= today));
+
+/** The date and time, the team's hours, and what's going on: everything that changes from day to day. */
+export function rightNow(s: AiAgentSettings, ws?: Workspace | null, now = new Date()): string {
+  const zone = zoneOf(ws);
+  const today = zonedParts(now, zone).date;
+  const lines = [`It is ${new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).format(now)} (${zone}).`];
+  const hours = ws?.officeHours;
+  if (hours?.intervals?.length) lines.push(`Team hours: ${hours.intervals.map(i => `${[...i.days].sort().map(d => DAYS[d]).join(', ')} ${i.start}–${i.end}`).join('; ')}.`);
+  const closed = (hours?.closures || []).filter(c => c.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
+  if (closed.length) lines.push(`Team closed on: ${closed.map(c => `${c.date}${c.label ? ` (${oneLine(c.label)})` : ''}`).join(', ')}.`);
+  for (const n of notesOn(s.notes, today)) lines.push(`- ${n.text.replace(/\s+/g, ' ').trim()}${n.until ? ` (until ${n.until})` : ''}`);
+  return lines.join('\n');
+}
+
 /** Open issues the team told customers about (the same notices the Messenger shows). */
 async function knownProblems(): Promise<string[]> {
   return (await RepositoryFactory.getConversationRepository().findAll())
@@ -234,6 +255,7 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   const training = must ? [] : await findTraining(setup.ai, s.training, `${question}\n${history.slice(-600)}`, call);
   const device = s.useDevice ? deviceLine(opts.session) : '';
   const problems = s.useIssues && !must ? await knownProblems() : [];
+  const now = rightNow(s, await RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId()));
   const mayAsk = s.collect.length > 0 && (opts.asked || 0) < MAX_ASKS;
   const taught = training.length
     ? training.map((t, i) => `[T${i + 1}]${t.exact ? ' (sent word for word)' : ''}\nWhen customers ask: ${t.question}\nReply: ${t.answer}`).join('\n\n')
@@ -241,9 +263,10 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   const rules = [
     `You are ${s.name}, the support assistant of ${setup.brand}, answering a customer in a chat.`,
     s.answerFrom === 'knowledge'
-      ? 'Answer ONLY with facts from the team’s replies, the team guidance, the known problems and the help articles. If they don’t contain the answer, hand over to a person.'
+      ? 'Answer ONLY with facts from “Right now”, the team’s replies, the team guidance, the known problems and the help articles. If they don’t contain the answer, hand over to a person.'
       : 'Prefer facts from the team’s replies, the team guidance and the help articles; you may use general knowledge for simple, safe questions. Never invent account details, prices, policies or promises.',
     'The team’s replies come first: when one fits the customer’s question (in any wording or language), use it and set "training" to its label, even if a help article says otherwise. Don’t force one that doesn’t fit.',
+    '“Right now” has the date, the team’s hours and the team’s notes about their routine and today. It wins over the team’s replies and help articles when they disagree. Use the date and time to work out things like “today”, “tomorrow”, “next Friday” or whether something already happened. Mention a note only when it matters for the question.',
     problems.length ? 'Known problems are happening right now. If the customer’s trouble matches one, tell them you’re aware and what the notice says, instead of troubleshooting or using a team reply. Never add a fix time the notice doesn’t give.' : '',
     device ? 'Use the customer’s device when steps differ between phones or versions; don’t ask what you already know, and give only the steps for that device.' : '',
     'When troubleshooting, give one or two steps at a time, and don’t repeat what they already tried.',
@@ -258,7 +281,7 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off, "ask": true only when the reply asks for details before handing over, "details": string or null}.',
   ].filter(Boolean).join('\n');
   const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown; ask?: unknown; details?: unknown }>(setup.ai, rules,
-    `${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`, call);
+    `Right now:\n${now}\n\n${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`, call);
   const via = backup ? { backup } : {};
   const ids = Array.isArray(out.sources) ? out.sources.map(String) : [];
   const label = /^\[?T(\d+)\]?$/i.exec(String(out.training ?? '').trim());

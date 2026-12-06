@@ -33,7 +33,7 @@ import {
   importSavedReplies, convertToTicket, linkIssue, getLinkedConversations, broadcastIssueUpdate, draftIssueBroadcast
 } from '../controllers/tickets';
 import { setParticipants, getSideConversations, createSideConversation, replySide } from '../controllers/participants';
-import { getAiAgentSettings, saveAiAgentSettings, testAiAgent, parseTrainingFile, aiAgentStats, takeOverFromAi, aiFeedback } from '../controllers/aiAgent';
+import { getAiAgentSettings, saveAiAgentSettings, testAiAgent, getLearning, runLearning, decideSuggestion, parseTrainingFile, aiAgentStats, takeOverFromAi, aiFeedback } from '../controllers/aiAgent';
 import { listContacts, exportContacts, getContact, deleteContact, mergeContacts, listSegments, createSegment, updateSegment, deleteSegment, bulkContacts } from '../controllers/contacts';
 import { 
   getMessages, createMessage, rateConversation, addReaction, deleteMessage, uploadFiles, markSeen, updateMessageTags
@@ -131,6 +131,9 @@ router.get('/ai-agent/settings', authenticateJWT, getAiAgentSettings); // Settin
 router.put('/ai-agent/settings', authenticateJWT, requireAdmin, saveAiAgentSettings);
 router.post('/ai-agent/test', authenticateJWT, requireFullSeat, testAiAgent); // what it would answer
 router.get('/ai-agent/stats', authenticateJWT, aiAgentStats);
+router.get('/ai-agent/learning', authenticateJWT, requireAdmin, getLearning); // Settings › AI Agent › Learn from your chats
+router.post('/ai-agent/learning', authenticateJWT, requireAdmin, runLearning);
+router.post('/ai-agent/learning/:id', authenticateJWT, requireAdmin, decideSuggestion);
 router.post('/tickets/:id/ai-takeover', authenticateJWT, requireFullSeat, takeOverFromAi); // a teammate takes over
 router.post('/messenger/ai-feedback', publicWrites, requireKnownWorkspace, aiFeedback); // public: Yes / No / Talk to a person
 // Settings › Data › Imports & exports (CSV uploads are sent as text/csv)

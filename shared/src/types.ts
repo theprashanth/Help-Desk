@@ -916,6 +916,27 @@ export interface AiCollect {
   details: string;                    // "payment ID, date, registered mobile number"
 }
 
+/** Something that's true now or every week: "New episodes every Friday at 6 PM", "Today: UPI payments are slow". */
+export interface AiNote {
+  id: string;
+  text: string;
+  from?: string;                      // YYYY-MM-DD in the workspace's time zone; empty = already
+  until?: string;                     // last day, included; empty = always
+}
+
+/** A reply found in finished chats, waiting for an admin to add or skip it. */
+export interface AiSuggestion {
+  id: string;
+  workspaceId?: string;
+  question: string;
+  answer: string;
+  chats: string[];                    // conversations it was asked in
+  varies?: boolean;                   // teammates answered it differently
+  state: 'new' | 'skipped';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface AiAgentSettings {
   enabled: boolean;
   name: string;                       // shown to customers, e.g. "AI Agent"
@@ -929,6 +950,8 @@ export interface AiAgentSettings {
   askFeedback: boolean;               // "Did that answer your question?" under each answer
   guidance: string;                   // how it should behave: tone, rules, facts about the business
   training: AiTraining[];             // taught replies; they win over help articles
+  notes: AiNote[];                    // the routine and what's going on today; they win over everything else
+  learnDaily: boolean;                // look for new replies in finished chats once a day
   when: 'always' | 'away';            // take new conversations any time, or only outside office hours
   awayMessage: string;                // hand-over message outside office hours; {time} = when the team is back
   collect: AiCollect[];               // details to ask for before handing over

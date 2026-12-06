@@ -3,6 +3,8 @@ import { AlertCircle, Bot, Check, Send, Sparkles, UserRound } from 'lucide-react
 import { useStore } from '../../store/useStore';
 import { AiAgentSettings as Settings } from '../../../../../shared/src/types';
 import AiCollectEditor from './AiCollectEditor';
+import AiLearning from './AiLearning';
+import AiNotesEditor from './AiNotesEditor';
 import AiTrainingEditor from './AiTrainingEditor';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection } from './shared';
 
@@ -39,6 +41,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
   const [topics, setTopics] = useState('');
   const [aiReady, setAiReady] = useState(true);
   const [hasHours, setHasHours] = useState(true);
+  const [clock, setClock] = useState({ today: '', timezone: '' });
   const [testDevice, setTestDevice] = useState('');
   const [testAway, setTestAway] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -52,7 +55,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
 
   useEffect(() => {
     fetch(`${BACKEND_URL}/api/ai-agent/settings`, { headers }).then(r => r.json()).then(r => {
-      setSaved(r.settings); setD(r.settings); setTopics((r.settings.handoffTopics || []).join(', ')); setAiReady(!!r.aiReady); setHasHours(!!r.hasOfficeHours);
+      setSaved(r.settings); setD(r.settings); setTopics((r.settings.handoffTopics || []).join(', ')); setAiReady(!!r.aiReady); setHasHours(!!r.hasOfficeHours); setClock({ today: r.today, timezone: r.timezone });
     }).catch(() => setError('Couldn’t load the settings'));
     fetch(`${BACKEND_URL}/api/ai-agent/stats?days=30`, { headers }).then(r => r.json()).then(setStats).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,6 +64,12 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
   const draft = useMemo(() => (d ? { ...d, handoffTopics: topics.split(',').map(t => t.trim()).filter(Boolean) } : null), [d, topics]);
   const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setD(x => (x ? { ...x, [k]: v } : x));
+
+  // Added on the server already: it joins the saved list and the one being edited
+  const addLearned = (t: Settings['training'][number]) => {
+    const add = (x: Settings | null) => x && { ...x, training: [t, ...x.training] };
+    setSaved(add); setD(add);
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -167,9 +176,22 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                   placeholder={'Be warm and brief.\nAsk for the order number before helping with an order.\nWe only ship within India.'} />
               </SettingsFormSection>
 
+              <SettingsFormSection title="Your routine and today" description="What happens every week, and what’s going on right now. These win over your replies and articles, and a note with a last day stops by itself.">
+                <AiNotesEditor list={d.notes} ro={ro} today={clock.today} timezone={clock.timezone} onChange={v => set('notes', v)} />
+              </SettingsFormSection>
+
               <SettingsFormSection title="Teach it replies" description="When customers ask this, reply that. These win over knowledge base articles. Topics that always go to a person still go to a person.">
                 <AiTrainingEditor list={d.training} ro={ro} token={token} topics={draft?.handoffTopics || []} onChange={v => set('training', v)} />
               </SettingsFormSection>
+
+              {isAdmin && (
+                <SettingsFormSection title="Learn from your chats" description="It reads conversations your team has finished and suggests the replies they give. Nothing is used until you add it. Names, phone numbers, emails and payment IDs are taken out before a chat goes to your AI provider.">
+                  <div className="flex flex-col gap-4">
+                    <AiLearning token={token} aiReady={aiReady} onAdded={addLearned} />
+                    <Toggle checked={d.learnDaily} onChange={v => set('learnDaily', v)} label="Keep learning" hint="Reads newly finished chats once a day and adds suggestions here. This uses your AI provider." />
+                  </div>
+                </SettingsFormSection>
+              )}
 
               <SettingsFormSection title="What it knows about the moment" description="Facts it gets with each question, so it can answer for this customer, right now.">
                 <div className="flex flex-col gap-3">
@@ -181,7 +203,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
               <SettingsFormSection title="How it answers" description="Keep it to what you’ve taught it and your knowledge base for the most reliable answers. It always hands over when it isn’t sure enough.">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-2">
-                    {([['knowledge', 'Only from your replies, guidance and knowledge base', 'If they don’t cover it, it hands over.'],
+                    {([['knowledge', 'Only from your replies, routine, guidance and knowledge base', 'If they don’t cover it, it hands over.'],
                       ['general', 'Those, plus general knowledge', 'For simple, safe questions they don’t cover. It never invents account details, prices or policies.']] as const).map(([v, label, hint]) => (
                       <label key={v} className={`flex items-start gap-2.5 ${ro ? 'opacity-60' : 'cursor-pointer'}`}>
                         <input type="radio" className="mt-1" disabled={ro} checked={d.answerFrom === v} onChange={() => set('answerFrom', v)} />

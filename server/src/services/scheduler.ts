@@ -5,6 +5,7 @@ import { recordUpdateEvents } from './events';
 import { checkSlas } from './sla';
 import { reassignOnUnsnooze, autoAwayOffline } from './assignment';
 import { checkEmail } from './email';
+import { learnDaily } from './aiLearning';
 
 /**
  * Background jobs, every 30 seconds. SLA clocks are refreshed and breaches recorded (services/sla.ts).
@@ -47,6 +48,7 @@ export function startScheduler() {
     try { await wakeSnoozed(); } catch (err: any) { console.error('[Scheduler] Snooze wake-up failed:', err.message); }
     try { await autoAway(); } catch (err: any) { console.error('[Scheduler] Automatic away failed:', err.message); }
     try { await checkSlas(); } catch (err: any) { console.error('[Scheduler] SLA check failed:', err.message); }
+    try { await learnDaily(); } catch (err: any) { console.error('[Scheduler] Learning from chats failed:', err.message); }
     try { await checkEmail(); } catch (err: any) { console.error('[Scheduler] Email check failed:', err.message); }
     finally { running = false; }
   };
