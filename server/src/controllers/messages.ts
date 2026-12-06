@@ -229,7 +229,7 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     // (after handing over, respond() only helps outside office hours)
     if (conv.aiAgent && !isInternalNote) {
       const ai = await import('../services/aiAgent');
-      if (sender.type === 'customer' && content) {
+      if (sender.type === 'customer' && (content || createdMsg.attachments?.length)) {
         const msgId = createdMsg.id;
         inBackground('ai agent', () => ai.respond(conversationId, msgId));
       } else if (sender.type === 'agent' && sender.id !== ai.AI_AGENT_ID && conv.aiAgent.state === 'active') {

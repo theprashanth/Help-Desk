@@ -5,9 +5,10 @@ import { getActiveWorkspaceId } from '../context/tenant.context';
 import { logAudit } from '../services/audit';
 import { aiFor } from '../services/aiAssist';
 import crypto from 'crypto';
-import { awayUntil, handoffText, aiAgentSettingsOf, decide, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
+import { parseCsv } from '../services/csv';
+import { awayUntil, asksForPerson, handoffText, aiAgentSettingsOf, decide, ruleHandoff, customerFeedback, takeOver } from '../services/aiAgent';
 import { toCustomerView } from '../services/conversationView';
-import { AiAgentSettings, AiTraining } from '../../../shared/src/types';
+import { AiAgentSettings, AiCollect, AiTraining, CustomerSession } from '../../../shared/src/types';
 
 /** Settings › AI Agent, its test box and numbers; "Take over" in the chat; the customer's buttons. */
 
@@ -15,10 +16,13 @@ async function workspace() {
   return RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId());
 }
 
+/** Starter replies have {{parts to fill in}}; a reply with any left can't be used yet. */
+const BLANKS = /\{\{[\s\S]*?\}\}/;
+
 /** Taught replies as saved: both sides filled in, sensible lengths. */
 function cleanTraining(input: unknown): { error: string } | { value: AiTraining[] } {
   if (!Array.isArray(input)) return { error: 'training must be a list' };
-  if (input.length > 200) return { error: 'You can teach up to 200 replies' };
+  if (input.length > 500) return { error: 'You can teach up to 500 replies' };
   const value: AiTraining[] = [];
   const seen = new Set<string>();
   for (const [i, t] of input.entries()) {
@@ -26,12 +30,52 @@ function cleanTraining(input: unknown): { error: string } | { value: AiTraining[
     if (!question || !answer) return { error: `Reply ${i + 1}: fill in both what customers ask and the reply` };
     if (question.length > 500) return { error: `Reply ${i + 1}: what customers ask is too long (500 characters at most)` };
     if (answer.length > 2000) return { error: `Reply ${i + 1}: the reply is too long (2,000 characters at most)` };
+    if (t.enabled !== false && BLANKS.test(`${question} ${answer}`)) return { error: `“${question.slice(0, 60)}”: fill in the {{…}} parts before using this reply` };
     let id = typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) ? t.id : crypto.randomUUID();
     if (seen.has(id)) id = crypto.randomUUID();
     seen.add(id);
     value.push({ id, question, answer, exact: !!t.exact, enabled: t.enabled !== false });
   }
   return { value };
+}
+
+function cleanCollect(input: unknown): { error: string } | { value: AiCollect[] } {
+  if (!Array.isArray(input)) return { error: 'collect must be a list' };
+  if (input.length > 20) return { error: 'You can add up to 20 kinds of problems' };
+  const value: AiCollect[] = [];
+  for (const [i, c] of input.entries()) {
+    const topic = String(c?.topic || '').trim().slice(0, 200), details = String(c?.details || '').trim().slice(0, 300);
+    if (!topic || !details) return { error: `Details to collect ${i + 1}: fill in both the problem and what to ask for` };
+    value.push({ id: typeof c.id === 'string' && /^[\w-]{1,40}$/.test(c.id) ? c.id : crypto.randomUUID(), topic, details });
+  }
+  return { value };
+}
+
+/** POST /api/ai-agent/training/parse (text/csv): the replies in a file, for checking before they're saved. */
+export async function parseTrainingFile(req: AuthenticatedRequest, res: Response) {
+  const text = typeof req.body === 'string' ? req.body.replace(/^\uFEFF/, '') : '';
+  const rows = parseCsv(text).filter(r => r.some(c => c.trim()));
+  if (!rows.length) return res.status(400).json({ error: 'The file is empty' });
+  const head = rows[0].map(h => h.trim().toLowerCase());
+  const col = (names: string[]) => head.findIndex(h => names.includes(h));
+  let q = col(['question', 'questions', 'customer asks', 'when customers ask']);
+  let a = col(['reply', 'answer', 'response', 'replies', 'answers']);
+  const exact = col(['word for word', 'exact']);
+  const titled = q >= 0 && a >= 0;
+  if (!titled) {
+    if (q >= 0 || a >= 0 || rows[0].length !== 2) return res.status(400).json({ error: 'The file needs two columns: question and reply (a CSV file separated by commas)' });
+    q = 0; a = 1;
+  }
+  const out: { question: string; answer: string; exact: boolean }[] = [];
+  const problems: string[] = [];
+  rows.slice(titled ? 1 : 0).forEach((r, i) => {
+    const question = (r[q] || '').trim(), answer = (r[a] || '').trim(), row = i + (titled ? 2 : 1);
+    if (!question || !answer) problems.push(`Row ${row}: ${question ? 'no reply' : 'no question'}`);
+    else if (question.length > 500) problems.push(`Row ${row}: the question is over 500 characters`);
+    else if (answer.length > 2000) problems.push(`Row ${row}: the reply is over 2,000 characters`);
+    else out.push({ question, answer, exact: titled && exact >= 0 && /^(yes|true|1|y)$/i.test((r[exact] || '').trim()) });
+  });
+  return res.json({ replies: out, problems });
 }
 
 /** GET /api/ai-agent/settings */
@@ -89,6 +133,13 @@ export async function saveAiAgentSettings(req: AuthenticatedRequest, res: Respon
     if ('error' in t) return res.status(400).json({ error: t.error });
     next.training = t.value;
   }
+  if (b.collect !== undefined) {
+    const c = cleanCollect(b.collect);
+    if ('error' in c) return res.status(400).json({ error: c.error });
+    next.collect = c.value;
+  }
+  if (b.useDevice !== undefined) next.useDevice = !!b.useDevice;
+  if (b.useIssues !== undefined) next.useIssues = !!b.useIssues;
   if (b.when !== undefined) {
     if (!['always', 'away'].includes(b.when)) return res.status(400).json({ error: 'when must be always or away' });
     next.when = b.when;
@@ -101,7 +152,13 @@ export async function saveAiAgentSettings(req: AuthenticatedRequest, res: Respon
   return res.json({ settings: next, aiReady: !!(await aiFor()) });
 }
 
-/** POST /api/ai-agent/test { question, away? } — what it would say, without any customer involved. */
+const TEST_DEVICES: Record<string, CustomerSession> = {
+  android: { platform: 'android', device: 'Samsung Galaxy A54', os: 'Android 15' },
+  ios: { platform: 'ios', device: 'iPhone 16', os: 'iOS 26.1' },
+  web: { platform: 'web', browser: 'Chrome', os: 'Windows' },
+};
+
+/** POST /api/ai-agent/test { question, away?, device?: android | ios | web } — what it would say, without any customer involved. */
 export async function testAiAgent(req: AuthenticatedRequest, res: Response) {
   const question = String(req.body?.question || '').trim().slice(0, 2000);
   if (!question) return res.status(400).json({ error: 'Type a question to test' });
@@ -111,9 +168,9 @@ export async function testAiAgent(req: AuthenticatedRequest, res: Response) {
   const back = awayUntil(ws) || (req.body?.away ? 'when we’re back' : null);
   if (!(await aiFor())) return res.status(409).json({ error: 'The AI assistant isn’t set up yet (Settings › AI assistant).' });
   const rule = ruleHandoff(s, question);
-  if (rule) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: handoffText(s, back) });
+  if (rule && (asksForPerson(question) || !s.collect.length)) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: handoffText(s, back) });
   try {
-    const d = await decide(s, question, '', back);
+    const d = await decide(s, question, '', { back, session: TEST_DEVICES[String(req.body?.device)], must: rule || undefined });
     const handoff = d.handoff || !d.reply || d.confidence < s.minConfidence;
     return res.json({ ...d, handoff, reason: handoff ? (d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%, needs ${Math.round(s.minConfidence * 100)}%)` : 'No answer found')) : undefined, wouldSay: handoff ? handoffText(s, back) : d.reply });
   } catch (err: any) {

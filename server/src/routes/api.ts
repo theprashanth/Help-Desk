@@ -33,7 +33,7 @@ import {
   importSavedReplies, convertToTicket, linkIssue, getLinkedConversations, broadcastIssueUpdate, draftIssueBroadcast
 } from '../controllers/tickets';
 import { setParticipants, getSideConversations, createSideConversation, replySide } from '../controllers/participants';
-import { getAiAgentSettings, saveAiAgentSettings, testAiAgent, aiAgentStats, takeOverFromAi, aiFeedback } from '../controllers/aiAgent';
+import { getAiAgentSettings, saveAiAgentSettings, testAiAgent, parseTrainingFile, aiAgentStats, takeOverFromAi, aiFeedback } from '../controllers/aiAgent';
 import { listContacts, exportContacts, getContact, deleteContact, mergeContacts, listSegments, createSegment, updateSegment, deleteSegment, bulkContacts } from '../controllers/contacts';
 import { 
   getMessages, createMessage, rateConversation, addReaction, deleteMessage, uploadFiles, markSeen, updateMessageTags
@@ -138,6 +138,7 @@ const csvUpload = textBody({ type: ['text/csv', 'text/plain', 'application/csv',
 router.post('/data/imports/preview', authenticateJWT, csvUpload, previewImport);
 router.post('/data/imports', authenticateJWT, csvUpload, runDataImport);
 router.get('/data/imports', authenticateJWT, listImports);
+router.post('/ai-agent/training/parse', authenticateJWT, requireAdmin, csvUpload, parseTrainingFile); // Settings › AI Agent › Import
 router.get('/data/exports/:type', authenticateJWT, downloadExport);
 router.post('/auth/profile/avatar', authenticateJWT, uploadAvatar);   // multipart field "avatar", images ≤ 2 MB
 router.delete('/auth/profile/avatar', authenticateJWT, deleteAvatar);

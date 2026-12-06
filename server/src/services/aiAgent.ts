@@ -6,7 +6,7 @@ import { aiFor, askJson, afterBotHandoff, inBackground } from './aiAssist';
 import { plainText } from './conversationView';
 import { isOpenAt, isValidTimeZone, nextOpening } from './officeHours';
 import { formatBack } from './autoReply';
-import { AiAgentSettings, AiTraining, Conversation, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
+import { AiAgentSettings, AiTraining, AiSettings, Conversation, CustomerSession, ConversationAiAgent, HelpArticle, Message, Workspace } from '../../../shared/src/types';
 
 /**
  * Settings › AI Agent: an AI teammate that answers customers itself and hands the conversation to a
@@ -37,6 +37,9 @@ export const DEFAULT_AI_AGENT: AiAgentSettings = {
   training: [],
   when: 'always',
   awayMessage: 'Our team is away right now and will reply {time}. Feel free to add any details that will help them.',
+  collect: [],
+  useDevice: true,
+  useIssues: true,
   keepHelpingAway: true,
 };
 
@@ -92,13 +95,26 @@ export type Decision = {
   trained?: { id: string; question: string }; // the taught reply it used
   handoff: boolean;
   reason?: string;
+  asking?: boolean;  // the reply asks for details the team needs; hand over once they're in
+  details?: string;  // what the customer gave, for the team
 };
+
+export type DecideOptions = {
+  back?: string | null;      // outside office hours: when the team is back
+  session?: CustomerSession; // the customer's device
+  must?: string;             // this has to go to a person: only collect details or hand over
+  asked?: number;            // times it already asked for details
+};
+
+const MAX_ASKS = 2;
 
 const HUMAN_RE = /\b(human|real person|a person|someone real|agent|representative|operator|talk to (someone|a person|support)|speak to (someone|a person))\b/i;
 
 /** Rules checked before asking the model: asking for a person, topics that always go to a person. */
+export const asksForPerson = (text: string) => HUMAN_RE.test(text);
+
 export function ruleHandoff(s: AiAgentSettings, text: string): string | null {
-  if (HUMAN_RE.test(text)) return 'The customer asked for a person';
+  if (asksForPerson(text)) return 'The customer asked for a person';
   const lower = text.toLowerCase();
   const topic = s.handoffTopics.map(t => t.trim()).filter(Boolean).find(t => lower.includes(t.toLowerCase()));
   return topic ? `Topic that always goes to a person: “${topic}”` : null;
@@ -123,8 +139,49 @@ export function pickTraining(list: AiTraining[], text: string): AiTraining[] {
   return on.map(t => ({ t, n: score(t) })).sort((a, b) => b.n - a.n).map(x => x.t).filter(t => (left -= size(t)) >= 0);
 }
 
+/**
+ * Long lists: the model reads just the questions and names the closest, so other wordings and languages
+ * still match; word overlap fills the rest (and is the fallback when that call fails).
+ */
+async function findTraining(ai: AiSettings, list: AiTraining[], text: string): Promise<AiTraining[]> {
+  const byWords = pickTraining(list, text);
+  const on = list.filter(t => t.enabled);
+  if (byWords.length === on.length) return byWords;
+  let best: AiTraining[] = [];
+  try {
+    const out = await askJson<{ matches?: unknown }>(ai,
+      'Below is a numbered list of customer questions a support team has replies for. Pick up to 10 that could help with the customer’s message, closest first. Match by meaning, in any wording or language. Return JSON: {"matches": [numbers]}. Use an empty list if none fit.',
+      `Questions:\n${on.map((t, i) => `${i + 1}. ${t.question.replace(/\s+/g, ' ').slice(0, 140)}`).join('\n')}\n\nCustomer’s message:\n${text}`);
+    if (Array.isArray(out.matches)) best = [...new Set(out.matches.map(Number))].map(n => on[n - 1]).filter(Boolean).slice(0, 10);
+  } catch (err: any) { console.warn(`[AI] matching replies by words only: ${err?.message || err}`); }
+  return [...best, ...byWords.filter(t => !best.includes(t)).slice(0, 10)];
+}
+
+const oneLine = (v?: string) => (v || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+
+/** "App 2.4.1 on iPhone 16 Pro, iOS 18.1" / "Website, Chrome on Windows"; empty when unknown. */
+export function deviceLine(x?: CustomerSession): string {
+  if (!x) return '';
+  if (x.appVersion || x.sdkVersion || x.platform === 'ios' || x.platform === 'android') {
+    const on = [oneLine(x.device), oneLine(x.os) || (x.platform === 'ios' ? 'iOS' : x.platform === 'android' ? 'Android' : '')].filter(Boolean).join(', ');
+    return `Mobile app${x.appVersion ? ` version ${oneLine(x.appVersion)}` : ''}${on ? ` on ${on}` : ''}`;
+  }
+  const on = [oneLine(x.browser), oneLine(x.os)].filter(Boolean).join(' on ');
+  return on ? `Website, ${on}` : '';
+}
+
+/** Open issues the team told customers about (the same notices the Messenger shows). */
+async function knownProblems(): Promise<string[]> {
+  return (await RepositoryFactory.getConversationRepository().findAll())
+    .filter(c => c.kind === 'issue' && c.publicNotice?.trim() && (c.status === 'open' || c.status === 'waiting') && !c.mergedInto)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 5)
+    .map(c => c.publicNotice!.trim().slice(0, 500));
+}
+
 /** The model call: an answer from what the team taught it and the knowledge base (and general knowledge if allowed), or a hand-over. */
-export async function decide(s: AiAgentSettings, question: string, history: string, back: string | null = null): Promise<Decision> {
+export async function decide(s: AiAgentSettings, question: string, history: string, opts: DecideOptions = {}): Promise<Decision> {
+  const { back, must } = opts;
   const setup = await aiFor();
   if (!setup) return { reply: '', confidence: 0, sources: [], handoff: true, reason: 'The AI assistant isn’t set up' };
   const { relevantArticles } = await import('../controllers/help');
@@ -132,34 +189,52 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   const kb = articles.length
     ? articles.map((a, i) => `[${i + 1}] id=${a.id} title="${a.title}"\n${plainText(a.body).slice(0, 2500)}`).join('\n\n')
     : '(no matching articles)';
-  const training = pickTraining(s.training, `${question}\n${history.slice(-600)}`);
+  const training = must ? [] : await findTraining(setup.ai, s.training, `${question}\n${history.slice(-600)}`);
+  const device = s.useDevice ? deviceLine(opts.session) : '';
+  const problems = s.useIssues && !must ? await knownProblems() : [];
+  const mayAsk = s.collect.length > 0 && (opts.asked || 0) < MAX_ASKS;
   const taught = training.length
     ? training.map((t, i) => `[T${i + 1}]${t.exact ? ' (sent word for word)' : ''}\nWhen customers ask: ${t.question}\nReply: ${t.answer}`).join('\n\n')
     : '(none)';
   const rules = [
     `You are ${s.name}, the support assistant of ${setup.brand}, answering a customer in a chat.`,
     s.answerFrom === 'knowledge'
-      ? 'Answer ONLY with facts from the team’s replies, the team guidance and the help articles. If they don’t contain the answer, hand over to a person.'
+      ? 'Answer ONLY with facts from the team’s replies, the team guidance, the known problems and the help articles. If they don’t contain the answer, hand over to a person.'
       : 'Prefer facts from the team’s replies, the team guidance and the help articles; you may use general knowledge for simple, safe questions. Never invent account details, prices, policies or promises.',
     'The team’s replies come first: when one fits the customer’s question (in any wording or language), use it and set "training" to its label, even if a help article says otherwise. Don’t force one that doesn’t fit.',
+    problems.length ? 'Known problems are happening right now. If the customer’s trouble matches one, tell them you’re aware and what the notice says, instead of troubleshooting or using a team reply. Never add a fix time the notice doesn’t give.' : '',
+    device ? 'Use the customer’s device when steps differ between phones or versions; don’t ask what you already know, and give only the steps for that device.' : '',
+    'When troubleshooting, give one or two steps at a time, and don’t repeat what they already tried.',
+    'Never ask for a password, OTP, PIN, CVV or full card number, and tell the customer not to share them if they do.',
+    mayAsk ? `Collect details first: before handing over a problem that matches one of these, ask for the details that are still missing, all in one short message, with "ask": true and "handoff": false. Skip what the conversation or the device already tells you. Once they’re given, or the customer can’t or won’t give them, set "handoff": true and put what they gave in "details".\n${s.collect.map(c => `- For: ${c.topic}. Ask for: ${c.details}`).join('\n')}` : '',
+    must ? `This conversation must go to a person (${must}). Don’t answer or solve it: ${mayAsk ? 'either ask for missing details as described above, or hand over' : 'hand over'}.` : '',
+    !mayAsk && opts.asked ? 'You already asked for details. Hand over now and put what the customer gave in "details".' : '',
     'Keep answers short (1–5 sentences), friendly and practical. Use the customer’s language. No greeting if the chat is already going.',
     'Hand over to a person (handoff=true) when: the customer needs something done on their account, is upset, asks for a person, or you are not sure.',
     back ? `The team is away right now (outside office hours) and will be back ${back}. Help as much as you can yourself; never promise that a person will reply sooner.` : '',
     [setup.ai.instructions, s.guidance].some(g => g?.trim()) ? `Team guidance:\n${[setup.ai.instructions, s.guidance].filter(g => g?.trim()).join('\n')}` : '',
-    'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off}.',
+    'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off, "ask": true only when the reply asks for details before handing over, "details": string or null}.',
   ].filter(Boolean).join('\n');
-  const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown }>(setup.ai, rules,
-    `The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`);
+  const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown; ask?: unknown; details?: unknown }>(setup.ai, rules,
+    `${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`);
   const ids = Array.isArray(out.sources) ? out.sources.map(String) : [];
   const label = /^\[?T(\d+)\]?$/i.exec(String(out.training ?? '').trim());
   const used = label ? training[Number(label[1]) - 1] : undefined;
+  const text = typeof out.reply === 'string' ? out.reply.trim() : '';
+  const asking = out.ask === true && out.handoff !== true && mayAsk && !!text;
+  const details = typeof out.details === 'string' ? out.details.trim().slice(0, 1000) : '';
+  const reason = typeof out.reason === 'string' ? out.reason.slice(0, 200) : undefined;
+  if (asking) return { reply: text, confidence: 1, sources: [], handoff: false, asking: true };
+  // Already asked twice, or only a person may answer: no more replies, whatever the model says
+  if (must || out.ask === true) return { reply: '', confidence: 0, sources: [], handoff: true, reason: must || reason, ...(details ? { details } : {}) };
   return {
-    reply: used?.exact ? used.answer : typeof out.reply === 'string' ? out.reply.trim() : '',
+    reply: used?.exact ? used.answer : text,
     ...(used ? { trained: { id: used.id, question: used.question } } : {}),
     confidence: Math.max(0, Math.min(1, Number(out.confidence) || 0)),
     sources: articles.filter(a => ids.includes(a.id)).map(a => ({ id: a.id, title: a.title })),
     handoff: out.handoff === true,
-    reason: typeof out.reason === 'string' ? out.reason.slice(0, 200) : undefined,
+    reason,
+    ...(details ? { details } : {}),
   };
 }
 
@@ -192,13 +267,23 @@ async function setState(conv: Conversation, patch: Partial<ConversationAiAgent>,
 }
 
 /** Give the conversation to the team: tell the customer, route it, summarize it, start the SLA clock. */
-export async function handOff(conv: Conversation, reason: string, opts: { silent?: boolean } = {}): Promise<void> {
+export async function handOff(conv: Conversation, reason: string, opts: { silent?: boolean; details?: string } = {}): Promise<void> {
   const s = await settings();
   // Check the current state: a teammate may have taken over while the AI was thinking
   const fresh = (await RepositoryFactory.getConversationRepository().findById(conv.id)) || conv;
   if (!fresh.aiAgent || fresh.aiAgent.state === 'handoff') return;
   const text = handoffText(s, await away());
   if (!opts.silent && text) await say(fresh, s, text, { handoff: true });
+  if (opts.details) {
+    const note = await RepositoryFactory.getMessageRepository().create({
+      conversationId: conv.id,
+      sender: { type: 'agent', id: 'ai', name: s.name },
+      content: `Details from the customer:\n${opts.details}`,
+      attachments: [], isInternalNote: true, seen: true, delivered: true, reactions: [],
+      metadata: { type: 'ai_details' },
+    });
+    SocketService.broadcastMessageNew(note);
+  }
   const { routeNewConversation } = await import('./teams');
   const route = fresh.assignedAgentId ? null : await routeNewConversation();
   const updated = await setState(fresh, { state: 'handoff', endedAt: new Date().toISOString(), reason }, {
@@ -227,6 +312,12 @@ export async function handOff(conv: Conversation, reason: string, opts: { silent
   }
 }
 
+/** The customer's device as last seen (the copy on the conversation may be older). */
+async function sessionOf(conv: Conversation): Promise<CustomerSession | undefined> {
+  const c = await RepositoryFactory.getCustomerRepository().findById(conv.customer.id).catch(() => null);
+  return c?.session || conv.customer.session;
+}
+
 /**
  * Handed over, but nobody is in: the AI may still answer new questions until the team is back.
  * The conversation stays with the team. Never after a person took it or replied.
@@ -241,7 +332,7 @@ async function helpWhileAway(conv: Conversation, messageId: string): Promise<voi
     && m.createdAt >= conv.aiAgent!.startedAt);
   const question = msgs.find(m => m.id === messageId)?.content?.trim();
   if (!question || person(msgs) || ruleHandoff(s, question)) return;
-  const d = await decide(s, question, historyOf(msgs, messageId), back);
+  const d = await decide({ ...s, collect: [] }, question, historyOf(msgs, messageId), { back, session: await sessionOf(conv) });
   if (d.handoff || !d.reply || d.confidence < s.minConfidence) return; // the team will answer; it already said when
   const now = await RepositoryFactory.getConversationRepository().findById(conv.id);
   if (!now?.aiAgent || now.aiAgent.state !== 'handoff' || now.aiAgent.takenOver) return;
@@ -263,16 +354,19 @@ export async function respond(conversationId: string, messageId: string): Promis
 
   const msgs = await RepositoryFactory.getMessageRepository().findByConversationId(conversationId, 100_000);
   const msg = msgs.find(m => m.id === messageId);
-  const question = msg?.content?.trim();
-  if (!question) return; // attachments only: wait for words
-  if (conv.aiAgent!.replies >= s.maxReplies) return handOff(conv, `Reached ${s.maxReplies} AI replies`);
+  const collecting = conv.aiAgent!.collecting;
+  // Attachments only: wait for words, unless it asked for details (a payment screenshot is an answer)
+  const question = msg?.content?.trim() || (collecting && msg?.attachments?.length ? '(sent an attachment without text; the team can see it)' : '');
+  if (!question) return;
+  if (!collecting && conv.aiAgent!.replies >= s.maxReplies) return handOff(conv, `Reached ${s.maxReplies} AI replies`);
   const rule = ruleHandoff(s, question);
-  if (rule) return handOff(conv, rule);
+  if (rule && (asksForPerson(question) || !s.collect.length)) return handOff(conv, rule);
+  const must = collecting?.must || rule || undefined; // topics for a person: it may still collect the details first
 
   typing(conversationId, s.name, true);
   let d: Decision;
   try {
-    d = await decide(s, question, historyOf(msgs, messageId), await away());
+    d = await decide(s, question, historyOf(msgs, messageId), { back: await away(), session: await sessionOf(conv), must, asked: collecting?.asked });
   } catch (err: any) {
     typing(conversationId, s.name, false);
     const why = /quota|rate limit/i.test(err.message || '') ? 'the AI provider is out of quota' : String(err.message || 'error').split('\n')[0].slice(0, 80);
@@ -282,11 +376,16 @@ export async function respond(conversationId: string, messageId: string): Promis
   // The conversation may have changed while the model was thinking (a teammate stepped in)
   const now = await convRepo.findById(conversationId);
   if (!now?.aiAgent || now.aiAgent.state !== 'active') return;
+  if (d.asking) {
+    await say(now, s, d.reply, { asking: true });
+    await setState(now, { collecting: { asked: (collecting?.asked || 0) + 1, ...(must ? { must } : {}) } });
+    return;
+  }
   if (d.handoff || !d.reply || d.confidence < s.minConfidence) {
-    return handOff(now, d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%)` : 'No answer found'));
+    return handOff(now, d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%)` : 'No answer found'), { details: d.details });
   }
   await say(now, s, d.reply, { sources: d.sources, confidence: d.confidence, askFeedback: s.askFeedback, ...(d.trained ? { trained: d.trained.id } : {}) });
-  await setState(now, { replies: (now.aiAgent.replies || 0) + 1 });
+  await setState(now, { replies: (now.aiAgent.replies || 0) + 1, collecting: undefined });
 }
 
 /** Customer buttons under an AI answer: it helped (resolve), it didn't, or "Talk to a person". */

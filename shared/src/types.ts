@@ -900,6 +900,13 @@ export interface AiTraining {
   enabled: boolean;
 }
 
+/** Details the AI Agent asks for before it hands this kind of problem to the team. */
+export interface AiCollect {
+  id: string;
+  topic: string;                      // "Paid but still locked, money deducted"
+  details: string;                    // "payment ID, date, registered mobile number"
+}
+
 export interface AiAgentSettings {
   enabled: boolean;
   name: string;                       // shown to customers, e.g. "AI Agent"
@@ -915,6 +922,9 @@ export interface AiAgentSettings {
   training: AiTraining[];             // taught replies; they win over help articles
   when: 'always' | 'away';            // take new conversations any time, or only outside office hours
   awayMessage: string;                // hand-over message outside office hours; {time} = when the team is back
+  collect: AiCollect[];               // details to ask for before handing over
+  useDevice: boolean;                 // tell it the customer's phone/browser and app version
+  useIssues: boolean;                 // tell it about open issues with a public notice
   keepHelpingAway: boolean;           // outside office hours, keep answering after handing over
 }
 
@@ -924,5 +934,6 @@ export interface ConversationAiAgent {
   startedAt: string;
   endedAt?: string;
   reason?: string;                    // why it handed over
+  collecting?: { asked: number; must?: string }; // asking for details before handing over; must = why it has to go to a person
   takenOver?: boolean;                // a teammate took it: the AI stays out
 }

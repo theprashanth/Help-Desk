@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Bot, Check, Send, Sparkles, UserRound } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { AiAgentSettings as Settings } from '../../../../../shared/src/types';
+import AiCollectEditor from './AiCollectEditor';
 import AiTrainingEditor from './AiTrainingEditor';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection } from './shared';
 
-type TestResult = { reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; handoff: boolean; reason?: string; wouldSay: string };
+type TestResult = { reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; asking?: boolean; handoff: boolean; reason?: string; wouldSay: string };
 type Stats = { days: number; total: number; active: number; resolved: number; handoff: number; resolutionRate: number | null; replies: number; topHandoffReasons: { reason: string; count: number }[] };
 
 function Toggle({ checked, onChange, disabled, label, hint }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; hint?: string }) {
@@ -38,6 +39,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
   const [topics, setTopics] = useState('');
   const [aiReady, setAiReady] = useState(true);
   const [hasHours, setHasHours] = useState(true);
+  const [testDevice, setTestDevice] = useState('');
   const [testAway, setTestAway] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +79,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
     if (!question.trim()) return;
     setTesting(true); setTestError(null); setTest(null);
     try {
-      const res = await fetch(`${BACKEND_URL}/api/ai-agent/test`, { method: 'POST', headers, body: JSON.stringify({ question, away: testAway }) });
+      const res = await fetch(`${BACKEND_URL}/api/ai-agent/test`, { method: 'POST', headers, body: JSON.stringify({ question, away: testAway, device: testDevice || undefined }) });
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || 'Test failed');
       setTest(r);
@@ -166,7 +168,14 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
               </SettingsFormSection>
 
               <SettingsFormSection title="Teach it replies" description="When customers ask this, reply that. These win over knowledge base articles. Topics that always go to a person still go to a person.">
-                <AiTrainingEditor list={d.training} ro={ro} onChange={v => set('training', v)} />
+                <AiTrainingEditor list={d.training} ro={ro} token={token} topics={draft?.handoffTopics || []} onChange={v => set('training', v)} />
+              </SettingsFormSection>
+
+              <SettingsFormSection title="What it knows about the moment" description="Facts it gets with each question, so it can answer for this customer, right now.">
+                <div className="flex flex-col gap-3">
+                  <Toggle checked={d.useDevice} disabled={ro} onChange={v => set('useDevice', v)} label="The customer’s device" hint="Phone model, system and app version in the apps; browser on the website. It gives the steps for that device." />
+                  <Toggle checked={d.useIssues} disabled={ro} onChange={v => set('useIssues', v)} label="Problems you’re working on" hint="Open issues with a public notice. It says you’re aware instead of troubleshooting." />
+                </div>
               </SettingsFormSection>
 
               <SettingsFormSection title="How it answers" description="Keep it to what you’ve taught it and your knowledge base for the most reliable answers. It always hands over when it isn’t sure enough.">
@@ -207,6 +216,10 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                 </div>
               </SettingsFormSection>
 
+              <SettingsFormSection title="Details to collect first" description="Before these problems go to your team, it asks for what they’ll need (twice at most) and leaves it as a note. This also covers topics that always go to a person. It never asks for passwords, OTPs, PINs or card numbers.">
+                <AiCollectEditor list={d.collect} ro={ro} onChange={v => set('collect', v)} />
+              </SettingsFormSection>
+
               <SettingsFormSection title="Test AI Agent" description="Ask a question the way a customer would. Nothing is sent to anyone. Uses the saved settings.">
                 <div className="flex flex-col gap-3">
                   <div className="flex gap-2">
@@ -214,6 +227,12 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                       onKeyDown={e => { if (e.key === 'Enter') runTest(); }} />
                     <button className="ic-btn-secondary shrink-0" onClick={runTest} disabled={testing || !question.trim()}><Send className="w-4 h-4" /> {testing ? 'Thinking…' : 'Ask'}</button>
                   </div>
+                  <label className="flex items-center gap-2.5 text-[13px] text-ink">
+                    Customer is on
+                    <select className="ic-input !w-auto" value={testDevice} onChange={e => setTestDevice(e.target.value)}>
+                      <option value="">an unknown device</option><option value="android">an Android phone</option><option value="ios">an iPhone</option><option value="web">the website</option>
+                    </select>
+                  </label>
                   <label className="flex items-center gap-2.5">
                     <input type="checkbox" checked={testAway} onChange={e => setTestAway(e.target.checked)} />
                     <span className="text-[13px] text-ink">Answer as if the team is away</span>
@@ -225,6 +244,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                       <div className="flex items-center gap-2 text-[12.5px] font-medium">
                         {test.handoff
                           ? <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300"><UserRound className="w-3.5 h-3.5" /> Would hand over: {test.reason}</span>
+                          : test.asking ? <span className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300"><UserRound className="w-3.5 h-3.5" /> Would ask for details, then hand over</span>
                           : <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300"><Sparkles className="w-3.5 h-3.5" /> Would answer · {Math.round(test.confidence * 100)}% sure</span>}
                       </div>
                       <p className="text-ink whitespace-pre-wrap">{test.wouldSay}</p>
