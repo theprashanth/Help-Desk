@@ -39,6 +39,10 @@ async function securityGate(req: Request, payload: any, agent: { twoFactorEnable
 /** Only real session tokens (not the short-lived 2FA sign-in step). */
 const isSessionToken = (p: any) => !!p && typeof p.id === 'string' && !p.purpose;
 
+/** A sign-in that no longer works. The dashboard acts on the code: it signs out and shows the sign-in page. */
+const signInAgain = (res: Response, error = 'Your sign-in has expired. Please sign in again.') =>
+  res.status(401).json({ error, code: 'session_expired' });
+
 export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader) {
@@ -54,11 +58,11 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
   try {
     payload = jwt.verify(token, jwtSecret()) as any;
   } catch (err) {
-    return res.status(403).json({ error: 'Invalid or expired token' });
+    return signInAgain(res);
   }
-  if (!isSessionToken(payload)) return res.status(403).json({ error: 'Invalid or expired token' });
+  if (!isSessionToken(payload)) return signInAgain(res);
   currentAgent(payload).then(async agent => {
-    if (!agent) return res.status(401).json({ error: 'Your account was removed from this workspace' });
+    if (!agent) return signInAgain(res, 'Your account was removed from this workspace');
     const blocked = await securityGate(req, payload, agent);
     if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
     const role = agent.role;
