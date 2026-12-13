@@ -119,7 +119,13 @@ data class HDLook(
 
 /** Settings › Messenger › Conversation. */
 @Serializable
-data class HDConversationLook(val showReplyTime: Boolean? = null)
+data class HDConversationLook(
+    val showReplyTime: Boolean? = null,
+    /** false = one open chat per customer. */
+    val allowNewWhileOpen: Boolean? = null,
+    /** Most open chats per customer (null = no limit). At the limit, "Send us a message" continues the latest one. */
+    val maxOpen: Int? = null,
+)
 
 /** Settings › Messenger › Home: the greeting at the top. */
 @Serializable

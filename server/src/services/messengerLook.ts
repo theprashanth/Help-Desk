@@ -108,6 +108,11 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
       ...(typeof c.showReplyTime === 'boolean' ? { showReplyTime: c.showReplyTime } : {}),
       ...(typeof c.allowNewWhileOpen === 'boolean' ? { allowNewWhileOpen: c.allowNewWhileOpen } : {}),
     };
+    if (c.maxOpen !== undefined && c.maxOpen !== null && c.maxOpen !== '' && c.maxOpen !== 0) {
+      const max = Number(c.maxOpen);
+      if (!Number.isInteger(max) || max < 1 || max > 20) return 'conversation.maxOpen must be a whole number from 1 to 20';
+      next.conversation.maxOpen = max;
+    }
   }
   if (input.visibility !== undefined) {
     const v = input.visibility || {};

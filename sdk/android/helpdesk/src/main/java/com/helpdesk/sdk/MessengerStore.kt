@@ -38,6 +38,18 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
 
     val workspace = MutableStateFlow<HDWorkspace?>(null)
     val conversations = MutableStateFlow<List<HDConversation>>(emptyList())
+
+    /** Open-chat limit (Settings › Messenger › Conversation): the chat to continue when this customer may not
+     *  start another, else null. Tickets and resolved or closed chats don't count. */
+    internal fun chatToContinue(): HDConversation? {
+        val look = workspace.value?.messenger?.conversation
+        val limit = if (look?.allowNewWhileOpen == false) 1 else (look?.maxOpen ?: 0)
+        if (limit <= 0) return null
+        val open = conversations.value
+            .filter { (it.kind ?: "conversation") == "conversation" && it.status !in setOf("resolved", "closed", "archived") }
+            .sortedByDescending { it.updated }
+        return if (open.size >= limit) open.first() else null
+    }
     val messages = MutableStateFlow<Map<String, List<HDMessage>>>(emptyMap())
     val typing = MutableStateFlow<Map<String, String>>(emptyMap())
     val ticketTypes = MutableStateFlow<List<HDTicketType>>(emptyList())

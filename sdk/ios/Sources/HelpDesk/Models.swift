@@ -112,6 +112,10 @@ public struct HDLook: Codable, Hashable, Sendable {
 /// Settings › Messenger › Conversation.
 public struct HDConversationLook: Codable, Hashable, Sendable {
     public let showReplyTime: Bool?
+    /// false = one open chat per customer.
+    public let allowNewWhileOpen: Bool?
+    /// Most open chats per customer (unset = no limit). At the limit, "Send us a message" continues the latest one.
+    public let maxOpen: Int?
 }
 
 /// Settings › Messenger › Home: the greeting at the top.

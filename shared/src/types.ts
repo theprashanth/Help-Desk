@@ -149,7 +149,9 @@ export interface MessengerAppearance {
   avatars?: { mode: 'online' | 'chosen' | 'none'; ids?: string[] }; // teammates in the header
   // Widget › Content (round 2); unset = today's Messenger
   home?: MessengerHome;
-  conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean };
+  /** allowNewWhileOpen false = one open chat per customer; otherwise maxOpen (1–20) caps open chats, unset = no limit.
+   *  At the cap, "Send us a message" continues their latest open chat (enforced by the server). */
+  conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean; maxOpen?: number };
   visibility?: MessengerVisibility;
   chatHeader?: ChatHeaderSettings;
 }

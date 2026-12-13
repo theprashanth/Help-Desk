@@ -92,7 +92,9 @@ internal sealed interface Route {
 }
 
 /** "New conversation": the chat flow's details questions are asked inside the chat (like the website Messenger). */
-internal fun newConversationRoute(store: MessengerStore): Route = Route.Chat(null)
+/** At the open-chat limit (Settings › Messenger › Conversation) it continues the latest open chat instead;
+ *  the server enforces the same limit. */
+internal fun newConversationRoute(store: MessengerStore): Route = Route.Chat(store.chatToContinue()?.id)
 
 /** Details questions still to ask before the bot's menu: the ones whose answer we don't have yet. */
 internal fun intakeQuestions(store: MessengerStore): List<com.helpdesk.sdk.HDFlowQuestion> {

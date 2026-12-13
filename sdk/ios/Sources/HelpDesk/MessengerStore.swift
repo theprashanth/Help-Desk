@@ -619,6 +619,18 @@ final class MessengerStore: ObservableObject {
     /// `openRequest` value for "a new conversation".
     static let newConversation = "__new__"
 
+    /// Open-chat limit (Settings › Messenger › Conversation): the chat to continue when this customer may not
+    /// start another, else nil. Tickets and resolved or closed chats don't count.
+    var chatToContinue: HDConversation? {
+        let look = workspace?.messenger?.conversation
+        let limit = look?.allowNewWhileOpen == false ? 1 : (look?.maxOpen ?? 0)
+        guard limit > 0 else { return nil }
+        let open = conversations
+            .filter { ($0.kind ?? "conversation") == "conversation" && !["resolved", "closed", "archived"].contains($0.status) }
+            .sorted { $0.updated > $1.updated }
+        return open.count >= limit ? open.first : nil
+    }
+
     /// GIF search (trending when `query` is empty). Nil when GIFs are off.
     func searchGifs(_ query: String) async -> [HDGif]? {
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""

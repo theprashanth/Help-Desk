@@ -827,7 +827,13 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
   })();
   const chats = useMemo(() => sortedConversations.filter(c => c.kind !== 'ticket'), [sortedConversations]);
   // Widget › Content › Conversation: "Allow a new conversation while one is open" off → the button continues the open one
-  const continueChat = m.conversation?.allowNewWhileOpen === false ? chats.find(c => c.status !== 'resolved' && c.status !== 'closed') || null : null;
+  // Or "Open chats per customer, at most N": at the cap the button continues the latest open one (the server enforces it too)
+  const continueChat = (() => {
+    const limit = m.conversation?.allowNewWhileOpen === false ? 1 : (m.conversation?.maxOpen || 0);
+    if (!limit) return null;
+    const open = chats.filter(c => c.status !== 'resolved' && c.status !== 'closed' && c.status !== 'archived');
+    return open.length >= limit ? open[0] : null;
+  })();
   const unreadTotal = localConversations.reduce((n, c) => n + (c.unreadCountCustomer || 0), 0);
   // Customer tickets (open ones first), for the home screen and the Tickets screen
   const tickets = useMemo(() => sortedConversations.filter(c => c.kind === 'ticket')
@@ -1229,7 +1235,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
         if (res.ok || res.status === 210) {
           const conv: Conversation = await res.json();
           adoptConversation(conv);
-          setLocalConversations(prev => [conv, ...prev]);
+          setLocalConversations(prev => [conv, ...prev.filter(c => c.id !== conv.id)]);
           setActiveConv(conv);
           setIsPendingNewConv(false);
           setPendingOutbound(null);

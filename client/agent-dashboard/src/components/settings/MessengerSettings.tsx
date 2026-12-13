@@ -1714,6 +1714,17 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <div>
               <p className="text-[14px] font-medium text-ink">Allow a new conversation while one is open</p>
               <p className="ic-help">Off: the button becomes “Continue the conversation” until the open one is resolved.</p>
+              {conv.allowNewWhileOpen !== false && (
+                <label className="ic-help mt-2 flex items-center gap-2">
+                  Open chats per customer, at most
+                  <select className="ic-input w-auto py-1" disabled={!isAdmin} value={conv.maxOpen || 0}
+                    onChange={e => setConv({ maxOpen: Number(e.target.value) || undefined })}>
+                    <option value={0}>no limit</option>
+                    {[2, 3, 5, 10].map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+              )}
+              <p className="ic-help">Stops one person flooding the inbox. At the limit, a new message goes into their latest open chat instead (website, iOS and Android). Tickets don’t count.</p>
             </div>
           </div>
           {wsSwitches && <>

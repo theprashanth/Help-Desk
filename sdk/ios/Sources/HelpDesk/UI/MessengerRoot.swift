@@ -97,7 +97,12 @@ struct RoundButton: View {
 
 /// "New conversation": through the chat flow's details form when it asks anything, otherwise straight to chat.
 /// The chat flow's details questions are asked inside the chat (like the website Messenger), not on a form.
-@MainActor func newConversationRoute(_ store: MessengerStore) -> Route { .chat(nil) }
+/// At the open-chat limit (Settings › Messenger › Conversation) it continues the latest open chat instead;
+/// the server enforces the same limit.
+@MainActor func newConversationRoute(_ store: MessengerStore) -> Route {
+    if let open = store.chatToContinue { return .chat(open.id) }
+    return .chat(nil)
+}
 
 /// Details questions still to ask before the bot's menu: the ones whose answer we don't have yet.
 @MainActor func intakeQuestions(_ store: MessengerStore) -> [HDFlowQuestion] {

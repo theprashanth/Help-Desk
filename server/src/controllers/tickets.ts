@@ -150,6 +150,31 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
     const known = await custRepo.findById(customerId);
     if (known?.blocked) return res.status(403).json({ error: "You can't send messages to this team right now.", code: 'blocked' });
 
+    // Open-chat limit (Settings › Messenger › Conversation): at the cap, the message goes into their latest
+    // open chat instead of a new one, so one person can't flood the inbox. Ticket forms aren't limited.
+    if (known && !ticketForm && !req.user) {
+      const { chatToContinue } = await import('../services/openChatLimit');
+      const ws = await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace');
+      const existing = await chatToContinue(ws, customerId);
+      if (existing) {
+        if (initialMessage || firstAttachments.length) {
+          const { createMessage } = await import('./messages');
+          const sent = await new Promise<{ status: number; body: any }>(resolve => {
+            let status = 200;
+            const shim: any = { status(s: number) { status = s; return shim; }, json(body: any) { resolve({ status, body }); return shim; } };
+            createMessage({ ...req, body: {
+              conversationId: existing.id, content: initialMessage || '', attachments: firstAttachments,
+              sender: { type: 'customer', id: customerId, name: known.name },
+              ...(messageMetadata && typeof messageMetadata === 'object' ? { metadata: messageMetadata } : {}),
+            } } as any, shim);
+          });
+          if (sent.status >= 400) return res.status(sent.status).json(sent.body);
+        }
+        const conv = (await convRepo.findById(existing.id)) || existing;
+        return res.status(200).json({ ...conv, continued: true });
+      }
+    }
+
     const customer = await custRepo.findOrCreate(customerId, {
       externalId,
       name: name || `Guest #${customerId.slice(-4)}`,

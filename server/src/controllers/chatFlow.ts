@@ -139,6 +139,14 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
       return typeof fromDb === 'string' && fromDb.trim() ? fromDb.trim().slice(0, 200) : '';
     };
 
+    // Open-chat limit (Settings › Messenger › Conversation): at the cap, continue their latest open chat
+    // (before the details form is checked, so they aren't asked for anything)
+    if ((typeof requestedId === 'string' && requestedId) || (typeof externalUserId === 'string' && externalUserId.trim())) {
+      const { chatToContinue } = await import('../services/openChatLimit');
+      const continued = await chatToContinue(ws, (await resolveCustomerId(requestedId, externalUserId)).id);
+      if (continued) return res.status(200).json({ ...toCustomerView(continued), continued: true });
+    }
+
     // Validate every answer against the live questions
     const given: { label: string; value: string | null }[] = [];
     const profile: { name?: string; phone?: string; email?: string } = {};
