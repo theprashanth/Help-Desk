@@ -1727,6 +1727,31 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               <p className="ic-help">Stops one person flooding the inbox. At the limit, a new message goes into their latest open chat instead (website, iOS and Android). Tickets don’t count.</p>
             </div>
           </div>
+          <div className="flex items-start gap-3">
+            <Toggle checked={!!(conv.messageLimit?.perMinute || conv.messageLimit?.perHour)} disabled={!isAdmin}
+              onChange={v => setConv({ messageLimit: v ? { perMinute: 10, perHour: 100 } : undefined })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Limit how fast one customer can send messages</p>
+              {!!(conv.messageLimit?.perMinute || conv.messageLimit?.perHour) && (
+                <div className="ic-help mt-2 flex flex-wrap items-center gap-2">
+                  At most
+                  <select className="ic-input w-auto py-1" disabled={!isAdmin} value={conv.messageLimit?.perMinute || 0}
+                    onChange={e => setConv({ messageLimit: { ...conv.messageLimit, perMinute: Number(e.target.value) || undefined } })}>
+                    <option value={0}>any number</option>
+                    {[5, 10, 20, 30].map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  a minute and
+                  <select className="ic-input w-auto py-1" disabled={!isAdmin} value={conv.messageLimit?.perHour || 0}
+                    onChange={e => setConv({ messageLimit: { ...conv.messageLimit, perHour: Number(e.target.value) || undefined } })}>
+                    <option value={0}>any number</option>
+                    {[50, 100, 200, 500].map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  an hour
+                </div>
+              )}
+              <p className="ic-help">Over the limit, the customer sees “You’re sending messages too fast” until they wait a moment (website, iOS and Android). Teammates are never limited.</p>
+            </div>
+          </div>
           {wsSwitches && <>
             <div className="flex items-start gap-3">
               <Toggle checked={wsSwitches.csatEnabled} disabled={!isAdmin || wsSwitchBusy} onChange={v => setWsSwitch('csatEnabled', v)} />

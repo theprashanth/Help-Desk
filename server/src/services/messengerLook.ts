@@ -113,6 +113,16 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
       if (!Number.isInteger(max) || max < 1 || max > 20) return 'conversation.maxOpen must be a whole number from 1 to 20';
       next.conversation.maxOpen = max;
     }
+    if (c.messageLimit !== undefined && c.messageLimit !== null) {
+      const l = c.messageLimit, out: { perMinute?: number; perHour?: number } = {};
+      for (const [k, max] of [['perMinute', 60], ['perHour', 1000]] as const) {
+        if (l[k] === undefined || l[k] === null || l[k] === '' || l[k] === 0) continue;
+        const n = Number(l[k]);
+        if (!Number.isInteger(n) || n < 1 || n > max) return `conversation.messageLimit.${k} must be a whole number from 1 to ${max}`;
+        out[k] = n;
+      }
+      if (out.perMinute || out.perHour) next.conversation.messageLimit = out;
+    }
   }
   if (input.visibility !== undefined) {
     const v = input.visibility || {};

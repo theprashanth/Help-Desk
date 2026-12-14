@@ -75,6 +75,13 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
     if (sender.type === 'customer' && !isInternalNote) {
       const who = await RepositoryFactory.getCustomerRepository().findById(conv.customer.id);
       if (who?.blocked) return res.status(403).json({ error: "You can't send messages to this team right now.", code: 'blocked' });
+      // Messages per customer (Settings › Messenger › Conversation): stops one person flooding a chat
+      if (!req.user) {
+        const { takeMessage, tooFast } = await import('../services/messageLimit');
+        const ws = await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace');
+        const wait = takeMessage(ws, conv.customer.id);
+        if (wait) return res.status(429).json(tooFast(wait));
+      }
     }
 
     // Only known metadata from clients (system types like events, CSAT or bot messages are server-made):

@@ -151,7 +151,9 @@ export interface MessengerAppearance {
   home?: MessengerHome;
   /** allowNewWhileOpen false = one open chat per customer; otherwise maxOpen (1–20) caps open chats, unset = no limit.
    *  At the cap, "Send us a message" continues their latest open chat (enforced by the server). */
-  conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean; maxOpen?: number };
+  /** messageLimit: most messages one customer may send per minute / per hour (0 or unset = no limit); over it the
+   *  server answers 429 "You're sending messages too fast". Teammates aren't limited. */
+  conversation?: { showReplyTime?: boolean; allowNewWhileOpen?: boolean; maxOpen?: number; messageLimit?: { perMinute?: number; perHour?: number } };
   visibility?: MessengerVisibility;
   chatHeader?: ChatHeaderSettings;
 }

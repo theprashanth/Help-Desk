@@ -174,6 +174,12 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
         return res.status(200).json({ ...conv, continued: true });
       }
     }
+    // Messages per customer (Settings › Messenger › Conversation): a new chat's first message counts too
+    if (!req.user && (initialMessage || firstAttachments.length)) {
+      const { takeMessage, tooFast } = await import('../services/messageLimit');
+      const wait = takeMessage(await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace'), customerId);
+      if (wait) return res.status(429).json(tooFast(wait));
+    }
 
     const customer = await custRepo.findOrCreate(customerId, {
       externalId,
