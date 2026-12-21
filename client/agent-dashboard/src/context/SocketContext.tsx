@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react';
-import { playChime, unlockAudio } from '../lib/sound';
+import { isAudioReady, playChime, unlockAudio } from '../lib/sound';
 import { io, Socket } from 'socket.io-client';
 import { useStore, PresenceViewer } from '../store/useStore';
 import { mentionedConversationIds } from '../lib/inboxViews';
@@ -43,15 +43,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .catch(() => {});
   }, [token]);
 
-  // Browsers only allow audio after a user gesture: unlock on the first click / key press
+  // After a (re)load, turn sound on right away if the browser allows it for this site...
   useEffect(() => {
-    const unlock = () => { unlockAudio(); };
-    window.addEventListener('click', unlock);
-    window.addEventListener('keydown', unlock);
-    return () => {
-      window.removeEventListener('click', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
+    if (token && onAgentPage()) unlockAudio();
+  }, [token]);
+
+  // ...otherwise on the first click, tap or key press
+  useEffect(() => {
+    const unlock = () => { if (!isAudioReady()) unlockAudio(); };
+    const events = ['pointerdown', 'click', 'keydown'] as const;
+    events.forEach(e => window.addEventListener(e, unlock, true));
+    return () => events.forEach(e => window.removeEventListener(e, unlock, true));
   }, []);
 
   // Clear unread notifications from tab title when window is focused or active conversation changes
@@ -118,8 +120,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const isCustomerMessage = msg.sender.type === 'customer' && !msg.isInternalNote && !botTap;
 
       if (agent && isCustomerMessage && onAgentPage()) {
+        // While the browser still blocks the chime, always show the desktop notification: it has the system's own sound
+        const chimeBlocked = soundEnabledRef.current && !isAudioReady();
         if (soundEnabledRef.current) playChime();
-        if (document.hidden || useStore.getState().activeConversationId !== msg.conversationId) {
+        if (chimeBlocked || document.hidden || useStore.getState().activeConversationId !== msg.conversationId) {
           showDesktopNotification(msg);
         }
 

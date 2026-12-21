@@ -1,7 +1,8 @@
 /**
  * Loud, attention-grabbing notification chime (generated with Web Audio — no sound files).
- * Browsers only allow audio after the user has interacted with the page, so we track whether
- * audio is "unlocked" and let the UI offer an "Enable sound" button until it is.
+ * Browsers may keep a page silent until the user interacts with it. Some allow sound right after a reload
+ * (site set to "Sound: Allow", or used often), so we try at load and track whether audio is "unlocked";
+ * until it is, the bell in the menu shows that sound is waiting.
  */
 
 let ctx: AudioContext | null = null;
@@ -43,11 +44,11 @@ export const onAudioReadyChange = (fn: (ready: boolean) => void) => {
   return () => { listeners.delete(fn); };
 };
 
-/** Call from a user gesture (click/keydown) to allow sound. */
+/** Call at page load (works if the browser allows it) and from user gestures. Without permission the promise may stay pending. */
 export const unlockAudio = async (): Promise<boolean> => {
   const c = getContext();
   if (!c) return false;
-  if (c.state === 'suspended') {
+  if (c.state !== 'running') {
     try { await c.resume(); } catch { /* still locked */ }
   }
   notify();
@@ -58,7 +59,12 @@ export const unlockAudio = async (): Promise<boolean> => {
 export const playChime = (opts: { force?: boolean } = {}) => {
   const c = getContext();
   if (!c || !master) return;
-  if (c.state !== 'running') return;
+  if (c.state !== 'running') {
+    // Paused by the browser: ask again, but don't ring for something that happened a while ago
+    const asked = Date.now();
+    c.resume().then(() => { if (c.state === 'running' && Date.now() - asked < 1500) playChime(opts); }).catch(() => {});
+    return;
+  }
   const now = c.currentTime;
   if (!opts.force && Date.now() - lastPlayed < 1200) return;
   lastPlayed = Date.now();

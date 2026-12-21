@@ -423,13 +423,13 @@ export const Inbox: React.FC = () => {
 
           {railItem({
             key: 'sound',
-            // Browsers keep a freshly loaded page silent until its first click or key press; any click turns
-            // sound on (SocketContext), so before that the bell is "waiting", not off
+            // Unless the site is allowed to play sound, browsers keep a freshly loaded page silent until its first
+            // click or key press; any click turns sound on (SocketContext), so before that the bell is "waiting", not off
             label: soundReady ? 'Sound alerts on' : 'Sound alerts start after your first click',
             onClick: handleSoundButton,
             title: soundReady
               ? 'Sound alerts are on — click to play a test chime'
-              : 'Your browser keeps a page silent until you click on it. Sound alerts start after your first click anywhere (or click here).',
+              : 'Your browser keeps a page silent until you click on it. Sound alerts start after your first click anywhere (or click here). To have sound right after a reload in Chrome or Edge: click the icon left of the address › Site settings › Sound › Allow.',
             icon: (
               <span className="relative inline-flex">
                 <Bell className="w-[18px] h-[18px]" />
