@@ -17,7 +17,7 @@ Your team (browser) ────────────────────
 ```
 
 Ready-made config is in [`deploy/`](deploy/): `nginx.conf.example`, `nginx-proxy.conf.example`,
-`help-desk.service.example` (systemd) and `update.sh` (pull, build, publish, restart).
+`help-desk.service.example` (systemd) and `update.sh` (pull when it's a git clone, build, publish, restart).
 
 Locally the server keeps data in `server/.data/` JSON files; in production it refuses to start without MongoDB.
 
@@ -36,13 +36,28 @@ Use a database just for the help desk (it has its own `users` collection for you
 
 ## 2. Server (once)
 
-Needs Node.js 20+, nginx, git and certbot. As root/sudo:
+Needs a Linux server (the commands are for Ubuntu/Debian) with Node.js 20+ at `/usr/bin/node`, nginx, git, rsync,
+curl and certbot, and your domain already pointing at it. As root/sudo:
 
 ```bash
 sudo useradd --system --home /opt/help-desk --shell /usr/sbin/nologin helpdesk
 sudo mkdir -p /opt/help-desk /var/lib/help-desk/uploads /var/www/help-desk
 sudo chown -R helpdesk: /opt/help-desk /var/lib/help-desk
+```
+
+Then put the code in `/opt/help-desk`, one of two ways:
+
+```bash
+# A) From GitHub (best: updates are one command). The helpdesk user needs read access to the repository.
 sudo -u helpdesk git clone https://github.com/theprashanth/Help-Desk.git /opt/help-desk
+```
+
+```bash
+# B) From a zip. For an update, run the same commands with the new zip: your settings files are kept.
+unzip -q Help-Desk-main.zip -d /tmp/help-desk-new
+sudo rsync -a --delete --exclude node_modules --exclude /server/.env --exclude /client/agent-dashboard/.env.production \
+  /tmp/help-desk-new/Help-Desk-main/ /opt/help-desk/
+sudo chown -R helpdesk: /opt/help-desk && rm -rf /tmp/help-desk-new
 ```
 
 **Settings:** create `/opt/help-desk/server/.env` (only the `helpdesk` user may read it):
@@ -51,13 +66,17 @@ sudo -u helpdesk git clone https://github.com/theprashanth/Help-Desk.git /opt/he
 NODE_ENV=production
 HOST=127.0.0.1
 PORT=3000
-MONGODB_URI=mongodb+srv://...            # from step 1
-JWT_SECRET=...                            # openssl rand -hex 32  (never reuse your laptop's)
+MONGODB_URI=mongodb+srv://...
+JWT_SECRET=...
 DASHBOARD_URL=https://help.yourco.com
 PUBLIC_API_URL=https://help.yourco.com
-UPLOAD_DIR=/var/lib/help-desk/uploads     # attachments live outside the code folder
-ALLOW_SIGNUP=false                        # only your company uses it (after you've created your workspace)
+UPLOAD_DIR=/var/lib/help-desk/uploads
 ```
+
+- `MONGODB_URI` is the connection string from step 1. `JWT_SECRET` is the output of `openssl rand -hex 32` (never
+  reuse your laptop's). `UPLOAD_DIR` keeps attachments outside the code folder.
+- **Don't write a comment after a value** (`PORT=3000  # like this`): systemd makes it part of the value.
+- Leave `ALLOW_SIGNUP` out for now. You add it in step 4, after creating your workspace.
 
 ```bash
 sudo chown helpdesk: /opt/help-desk/server/.env && sudo chmod 600 /opt/help-desk/server/.env
@@ -68,27 +87,38 @@ See `server/.env.example` for the optional settings (email, GIFs, your user data
 **Dashboard address:** create `/opt/help-desk/client/agent-dashboard/.env.production` with
 `VITE_API_URL=https://help.yourco.com` (it's built into the dashboard's files).
 
+**Firewall:** allow only SSH, 80 and 443 (e.g. `sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable`).
+Port 3000 stays private because the server listens on `127.0.0.1`.
+
+**HTTPS certificate:** get it before turning on the help desk's nginx config, which can't load without it. This uses
+nginx's default site, which must still be enabled:
+
+```bash
+sudo mkdir -p /var/www/html
+sudo certbot certonly --webroot -w /var/www/html -d help.yourco.com --deploy-hook "systemctl reload nginx"
+```
+
 **Service and nginx:**
 
 ```bash
 sudo cp /opt/help-desk/deploy/help-desk.service.example /etc/systemd/system/help-desk.service
 sudo cp /opt/help-desk/deploy/nginx-proxy.conf.example /etc/nginx/help-desk-proxy.conf
-sudo cp /opt/help-desk/deploy/nginx.conf.example /etc/nginx/sites-available/help-desk   # set server_name
+sudo cp /opt/help-desk/deploy/nginx.conf.example /etc/nginx/sites-available/help-desk
+sudo sed -i 's/help\.yourco\.com/YOUR-DOMAIN/g' /etc/nginx/sites-available/help-desk
 sudo ln -s /etc/nginx/sites-available/help-desk /etc/nginx/sites-enabled/
-sudo certbot --nginx -d help.yourco.com
+sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl daemon-reload && sudo systemctl enable help-desk
 ```
 
-**Firewall:** allow only SSH, 80 and 443 (e.g. `sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable`).
-Port 3000 stays private because the server listens on `127.0.0.1`.
+Put your own domain in place of `YOUR-DOMAIN`. The server itself starts in step 3, once it's built.
 
 ## 3. Deploy (first time and every update)
 
 ```bash
-cd /opt/help-desk && ./deploy/update.sh
+cd /opt/help-desk && sudo ./deploy/update.sh
 ```
 
-It pulls `main`, builds the server and the dashboard, copies the dashboard to `/var/www/help-desk`, restarts the
+It pulls `main` (skipped when the code came from a zip), builds the server and the dashboard, copies the dashboard to `/var/www/help-desk`, restarts the
 service and checks `/health`. If a setting is missing, the server stops at start-up and `journalctl -u help-desk`
 says exactly which one.
 
@@ -104,7 +134,12 @@ You get a new, empty workspace with its own **Messenger App ID**, and you're its
   Knowledge base in the left menu.
 
 Every company that signs up gets its own workspace; they never see each other's conversations, contacts or
-settings. To run it for one company only, set `ALLOW_SIGNUP=false` on the server after creating yours.
+settings. To run it for one company only, add this line to `server/.env` **after creating your workspace**, then run
+`sudo systemctl restart help-desk`:
+
+```bash
+ALLOW_SIGNUP=false
+```
 
 ## Your signed-in users (your own MongoDB)
 
@@ -131,6 +166,17 @@ When someone signed in to your product opens the Messenger, your page passes the
 - **Keep the help desk in its own database.** It has its own `users` collection (your support team), which
   would clash with your product's. Use a different database name in `MONGODB_URI` (the same cluster is fine).
 - If someone chats as a guest and then signs in, their earlier chats move onto their account automatically.
+
+## Your mobile apps (iOS and Android SDKs)
+
+The SDKs aren't deployed on the server: your app developers add them to your apps and release an app update.
+
+1. Finish steps 1 to 4 first. The apps need the server's address and the **App ID of the new workspace**.
+2. **iOS** (16+): in Xcode, File › Add Package Dependencies › Add Local, and choose `sdk/ios`. See `sdk/ios/README.md`.
+3. **Android** (7.0+): copy `sdk/android/helpdesk` into your project as a module. See `sdk/android/README.md`.
+4. Signed-in users need the same `user_hash` from your server as on the website (`userHash` in the SDKs).
+5. For push notifications, upload the APNs key (iOS) and the Firebase service account (Android) in
+   Settings › Messenger › Mobile SDKs, then test on real phones.
 
 ## Moving existing conversations
 
@@ -183,7 +229,7 @@ embedded in other sites (nginx config); the Testing panel is off; each company o
   in your backups.
 - **Logs:** `journalctl -u help-desk -f`. Passwords and connection strings are never written to the log.
 - **More than one address:** list them all in the server's `CORS_ORIGINS` (comma-separated). If the address
-  changes, update `DASHBOARD_URL`, `PUBLIC_API_URL` and `VITE_API_URL`, then run `./deploy/update.sh`.
+  changes, update `DASHBOARD_URL`, `PUBLIC_API_URL` and `VITE_API_URL`, then run `sudo ./deploy/update.sh`.
 - **One server process:** sign-in and visitor limits are kept in memory, per process. Running several copies
   behind a load balancer would need shared limits (and Socket.IO's Redis adapter).
 - **Local development is unchanged**: `npm run dev` in `server/` and `client/agent-dashboard/` still uses

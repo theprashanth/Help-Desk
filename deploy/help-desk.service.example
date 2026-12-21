@@ -1,6 +1,6 @@
 # systemd service: keeps the help desk server running and restarts it if it stops or the machine reboots.
 # Copy to /etc/systemd/system/help-desk.service, adjust User and paths, then:
-#   sudo systemctl daemon-reload && sudo systemctl enable --now help-desk
+#   sudo systemctl daemon-reload && sudo systemctl enable help-desk     (deploy/update.sh builds and starts it)
 #   journalctl -u help-desk -f          (its log)
 [Unit]
 Description=Help desk server
