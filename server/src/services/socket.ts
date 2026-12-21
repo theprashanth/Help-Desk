@@ -29,6 +29,11 @@ export class SocketService {
   private static io: Server | null = null;
   public static onlineAgents = new Map<string, { socketId: string; name: string }>();
 
+  /** Close a teammate's live connections (password changed, or removed from the workspace). */
+  static disconnectAgent(agentId: string) {
+    for (const s of this.io?.sockets.sockets.values() || []) if (s.data.agentId === agentId) s.disconnect(true);
+  }
+
   static init(ioInstance: Server) {
     this.io = ioInstance;
     console.log('[SocketService] Initialized and bound to Socket.IO server');

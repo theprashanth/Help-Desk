@@ -21,17 +21,17 @@ export interface AuthenticatedRequest extends Request {
  * The teammate's current role, read from their record (a role change or removal applies right
  * away, not at their next login). null = the teammate no longer exists.
  */
-async function currentAgent(payload: { id: string; role: UserRole; workspaceId: string }): Promise<{ role: UserRole; twoFactorEnabled?: boolean } | null> {
+async function currentAgent(payload: { id: string; role: UserRole; workspaceId: string }): Promise<{ role: UserRole; twoFactorEnabled?: boolean; passwordChangedAt?: string } | null> {
   try {
     const me = await tenantStorage.run(payload.workspaceId || 'default_workspace', () => RepositoryFactory.getUserRepository().findById(payload.id));
-    return me ? { role: me.role, twoFactorEnabled: me.twoFactorEnabled } : null;
+    return me ? { role: me.role, twoFactorEnabled: me.twoFactorEnabled, passwordChangedAt: me.passwordChangedAt } : null;
   } catch {
     return { role: payload.role }; // storage hiccup: fall back to the token
   }
 }
 
 /** Settings › Security rules for this signed-in request (session age, IP allowlist, required 2FA). */
-async function securityGate(req: Request, payload: any, agent: { twoFactorEnabled?: boolean }): Promise<GateFailure | null> {
+async function securityGate(req: Request, payload: any, agent: { twoFactorEnabled?: boolean; passwordChangedAt?: string }): Promise<GateFailure | null> {
   const ws = await workspaceForChecks(payload.workspaceId || 'default_workspace');
   return checkTeammate(ws, agent, payload.iat, requestIp(req), req.path);
 }

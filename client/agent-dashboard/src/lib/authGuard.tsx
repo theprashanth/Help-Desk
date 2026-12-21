@@ -27,6 +27,10 @@ export function installAuthWatcher() {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if ((res.status === 401 || res.status === 403) && url.startsWith(API_URL) && !/\/api\/auth\/(login|google)/.test(url)) {
         const body = await res.clone().json().catch(() => null);
+        // A request sent just before the session was replaced (password change) says nothing about the new one
+        const sent = new Headers(init?.headers).get('Authorization');
+        const now = useStore.getState().token;
+        if (sent && now && sent !== `Bearer ${now}`) return res;
         if (body?.code && CODES.has(body.code)) window.dispatchEvent(new CustomEvent('auth:blocked', { detail: body }));
       }
     } catch { /* never break the request */ }

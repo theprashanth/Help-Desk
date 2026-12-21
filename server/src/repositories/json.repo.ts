@@ -188,6 +188,19 @@ export class JsonUserRepository implements IUserRepository {
     });
   }
 
+  async changePassword(id: string, currentPlain: string, newPlain: string, changedAt: string): Promise<Agent | null> {
+    return transaction(async () => {
+      const users = await readJson<any[]>(this.file, []);
+      const workspaceId = getActiveWorkspaceId();
+      const idx = users.findIndex(u => u.id === id && u.workspaceId === workspaceId);
+      if (idx === -1 || !(await bcrypt.compare(currentPlain, users[idx].passwordHash))) return null;
+      users[idx] = { ...users[idx], passwordHash: await bcrypt.hash(newPlain, 10), passwordChangedAt: changedAt };
+      await writeJson(this.file, users);
+      const { passwordHash, ...rest } = users[idx];
+      return rest as Agent;
+    });
+  }
+
   async findAll(): Promise<Agent[]> {
     const users = await readJson<any[]>(this.file, []);
     const workspaceId = getActiveWorkspaceId();

@@ -90,12 +90,15 @@ const SETUP_PATHS = [/^\/auth\/profile$/, /^\/auth\/2fa(\/|$)/, /^\/auth\/method
  * allowlist, and required two-factor authentication.
  */
 export function checkTeammate(
-  ws: Workspace | null, agent: Pick<Agent, 'twoFactorEnabled'> | null, tokenIssuedAt: number | undefined, ip: string, path?: string,
+  ws: Workspace | null, agent: Pick<Agent, 'twoFactorEnabled' | 'passwordChangedAt'> | null, tokenIssuedAt: number | undefined, ip: string, path?: string,
 ): GateFailure | null {
   const sec = securityOf(ws);
   const iatMs = (tokenIssuedAt || 0) * 1000;
   if (sec.sessionsRevokedAt && iatMs < Date.parse(sec.sessionsRevokedAt)) {
     return { status: 401, code: 'session_expired', error: 'You were signed out. Please sign in again.' };
+  }
+  if (agent?.passwordChangedAt && iatMs < Date.parse(agent.passwordChangedAt)) {
+    return { status: 401, code: 'session_expired', error: 'Your password was changed. Please sign in again.' };
   }
   if (sec.sessionHours && Date.now() - iatMs > sec.sessionHours * 3_600_000) {
     return { status: 401, code: 'session_expired', error: 'Your session has ended. Please sign in again.' };
@@ -109,10 +112,21 @@ export function checkTeammate(
   return null;
 }
 
+// ── Test logins ─────────────────────────────────────────────────────────────
+
+/** The logins the seeder and the Testing panel create. They're in the README, so anyone can know them. */
+const TEST_PASSWORDS: Record<string, string> = { 'admin@localhost': 'admin123', 'agent@localhost': 'agent123' };
+export const isTestPassword = (password: string) => Object.values(TEST_PASSWORDS).includes(password);
+/** A live server refuses them, even if they're in its database. Staging servers with ALLOW_TESTING_TOOLS=true may use them. */
+export const testLoginBlocked = (email: string, password: string) =>
+  process.env.NODE_ENV === 'production' && process.env.ALLOW_TESTING_TOOLS !== 'true'
+  && TEST_PASSWORDS[String(email).trim().toLowerCase()] === password;
+
 // ── Tokens ──────────────────────────────────────────────────────────────────
 
-export const signAgentToken = (agent: Agent) => jwt.sign(
-  { id: agent.id, email: agent.email, role: agent.role, workspaceId: agent.workspaceId },
+/** issuedAt (whole seconds): only for the new session after a password change. */
+export const signAgentToken = (agent: Agent, issuedAt?: number) => jwt.sign(
+  { id: agent.id, email: agent.email, role: agent.role, workspaceId: agent.workspaceId, ...(issuedAt ? { iat: issuedAt } : {}) },
   jwtSecret(),
   { expiresIn: '7d' },
 );

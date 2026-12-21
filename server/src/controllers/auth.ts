@@ -13,6 +13,7 @@ import path from 'path';
 import fs from 'fs';
 import { uploadDir } from '../middleware/upload';
 import { logAudit } from '../services/audit';
+import { isTestPassword, signAgentToken, testLoginBlocked } from '../services/security';
 
 export async function login(req: AuthenticatedRequest, res: Response) {
   const { email, password } = req.body;
@@ -27,6 +28,10 @@ export async function login(req: AuthenticatedRequest, res: Response) {
     
     if (!result) {
       return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    if (testLoginBlocked(result.agent.email, password)) {
+      console.warn(`[Security] Refused the test login ${result.agent.email}. Remove it in Settings › Teammates.`);
+      return res.status(403).json({ error: 'The test login is turned off on this server. Sign in with your own account.', code: 'test_login_blocked' });
     }
 
     // Ensure settings exist for the agent, in their own workspace (nobody is signed in yet, so there's no
@@ -275,6 +280,7 @@ export async function deleteAgent(req: AuthenticatedRequest, res: Response) {
     const ok = await userRepo.delete(id);
     if (!ok) return res.status(404).json({ error: 'Teammate not found' });
     SocketService.onlineAgents.delete(id);
+    SocketService.disconnectAgent(id);
     await logAudit(req, 'teammate.removed', `Removed ${target.name} from the workspace`, { target: target.name, details: { unassignedConversations: unassigned } });
     // Take them out of every team
     const { teamsRepo } = await import('../services/teams');
@@ -352,6 +358,29 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response) {
       return res.status(404).json({ error: 'Agent not found' });
     }
     return res.json(updated);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** PUT /api/auth/password { currentPassword, newPassword } — your own password. Every other session of yours ends. */
+export async function changePassword(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || !currentPassword) return res.status(400).json({ error: 'Enter your current password' });
+  if (typeof newPassword !== 'string' || newPassword.length < 8) return res.status(400).json({ error: 'Your new password must be at least 8 characters' });
+  if (newPassword.length > 128) return res.status(400).json({ error: 'Your new password is too long' });
+  if (newPassword === currentPassword) return res.status(400).json({ error: 'Your new password must be different from the current one' });
+  if (isTestPassword(newPassword)) return res.status(400).json({ error: 'That password is too easy to guess' });
+  try {
+    // The next whole second (iat is in whole seconds): every earlier session ends, and the new one below starts then
+    const from = Math.ceil(Date.now() / 1000);
+    const agent = await RepositoryFactory.getUserRepository().changePassword(req.user.id, currentPassword, newPassword, new Date(from * 1000).toISOString());
+    // 400, not 401: the dashboard signs out on some 401s, and a typo shouldn't do that
+    if (!agent) return res.status(400).json({ error: 'Your current password isn’t right' });
+    SocketService.disconnectAgent(req.user.id); // this browser reconnects with its new session
+    await logAudit(req, 'security.password_changed', 'Changed their password');
+    return res.json({ ok: true, token: signAgentToken({ ...agent, workspaceId: agent.workspaceId || req.user.workspaceId }, from) });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

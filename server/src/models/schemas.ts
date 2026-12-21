@@ -107,6 +107,7 @@ export interface IUserDoc extends Document {
   away?: boolean;
   timezone?: string;
   twoFactorEnabled?: boolean;
+  passwordChangedAt?: string;
   awayReason?: string;
   awayReassign?: boolean;
   autoAway?: boolean;
@@ -133,6 +134,7 @@ export const UserSchema = new Schema<IUserDoc>({
   away: { type: Boolean, default: false },
   timezone: { type: String },
   twoFactorEnabled: { type: Boolean, default: false },
+  passwordChangedAt: { type: String },
   awayReason: { type: String },
   awayReassign: { type: Boolean },
   autoAway: { type: Boolean }

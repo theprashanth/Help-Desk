@@ -127,7 +127,8 @@ says exactly which one.
 Open `https://<your-dashboard>/agent/signup`, enter the company name, your name, email and a password.
 You get a new, empty workspace with its own **Messenger App ID**, and you're its admin.
 
-- **Invite teammates**: Settings › Teammates.
+- **Invite teammates**: Settings › Teammates. They get a temporary password and change it under
+  Settings › Personal › Details › Password.
 - **Add the Messenger to your website**: Settings › Messenger Live Chat › Install. The snippet points at your
   dashboard's address and carries your App ID.
 - **Email, AI, knowledge base**: Settings › Email (SMTP/IMAP), Settings › AI assistant (API key),
@@ -197,6 +198,8 @@ To bring conversations over from another tool (e.g. Intercom), export them there
       database user that can only reach this database, and a password you haven't pasted anywhere.
 - [ ] `ALLOW_SIGNUP=false` if only your company uses this help desk (otherwise anyone can create a workspace).
 - [ ] `SEED_DEMO_ADMIN` and `ALLOW_TESTING_TOOLS` are **not** set.
+- [ ] `admin@localhost` isn't in Settings › Teammates. A live server refuses that login while it has the test password.
+      **If it's your only admin, add your own admin account and sign in with it before updating**, or you'll be locked out.
 
 **Security (Settings › Security)**
 - [ ] Turn on two-factor authentication for your own account (Profile), then **Require 2FA** for teammates.

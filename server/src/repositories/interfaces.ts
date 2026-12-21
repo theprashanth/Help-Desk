@@ -17,6 +17,8 @@ export interface IUserRepository {
   emailInUse(email: string): Promise<boolean>;
   create(agentData: Omit<Agent, 'id'> & { passwordPlain: string }): Promise<Agent>;
   update(id: string, updateData: Partial<Agent>): Promise<Agent | null>;
+  /** Change someone's own password. null = the current password is wrong (or the person is gone). */
+  changePassword(id: string, currentPlain: string, newPlain: string, changedAt: string): Promise<Agent | null>;
   findAll(): Promise<Agent[]>;
   delete(id: string): Promise<boolean>;
 }

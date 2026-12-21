@@ -145,6 +145,7 @@ const mapAgent = (doc: any): Agent => ({
   away: doc.away || undefined,
   mentionsSeenAt: doc.mentionsSeenAt || undefined,
   twoFactorEnabled: doc.twoFactorEnabled || undefined,
+  passwordChangedAt: doc.passwordChangedAt,
   awayReason: doc.awayReason || undefined,
   awayReassign: doc.awayReassign || undefined,
   autoAway: doc.autoAway || undefined,
@@ -262,6 +263,14 @@ export class MongooseUserRepository implements IUserRepository {
     if (updateData.lastSeen) cleanUpdates.lastSeen = new Date(updateData.lastSeen);
     const doc = await UserModel.findByIdAndUpdate(id, { $set: cleanUpdates }, { new: true });
     return doc ? mapAgent(doc) : null;
+  }
+
+  async changePassword(id: string, currentPlain: string, newPlain: string, changedAt: string): Promise<Agent | null> {
+    const doc = await UserModel.findById(id);
+    if (!doc || !(await bcrypt.compare(currentPlain, doc.passwordHash))) return null;
+    const passwordHash = await bcrypt.hash(newPlain, 10);
+    const updated = await UserModel.findByIdAndUpdate(id, { $set: { passwordHash, passwordChangedAt: changedAt } }, { new: true });
+    return updated ? mapAgent(updated) : null;
   }
 
   async findAll(): Promise<Agent[]> {

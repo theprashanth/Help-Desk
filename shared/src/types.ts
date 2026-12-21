@@ -288,6 +288,7 @@ export interface Agent {
   location?: string;     // e.g. "Hyderabad, India"
   timezone?: string;     // IANA, e.g. "Asia/Kolkata"
   twoFactorEnabled?: boolean; // signs in with an authenticator-app code too (Profile › Two-factor authentication)
+  passwordChangedAt?: string;  // sign-ins from before this moment stop working
   awayReason?: string;        // why they're away (Settings › Inbox › Assignments › Away reasons)
   awayReassign?: boolean;     // "Away and reassigning": new customer replies go to someone else
   autoAway?: boolean;         // set away automatically after inactivity (comes back by itself)

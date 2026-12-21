@@ -219,8 +219,9 @@ async function startServer() {
   try {
     const userRepo = RepositoryFactory.getUserRepository();
     const agents = await userRepo.findAll();
-    // The local test admin (admin@localhost / admin123) is never created in production unless asked for
-    if (agents.length === 0 && (!IS_PROD || process.env.SEED_DEMO_ADMIN === 'true')) {
+    // The local test admin (admin@localhost / admin123) is never created in production, except on a
+    // staging server with both SEED_DEMO_ADMIN and ALLOW_TESTING_TOOLS on
+    if (agents.length === 0 && (!IS_PROD || (process.env.SEED_DEMO_ADMIN === 'true' && process.env.ALLOW_TESTING_TOOLS === 'true'))) {
       console.log('[Seeder] No agents found. Seeding default Admin agent...');
       await userRepo.create({
         email: 'admin@localhost',
@@ -277,6 +278,7 @@ async function startServer() {
       if (!verified || verified.id !== payload.agentId) { socket.emit('agent:rejected'); return; } // only signed-in teammates
       const ws = verified.workspaceId || 'default_workspace';
       socket.data.workspaceId = ws;
+      socket.data.agentId = verified.id;
       socket.join(agentsRoom(ws));
       Presence.registerAgent(socket.id, payload.agentId, payload.name, ws);
       // Conversations this socket opened before its login was verified

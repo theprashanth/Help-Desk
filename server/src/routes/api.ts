@@ -20,7 +20,7 @@ import { listTeams, createTeam, updateTeam, deleteTeam, setDefaultTeam, getAttri
 import { upload } from '../middleware/upload';
 import { rateLimit } from '../middleware/rateLimit';
 import { 
-  login, getProfile, getSettings, updateSettings, getAgents, updateProfile,
+  login, changePassword, getProfile, getSettings, updateSettings, getAgents, updateProfile,
   createAgent, updateAgent, deleteAgent, uploadAvatar, deleteAvatar, updateStatus, markMentionsSeen, signup,
   registerPushToken, unregisterPushToken } from '../controllers/auth';
 import { getAiSettings, saveAiSettings, testAiSettings, askAi, suggestRepliesHandler, summarizeHandler, translateHandler, composeHandler } from '../controllers/ai';
@@ -112,6 +112,8 @@ router.put('/security/attachments', authenticateJWT, updateAttachmentPolicy);   
 router.post('/auth/signup', signup); // public: create a new workspace and its first admin
 router.get('/auth/profile', authenticateJWT, getProfile);
 router.put('/auth/profile', authenticateJWT, updateProfile);
+const passwordTries = rateLimit({ windowMs: 15 * 60_000, max: 10, key: (req: any) => `password|${req.user?.id}`, message: 'Too many tries. Wait 15 minutes and try again.' });
+router.put('/auth/password', authenticateJWT, passwordTries, changePassword); // { currentPassword, newPassword }
 router.put('/auth/profile/status', authenticateJWT, updateStatus);   // { away }
 router.put('/auth/profile/mentions-seen', authenticateJWT, markMentionsSeen);
 router.post('/auth/push-token', authenticateJWT, registerPushToken);     // mobile app: { token, platform }
