@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useStore } from '../../store/useStore';
 import {
   Search, SlidersHorizontal, AlertCircle, Star, MoreHorizontal, PanelLeft, X, Check, Plus,
@@ -19,6 +19,8 @@ import { PRIORITY_OPTIONS, PriorityIcon, priorityLabel } from '../../lib/priorit
 import { Agent } from '../../../../../shared/src/types';
 import SlaChip, { slaState } from '../ui/SlaChip';
 import { API_URL } from '../../lib/config';
+
+const PAGE_SIZE = 50;
 
 type SortKey = 'last_activity' | 'date_started' | 'priority' | 'snoozed_until' | 'sla_due' | 'reports';
 
@@ -134,8 +136,11 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
   // Which view/state/filters the current list was loaded for. Auto-selecting the first
   // conversation waits until the list matches what's on screen, so a deep link (or a just-created
   // conversation) isn't replaced by a row from the previous view.
-  const listKey = [currentQueue, stateView, filterPriority, filterCategory, filterTag, searchTerm].join('|');
+  const listKey = [currentQueue, stateView, filterPriority, filterCategory, filterTag, searchTerm, sortBy, sortDesc].join('|');
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  // Paging: the server sends PAGE_SIZE at a time in this list's order; scrolling near the end loads the next page
+  const [nextPage, setNextPage] = useState<{ key: string; url: string; cursor: string } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Fetch conversations based on queue and filters
   useEffect(() => {
@@ -146,8 +151,10 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
       try {
         let url = `${BACKEND_URL}/api/tickets?`;
         
-        // View (who) + state (which statuses); snooze is applied client-side
+        // View (who) + state (which statuses, and snoozed or not)
         url += `status=${statusesFor(stateView).join(',')}`;
+        if (stateView === 'snoozed') url += '&snoozed=only';
+        else if (stateView === 'open' || stateView === 'waiting') url += '&snoozed=exclude';
         const vp = viewParams(currentQueue, agent?.id);
         if (vp) url += `&${vp}`;
 
@@ -161,10 +168,13 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
           'Authorization': `Bearer ${token}`
         };
 
+        // "Most reports" (Issues) is sorted here, so that list comes whole; the rest come a page at a time
+        if (sortBy !== 'reports') url += `&sort=${sortBy}&desc=${sortDesc}&limit=${PAGE_SIZE}`;
         const res = await fetch(url, { headers });
         if (res.ok) {
           const data = await res.json();
-          setConversations(data);
+          setConversations(Array.isArray(data) ? data : data.items);
+          setNextPage(!Array.isArray(data) && data.nextCursor ? { key: requestKey, url, cursor: data.nextCursor } : null);
           setLoadedKey(requestKey);
         }
       } catch (err) {
@@ -173,7 +183,34 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
     };
 
     fetchConvs();
-  }, [currentQueue, stateView, filterPriority, filterCategory, filterTag, searchTerm, token, agent, setConversations]);
+  }, [currentQueue, stateView, filterPriority, filterCategory, filterTag, searchTerm, sortBy, sortDesc, token, agent, setConversations]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextPage || loadingMore || nextPage.key !== listKey || !token) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`${nextPage.url}&cursor=${encodeURIComponent(nextPage.cursor)}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const data = await res.json();
+      // Another view may have opened while this page was loading
+      if (nextPage.key !== listKeyRef.current) return;
+      const have = useStore.getState().conversations;
+      const known = new Set(have.map(c => c.id));
+      setConversations([...have, ...data.items.filter((c: Conversation) => !known.has(c.id))]);
+      setNextPage(data.nextCursor ? { ...nextPage, cursor: data.nextCursor } : null);
+    } catch (err) {
+      console.error('Failed to load more conversations:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextPage, loadingMore, listKey, token, setConversations]);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const hasMore = !!nextPage && nextPage.key === listKey;
+  const onFeedScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (hasMore && el.scrollTop + el.clientHeight > el.scrollHeight - 600) loadMore();
+  };
 
   // Apply the Open/Snoozed/All view and the chosen sort order
   const visibleConversations = useMemo(() => {
@@ -442,7 +479,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
         { key: 'edit', label: `Edit ${n} item${n === 1 ? '' : 's'}`, icon: <PenLine className="w-4 h-4" />, run: () => openBulk('edit'), sub: true },
         allSelected
           ? { key: 'clear', label: 'Clear selection', icon: <X className="w-4 h-4" />, run: () => { clearSelection(); setBulkView(null); } }
-          : { key: 'all', label: `Select all ${visibleConversations.length} items`, icon: <CheckSquare className="w-4 h-4" />, run: () => { selectAll(); setBulkView(null); } },
+          : { key: 'all', label: `Select all ${visibleConversations.length}${hasMore ? ' loaded' : ''} items`, icon: <CheckSquare className="w-4 h-4" />, run: () => { selectAll(); setBulkView(null); } },
         { key: 'txt', label: 'Export as text', icon: <FileText className="w-4 h-4" />, run: () => { setBulkView(null); if (token) exportAsText(selectedConvs, token); } },
         { key: 'pdf', label: 'Export as PDF', icon: <FileDown className="w-4 h-4" />, run: () => { setBulkView(null); if (token) exportAsPdf(selectedConvs, token); } },
         ...(agent?.role === 'admin' ? [{ key: 'delete', label: `Delete ${plural(n)}`, icon: <Trash2 className="w-4 h-4" />, run: () => openBulk('delete'), sub: true, danger: true }] : []),
@@ -596,7 +633,8 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
               title="Filter by state (open, waiting, snoozed, resolved, closed...)"
             >
               {stateView === 'snoozed' && <AlarmClock className="w-3.5 h-3.5 text-muted shrink-0" />}
-              <span className="tabular-nums shrink-0">{visibleConversations.length}</span>
+              {/* The whole state's total from the server (the list itself loads a page at a time) */}
+              <span className="tabular-nums shrink-0">{hasMore && stateCounts?.[stateView] != null ? stateCounts[stateView] : visibleConversations.length}</span>
               <span className="whitespace-nowrap">{viewLabel}</span>
             </button>
             {openPopover === 'view' && (
@@ -753,8 +791,8 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
       </div>
 
       {/* Conversations feed */}
-      <div className="flex-1 overflow-y-auto px-2 pb-3 pt-1 flex flex-col gap-0.5">
-        {visibleConversations.length === 0 ? (
+      <div className="flex-1 overflow-y-auto px-2 pb-3 pt-1 flex flex-col gap-0.5" onScroll={onFeedScroll}>
+        {visibleConversations.length === 0 && !hasMore ? (
           <div className="ic-empty p-8 h-64">
             {stateView === 'snoozed'
               ? <AlarmClock className="w-10 h-10 text-muted" strokeWidth={1.5} />
@@ -1017,6 +1055,12 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
               </div>
             );
           })
+        )}
+        {/* More pages: loads on scroll; the button covers a short list that can't scroll */}
+        {hasMore && (
+          <button className="mx-auto my-3 text-[13px] text-muted hover:text-ink disabled:opacity-60" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Loading…' : 'Load more'}
+          </button>
         )}
       </div>
 
