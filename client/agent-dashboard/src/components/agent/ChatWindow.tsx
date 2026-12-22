@@ -164,7 +164,7 @@ export const ChatWindow: React.FC = () => {
   const setFocusMessageId = useStore((state) => state.setFocusMessageId);
 
   // Per-message action menus (agent messages): "…" actions, tag picker, reactions
-  const [msgMenu, setMsgMenu] = useState<{ id: string; kind: 'actions' | 'tags' | 'react' } | null>(null);
+  const [msgMenu, setMsgMenu] = useState<{ id: string; kind: 'actions' | 'tags' | 'react'; up?: boolean; left?: boolean } | null>(null);
   const [msgMenuQuery, setMsgMenuQuery] = useState('');
   const [macroDraft, setMacroDraft] = useState<{ title: string; trigger: string; content: string } | null>(null);
   const [macroSaving, setMacroSaving] = useState(false);
@@ -855,10 +855,28 @@ export const ChatWindow: React.FC = () => {
     setTimeout(() => setToast(t => (t === text ? null : t)), 2200);
   };
 
-  const openMsgMenu = (id: string, kind: 'actions' | 'tags' | 'react') => {
+  // Opens below the message, or above it only when there's room there: the menu lives in the scrolling
+  // message list, so one that runs past the top is cut off, while one below can always be scrolled to
+  const MSG_MENU_HEIGHT = 380;
+  const openMsgMenu = (id: string, kind: 'actions' | 'tags' | 'react', anchor?: HTMLElement) => {
     setMsgMenuQuery('');
-    setMsgMenu(prev => (prev && prev.id === id && prev.kind === kind ? null : { id, kind }));
+    let up: boolean | undefined;
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      const box = anchor.closest('.overflow-y-auto')?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight, left: 0 };
+      up = box.bottom - r.bottom < MSG_MENU_HEIGHT && r.top - box.top >= MSG_MENU_HEIGHT;
+    }
+    setMsgMenu(prev => (prev && prev.id === id && prev.kind === kind ? null : { id, kind, up: up ?? prev?.up }));
   };
+  // Once it's drawn: in a narrow chat column it may run past the list's left edge, so line it up on the
+  // left instead; then scroll the list so the whole menu shows (opened downward near the end)
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('[data-msg-menu]');
+    if (!msgMenu || !el) return;
+    const box = el.closest('.overflow-y-auto')?.getBoundingClientRect();
+    if (!msgMenu.left && box && el.getBoundingClientRect().left < box.left) { setMsgMenu({ ...msgMenu, left: true }); return; }
+    el.scrollIntoView({ block: 'nearest' });
+  }, [msgMenu]);
 
   // Toggle a tag on a message (creates the tag first if it doesn't exist yet)
   const handleToggleMessageTag = async (m: Message, tagName: string) => {
@@ -1913,7 +1931,7 @@ export const ChatWindow: React.FC = () => {
                   <div className={`absolute -bottom-5 -left-5 flex items-center gap-0.5 bg-surface border border-line rounded-full shadow-card p-0.5 transition-opacity z-10 ${
                     menuOpenHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
                   }`}>
-                    <button onClick={() => openMsgMenu(m.id, 'actions')} className={`w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-subtle ${msgMenu?.id === m.id && msgMenu.kind === 'actions' ? 'bg-subtle' : ''}`} title="More actions">
+                    <button onClick={(e) => openMsgMenu(m.id, 'actions', e.currentTarget)} className={`w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-subtle ${msgMenu?.id === m.id && msgMenu.kind === 'actions' ? 'bg-subtle' : ''}`} title="More actions">
                       <MoreHorizontal className="w-4 h-4" />
                     </button>
                     {m.content && (
@@ -1921,7 +1939,7 @@ export const ChatWindow: React.FC = () => {
                         <CopyPlus className="w-4 h-4" />
                       </button>
                     )}
-                    <button onClick={() => openMsgMenu(m.id, 'tags')} className={`w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-subtle ${msgMenu?.id === m.id && msgMenu.kind === 'tags' ? 'bg-subtle' : ''}`} title="Add tag">
+                    <button onClick={(e) => openMsgMenu(m.id, 'tags', e.currentTarget)} className={`w-7 h-7 inline-flex items-center justify-center rounded-full hover:bg-subtle ${msgMenu?.id === m.id && msgMenu.kind === 'tags' ? 'bg-subtle' : ''}`} title="Add tag">
                       <TagIcon className="w-4 h-4" />
                     </button>
                   </div>
@@ -1967,7 +1985,7 @@ export const ChatWindow: React.FC = () => {
 
                 {/* Action menu / tag picker / reactions popover */}
                 {menuOpenHere && (
-                  <div className={`ic-menu absolute right-0 w-72 py-0 overflow-hidden animate-fade-in ${idx >= visibleMessages.length - 2 ? 'bottom-full mb-2' : 'top-full mt-5'}`}>
+                  <div data-msg-menu className={`ic-menu absolute ${msgMenu!.left ? 'left-0' : 'right-0'} w-72 max-w-[calc(100vw-16px)] py-0 overflow-hidden animate-fade-in ${msgMenu!.up ? 'bottom-full mb-2' : 'top-full mt-5'}`}>
                     {msgMenu!.kind === 'react' ? (
                       <div className="flex items-center gap-1 p-2">
                         {['👍', '❤️', '😊', '💡', '🎉', '🙏'].map(emoji => (
