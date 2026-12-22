@@ -32,21 +32,14 @@ const attributeDefs = async () => (await RepositoryFactory.getWorkspaceRepositor
 const savedSegments = async () => (await RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId()))?.contactSegments || [];
 
 async function buildRows(): Promise<Row[]> {
-  const [customers, convs, companies] = await Promise.all([
+  // Each person's conversation numbers come from one grouped count, not by loading every conversation
+  const [customers, byCustomer, companies] = await Promise.all([
     RepositoryFactory.getCustomerRepository().findAll(),
-    RepositoryFactory.getConversationRepository().findAll(),
+    RepositoryFactory.getConversationRepository().statsByCustomer(),
     companiesRepo.list(),
   ]);
   const companyName = new Map(companies.map(c => [c.id, c.name]));
-  const stats = new Map<string, { n: number; open: number; last?: string }>();
-  for (const c of convs) {
-    if (c.kind === 'issue' || c.mergedInto) continue;
-    const s = stats.get(c.customer.id) || { n: 0, open: 0 };
-    s.n++;
-    if (c.status === 'open' || c.status === 'waiting') s.open++;
-    if (!s.last || c.updatedAt > s.last) s.last = c.updatedAt;
-    stats.set(c.customer.id, s);
-  }
+  const stats = new Map(Object.entries(byCustomer));
   return customers
     .filter(c => c.id !== INTERNAL_CUSTOMER_ID)
     .map(c => {
@@ -337,8 +330,8 @@ export async function deleteContact(req: AuthenticatedRequest, res: Response) {
       SocketService.broadcastConversationDeleted(c.id, customer.id);
     }
     // Other conversations merged into one of these would point at nothing: un-merge them
-    for (const c of await convRepo.findAll()) {
-      if (c.mergedInto && gone.has((c.mergedInto as any).id)) await convRepo.update(c.id, { mergedInto: null } as any, { touch: false });
+    for (const c of gone.size ? await convRepo.query({ mergedIntoIds: [...gone] }) : []) {
+      await convRepo.update(c.id, { mergedInto: null } as any, { touch: false });
     }
     await (await import('../services/sideConversations')).deleteSideConversationsFor(gone);
     await custRepo.delete(customer.id);

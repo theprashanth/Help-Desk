@@ -244,7 +244,7 @@ export async function decideSuggestion(req: AuthenticatedRequest, res: Response)
 export async function aiAgentStats(req: AuthenticatedRequest, res: Response) {
   const days = Math.min(365, Math.max(1, parseInt(String(req.query.days || '30'), 10) || 30));
   const since = new Date(Date.now() - days * 86400_000).toISOString();
-  const list = (await RepositoryFactory.getConversationRepository().findAll()).filter(c => c.aiAgent && c.aiAgent.startedAt >= since);
+  const list = (await RepositoryFactory.getConversationRepository().query({ ai: 'all' }, { sort: 'updated' })).filter(c => c.aiAgent && c.aiAgent.startedAt >= since);
   const resolved = list.filter(c => c.aiAgent!.state === 'resolved').length;
   const handoff = list.filter(c => c.aiAgent!.state === 'handoff').length;
   const reasons: Record<string, number> = {};

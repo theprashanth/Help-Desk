@@ -311,7 +311,7 @@ export async function handleInbound(mail: InboundMail): Promise<{ conversationId
   }
 
   // New conversation from this sender (find them by email, or create a person)
-  let customer = (await custRepo.findAll()).find(c => (c.email || '').toLowerCase() === mail.from.address);
+  let customer = await custRepo.findByEmail(mail.from.address);
   if (!customer) {
     customer = await custRepo.findOrCreate(crypto.randomUUID(), {
       name: mail.from.name || mail.from.address.split('@')[0],

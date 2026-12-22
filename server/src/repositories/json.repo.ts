@@ -317,6 +317,30 @@ export class JsonCustomerRepository implements ICustomerRepository {
     return customers.filter(c => c.workspaceId === workspaceId);
   }
 
+  async count(): Promise<number> {
+    return (await this.findAll()).length;
+  }
+
+  async findByIds(ids: string[]): Promise<Customer[]> {
+    const want = new Set(ids);
+    return (await this.findAll()).filter(c => want.has(c.id));
+  }
+
+  async findByCompany(companyId: string): Promise<Customer[]> {
+    return (await this.findAll()).filter(c => c.companyId === companyId);
+  }
+
+  async findIdsMatchingAny(words: string[]): Promise<string[]> {
+    const ws = words.map(w => w.toLowerCase());
+    return (await this.findAll()).filter(c => [c.name, c.email, c.phone, c.id, c.externalId, ...(c.tags || [])]
+      .some(v => typeof v === 'string' && ws.some(w => v.toLowerCase().includes(w)))).map(c => c.id);
+  }
+
+  async findByEmail(email: string): Promise<Customer | null> {
+    const e = (email || '').trim().toLowerCase();
+    return e ? (await this.findAll()).find(c => (c.email || '').toLowerCase() === e) || null : null;
+  }
+
   async delete(id: string): Promise<boolean> {
     return transaction(async () => {
       const customers = await readJson<Customer[]>(this.file, []);
@@ -540,6 +564,22 @@ export class JsonConversationRepository implements IConversationRepository {
     return out;
   }
 
+  async statsByCustomer(customerIds?: string[], opts: { includeIssues?: boolean; includeMerged?: boolean } = {}): Promise<Record<string, { n: number; open: number; last?: string }>> {
+    const want = customerIds ? new Set(customerIds) : null, out: Record<string, { n: number; open: number; last?: string }> = {};
+    for (const c of await this.findAll()) {
+      if ((c.kind === 'issue' && !opts.includeIssues) || (c.mergedInto && !opts.includeMerged) || (want && !want.has(c.customer.id))) continue;
+      const s = out[c.customer.id] || (out[c.customer.id] = { n: 0, open: 0 });
+      s.n++;
+      if (c.status === 'open' || c.status === 'waiting') s.open++;
+      if (!s.last || c.updatedAt > s.last) s.last = c.updatedAt;
+    }
+    return out;
+  }
+
+  async usedTicketTypeIds(): Promise<string[]> {
+    return Array.from(new Set((await this.findAll()).map(c => c.ticketTypeId).filter(Boolean) as string[]));
+  }
+
   async backfillLastMessages(): Promise<number> {
     return transaction(async () => {
       const convs = await readJson<any[]>(this.file, []);
@@ -735,6 +775,14 @@ export class JsonMessageRepository implements IMessageRepository {
 
   async findMentions(agentId: string): Promise<Message[]> {
     return (await this.findAll()).filter(m => m.isInternalNote && Array.isArray(m.metadata?.mentions) && m.metadata!.mentions.includes(agentId));
+  }
+
+  async findBetween(fromIso?: string, toIso?: string): Promise<Message[]> {
+    return (await this.findAll()).filter(m => (!fromIso || m.createdAt >= fromIso) && (!toIso || m.createdAt <= toIso));
+  }
+
+  async conversationIdsWithMessagesSince(iso: string): Promise<string[]> {
+    return Array.from(new Set((await this.findAll()).filter(m => m.createdAt >= iso).map(m => m.conversationId)));
   }
 
   async findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]> {

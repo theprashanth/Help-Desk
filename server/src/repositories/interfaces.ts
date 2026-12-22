@@ -35,7 +35,17 @@ export interface ICustomerRepository {
   update(id: string, updateData: Partial<Customer>): Promise<Customer | null>;
   findAll(): Promise<Customer[]>;
   delete(id: string): Promise<boolean>;
+  count(): Promise<number>;
+  findByIds(ids: string[]): Promise<Customer[]>;
+  findByCompany(companyId: string): Promise<Customer[]>;
+  /** Exact email, any case. */
+  findByEmail(email: string): Promise<Customer | null>;
+  /** Ids of customers with any of these words (any case) in their name, email, phone, ids or tags (Search). */
+  findIdsMatchingAny(words: string[]): Promise<string[]>;
 }
+
+/** A customer's conversations (not issues, not merged): how many, how many open, and the latest change. */
+export type CustomerConvStats = { n: number; open: number; last?: string };
 
 export interface IConversationRepository {
   findById(id: string): Promise<Conversation | null>;
@@ -56,6 +66,10 @@ export interface IConversationRepository {
   findByEmailThread(messageIds: string[]): Promise<Conversation[]>;
   /** How many conversations are linked to each of these issues. */
   countLinkedToIssues(issueIds: string[]): Promise<Record<string, number>>;
+  /** Per customer (Contacts, Companies): conversations, open ones, latest change. Merged ones, and issues unless asked, left out. */
+  statsByCustomer(customerIds?: string[], opts?: { includeIssues?: boolean; includeMerged?: boolean }): Promise<Record<string, CustomerConvStats>>;
+  /** Ticket types that conversations use. */
+  usedTicketTypeIds(): Promise<string[]>;
   /** Once, at start-up: fill in "who wrote last" for conversations from before it was stored. Returns how many. */
   backfillLastMessages(): Promise<number>;
   delete(id: string): Promise<boolean>;
@@ -80,6 +94,10 @@ export interface IMessageRepository {
   findMentions(agentId: string): Promise<Message[]>;
   /** Teammates' public replies sent in this window (email alerts for unread replies), oldest first. */
   findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]>;
+  /** Conversations with a message at or after this moment (Analytics). */
+  conversationIdsWithMessagesSince(iso: string): Promise<string[]>;
+  /** Messages sent in this window (either end optional), oldest first (exports). */
+  findBetween(fromIso?: string, toIso?: string): Promise<Message[]>;
 }
 
 export interface ISavedReplyRepository {

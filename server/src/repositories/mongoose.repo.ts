@@ -359,6 +359,31 @@ export class MongooseCustomerRepository implements ICustomerRepository {
     return docs.map(mapCustomer);
   }
 
+  async count(): Promise<number> {
+    return CustomerModel.countDocuments({});
+  }
+
+  async findByIds(ids: string[]): Promise<Customer[]> {
+    if (!ids.length) return [];
+    return (await CustomerModel.find({ id: { $in: ids } }).lean()).map(mapCustomer);
+  }
+
+  async findByCompany(companyId: string): Promise<Customer[]> {
+    return (await CustomerModel.find({ companyId }).lean()).map(mapCustomer);
+  }
+
+  async findIdsMatchingAny(words: string[]): Promise<string[]> {
+    if (!words.length) return [];
+    const or = words.flatMap(w => { const re = new RegExp(escapeRegex(w), 'i'); return ['name', 'email', 'phone', 'id', 'externalId', 'tags'].map(f => ({ [f]: re })); });
+    return (await CustomerModel.find({ $or: or }, { id: 1 }).lean()).map((c: any) => c.id);
+  }
+
+  async findByEmail(email: string): Promise<Customer | null> {
+    if (!email) return null;
+    const doc = await CustomerModel.findOne({ email: new RegExp(`^${escapeRegex(email.trim())}$`, 'i') }).lean();
+    return doc ? mapCustomer(doc) : null;
+  }
+
   async delete(id: string): Promise<boolean> {
     const r = await CustomerModel.deleteOne({ id });
     return r.deletedCount > 0;
@@ -560,6 +585,18 @@ export class MongooseConversationRepository implements IConversationRepository {
     return Object.fromEntries(rows.map((r: any) => [r._id, r.n]));
   }
 
+  async statsByCustomer(customerIds?: string[], opts: { includeIssues?: boolean; includeMerged?: boolean } = {}): Promise<Record<string, { n: number; open: number; last?: string }>> {
+    const rows = await ConversationModel.aggregate([
+      { $match: { workspaceId: getActiveWorkspaceId(), ...(opts.includeIssues ? {} : { kind: { $ne: 'issue' } }), ...(opts.includeMerged ? {} : { $or: [{ mergedInto: { $exists: false } }, { mergedInto: null }] }), ...(customerIds ? { customerId: { $in: customerIds } } : {}) } },
+      { $group: { _id: '$customerId', n: { $sum: 1 }, open: { $sum: { $cond: [{ $in: ['$status', ['open', 'waiting']] }, 1, 0] } }, last: { $max: '$updatedAt' } } },
+    ]);
+    return Object.fromEntries(rows.map((r: any) => [r._id, { n: r.n, open: r.open, last: r.last ? new Date(r.last).toISOString() : undefined }]));
+  }
+
+  async usedTicketTypeIds(): Promise<string[]> {
+    return (await ConversationModel.distinct('ticketTypeId')).filter(Boolean).map(String);
+  }
+
   async backfillLastMessages(): Promise<number> {
     // Every workspace (workspaceId: $exists keeps the tenant plugin from narrowing it to one)
     const todo = await ConversationModel.find({ workspaceId: { $exists: true }, lastMessageAt: { $exists: false } }, { _id: 1 }).lean();
@@ -672,6 +709,17 @@ export class MongooseMessageRepository implements IMessageRepository {
 
   async findMentions(agentId: string): Promise<Message[]> {
     return (await MessageModel.find({ isInternalNote: true, 'metadata.mentions': agentId }).sort({ createdAt: 1 })).map(mapMessage);
+  }
+
+  async findBetween(fromIso?: string, toIso?: string): Promise<Message[]> {
+    const createdAt: any = {};
+    if (fromIso) createdAt.$gte = new Date(fromIso);
+    if (toIso) createdAt.$lte = new Date(toIso);
+    return (await MessageModel.find(fromIso || toIso ? { createdAt } : {}).sort({ createdAt: 1 }).lean()).map(mapMessage);
+  }
+
+  async conversationIdsWithMessagesSince(iso: string): Promise<string[]> {
+    return (await MessageModel.distinct('conversationId', { createdAt: { $gte: new Date(iso) } })).map(String);
   }
 
   async findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]> {

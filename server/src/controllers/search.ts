@@ -61,25 +61,50 @@ export async function searchConversations(req: AuthenticatedRequest, res: Respon
     const now = Date.now();
     const isSnoozed = (c: Conversation) => !!c.snoozedUntil && new Date(c.snoozedUntil).getTime() > now;
 
-    // 1. Filters on conversation fields
-    let convs = (await RepositoryFactory.getConversationRepository().findAll()).filter(c => c.status !== 'merged' || statuses.includes('merged'));
+    // 1. Filters on conversation fields: the simple ones in the database query, the rest below.
+    // With search words, only conversations that can match: a message with a word, a word in the
+    // conversation's own fields, or a word in its customer (every word must still match, checked in step 2).
+    const convRepo = RepositoryFactory.getConversationRepository();
+    const base = {
+      kind: types.length ? types : undefined,
+      priority: priorities.length ? priorities : undefined,
+      assignedAgentId: assignee ? assignee : undefined,
+      customerId: customerId || undefined,
+      createdSince: !isNaN(from) ? new Date(from).toISOString() : undefined,
+      createdUntil: !isNaN(to) ? new Date(to).toISOString() : undefined,
+    };
+    let msgMatches: Message[] = [];
+    let convs: Conversation[];
+    if (terms.length) {
+      msgMatches = await RepositoryFactory.getMessageRepository().searchByTerms(terms);
+      const [own, customerIds] = await Promise.all([
+        convRepo.query({ ...base, textAny: terms }, { sort: 'updated' }),
+        RepositoryFactory.getCustomerRepository().findIdsMatchingAny(terms),
+      ]);
+      const found = new Map(own.map(c => [c.id, c]));
+      const msgIds = Array.from(new Set(msgMatches.map(m => m.conversationId))).filter(id => !found.has(id));
+      for (const list of await Promise.all([
+        msgIds.length ? convRepo.query({ ...base, ids: msgIds }) : Promise.resolve([]),
+        customerIds.length ? convRepo.query({ ...base, customerIds }) : Promise.resolve([]),
+      ])) for (const c of list) found.set(c.id, c);
+      // Same order as before (latest change first), so equal scores keep their place
+      convs = [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    } else {
+      convs = await convRepo.query(base, { sort: 'updated' });
+    }
+    convs = convs.filter(c => c.status !== 'merged' || statuses.includes('merged'));
     if (types.length) convs = convs.filter(c => types.includes(c.kind || 'conversation'));
     if (statuses.length) convs = convs.filter(c =>
       statuses.some(s => s === 'snoozed' ? (['open', 'waiting'].includes(c.status) && isSnoozed(c))
         : s === 'open' ? (c.status === 'open' && !isSnoozed(c)) : c.status === s));
-    if (priorities.length) convs = convs.filter(c => priorities.includes(c.priority));
-    if (assignee) convs = convs.filter(c => assignee === 'unassigned' ? !c.assignedAgentId : c.assignedAgentId === assignee);
     if (tag) convs = convs.filter(c => (c.tags || []).includes(tag) || (c.customer.tags || []).includes(tag));
-    if (customerId) convs = convs.filter(c => c.customer.id === customerId);
     if (title) convs = convs.filter(c => (c.title || '').toLowerCase().includes(title));
-    if (!isNaN(from)) convs = convs.filter(c => Date.parse(c.createdAt) >= from);
-    if (!isNaN(to)) convs = convs.filter(c => Date.parse(c.createdAt) <= to);
 
     // 2. Text matching: every term must appear somewhere in the conversation
     const byConv = new Map<string, Message[]>();
     if (terms.length) {
       const ids = new Set(convs.map(c => c.id));
-      for (const m of await RepositoryFactory.getMessageRepository().searchByTerms(terms)) {
+      for (const m of msgMatches) {
         if (!ids.has(m.conversationId)) continue;
         const arr = byConv.get(m.conversationId) || [];
         arr.push(m);

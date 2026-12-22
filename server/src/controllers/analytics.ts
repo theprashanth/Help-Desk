@@ -60,15 +60,32 @@ export async function getAnalytics(req: Request, res: Response) {
     const requested = parseInt(String(req.query.days ?? ''), 10);
     const days = ALLOWED_RANGES.includes(requested) ? requested : 30;
 
-    const [allConversations, allMessages, agents, customers] = await Promise.all([
-      RepositoryFactory.getConversationRepository().findAll(),
-      RepositoryFactory.getMessageRepository().findAll(),
-      RepositoryFactory.getUserRepository().findAll(),
-      RepositoryFactory.getCustomerRepository().findAll(),
-    ]);
+    const now = Date.now();
+    const todayStart = startOfDay(now);
+    const rangeStart = startOfDay(now - (days - 1) * DAY_MS);
+    const inRange = (t: number) => t >= rangeStart && t <= now;
 
-    const conversations = (allConversations as Conversation[]).filter(c => !c.mergedInto && c.status !== 'merged');
+    // Only the conversations the range can count: started, rated, or with any message (a reply, a resolve) in it.
+    // A first response or resolution in the range is a message in the range, so nothing counted is missed.
+    const convRepo = RepositoryFactory.getConversationRepository();
+    const since = new Date(rangeStart).toISOString();
+    const [withMessages, agents, activeCustomers, openTickets] = await Promise.all([
+      RepositoryFactory.getMessageRepository().conversationIdsWithMessagesSince(since),
+      RepositoryFactory.getUserRepository().findAll(),
+      RepositoryFactory.getCustomerRepository().count(),
+      convRepo.count({ rawStatus: ['open', 'waiting'], notMerged: true }),
+    ]);
+    const found = new Map<string, Conversation>();
+    for (const list of await Promise.all([
+      convRepo.query({ createdSince: since, notMerged: true }),
+      convRepo.query({ ratedSince: since, notMerged: true }),
+      withMessages.length ? convRepo.query({ ids: withMessages, notMerged: true }) : Promise.resolve([]),
+    ])) for (const c of list) found.set(c.id, c);
+    // Same order as before (latest change first): teammates with equal totals keep their place in the table
+    const conversations = [...found.values()].filter(c => c.status !== 'merged').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const convIds = new Set(conversations.map(c => c.id));
+    // Their whole history: a first response counts from the customer's first message, however old
+    const allMessages = await RepositoryFactory.getMessageRepository().findByConversationIds([...convIds]);
 
     // Messages per conversation, oldest first. System messages are dropped except status events.
     const byConv = new Map<string, Message[]>();
@@ -79,11 +96,6 @@ export async function getAnalytics(req: Request, res: Response) {
       byConv.get(m.conversationId)!.push(m);
     }
     for (const list of byConv.values()) list.sort((a, b) => ts(a.createdAt) - ts(b.createdAt));
-
-    const now = Date.now();
-    const todayStart = startOfDay(now);
-    const rangeStart = startOfDay(now - (days - 1) * DAY_MS);
-    const inRange = (t: number) => t >= rangeStart && t <= now;
 
     // Day buckets for the charts (zero-filled so the axis is continuous)
     const buckets: { key: string; date: string; label: string }[] = [];
@@ -185,9 +197,9 @@ export async function getAnalytics(req: Request, res: Response) {
     return res.json({
       range: { days, from: new Date(rangeStart).toISOString(), to: new Date(now).toISOString() },
       summary: {
-        openTickets: conversations.filter(c => c.status === 'open' || c.status === 'waiting').length,
+        openTickets,
         resolvedToday,
-        activeCustomers: customers.length,
+        activeCustomers,
         onlineAgents,
         conversationsInRange,
         // Durations in seconds; null = no data in the range

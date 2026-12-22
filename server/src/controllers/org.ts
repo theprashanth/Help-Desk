@@ -93,7 +93,7 @@ export async function deleteTeam(req: AuthenticatedRequest, res: Response) {
     // Its conversations stay where they are, just without a team inbox
     const convRepo = RepositoryFactory.getConversationRepository();
     let moved = 0;
-    for (const c of (await convRepo.findAll()).filter(c => c.teamId === team.id)) {
+    for (const c of await convRepo.query({ teamId: team.id })) {
       const u = await convRepo.update(c.id, { teamId: undefined }, { touch: false });
       if (u) { moved++; SocketService.broadcastConversationUpdate(u); }
     }
@@ -209,7 +209,8 @@ function cleanCompany(body: any, current?: Company): { value?: Omit<Company, 'id
 /** Per-company totals from its people and their conversations (Contacts › Companies). */
 async function companyStats() {
   const customers = await RepositoryFactory.getCustomerRepository().findAll();
-  const convs = await RepositoryFactory.getConversationRepository().findAll();
+  // Conversation numbers of people in a company, in one grouped count
+  const byCustomer = await RepositoryFactory.getConversationRepository().statsByCustomer(customers.filter(c => c.companyId).map(c => c.id), { includeIssues: true });
   const companyOf = new Map<string, string>();
   const stats = new Map<string, { people: number; conversations: number; open: number; lastSeen?: string }>();
   const get = (id: string) => { let v = stats.get(id); if (!v) { v = { people: 0, conversations: 0, open: 0 }; stats.set(id, v); } return v; };
@@ -221,12 +222,12 @@ async function companyStats() {
     const seen = c.session?.lastSeen;
     if (seen && (!v.lastSeen || seen > v.lastSeen)) v.lastSeen = seen;
   }
-  for (const c of convs) {
-    const cid = companyOf.get(c.customer?.id);
-    if (!cid || c.mergedInto) continue;
+  for (const [customerId, s] of Object.entries(byCustomer)) {
+    const cid = companyOf.get(customerId);
+    if (!cid) continue;
     const v = get(cid);
-    v.conversations++;
-    if (c.status === 'open' || c.status === 'waiting') v.open++;
+    v.conversations += s.n;
+    v.open += s.open;
   }
   return stats;
 }
@@ -276,11 +277,10 @@ export async function getCompany(req: AuthenticatedRequest, res: Response) {
   try {
     const company = await companiesRepo.get(req.params.id);
     if (!company) return res.status(404).json({ error: 'Company not found' });
-    const people = (await RepositoryFactory.getCustomerRepository().findAll()).filter(c => c.companyId === company.id);
-    const ids = new Set(people.map(p => p.id));
-    const conversations = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => ids.has(c.customer.id) && !c.mergedInto)
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const people = await RepositoryFactory.getCustomerRepository().findByCompany(company.id);
+    const conversations = people.length
+      ? await RepositoryFactory.getConversationRepository().query({ customerIds: people.map(p => p.id), notMerged: true }, { sort: 'updated' })
+      : [];
     return res.json({
       ...company,
       people: people.map(p => ({ id: p.id, name: p.name, email: p.email, externalId: p.externalId, lastSeen: p.session?.lastSeen })),
@@ -315,7 +315,7 @@ export async function deleteCompany(req: AuthenticatedRequest, res: Response) {
     if (!company) return res.status(404).json({ error: 'Company not found' });
     const custRepo = RepositoryFactory.getCustomerRepository();
     let unlinked = 0;
-    for (const c of (await custRepo.findAll()).filter(c => c.companyId === company.id)) {
+    for (const c of await custRepo.findByCompany(company.id)) {
       await custRepo.update(c.id, { companyId: undefined });
       unlinked++;
     }

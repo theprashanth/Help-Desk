@@ -22,7 +22,7 @@ export async function saveTicketTypes(req: AuthenticatedRequest, res: Response) 
     // Types with tickets can be archived but not deleted, so those tickets keep their fields
     const removed = before.filter(b => !types.some(t => t.id === b.id));
     if (removed.length) {
-      const used = new Set((await RepositoryFactory.getConversationRepository().findAll()).map(c => c.ticketTypeId).filter(Boolean));
+      const used = new Set(await RepositoryFactory.getConversationRepository().usedTicketTypeIds());
       const inUse = removed.find(r => used.has(r.id));
       if (inUse) return res.status(400).json({ error: `“${inUse.name}” has tickets, so it can be archived but not deleted` });
     }

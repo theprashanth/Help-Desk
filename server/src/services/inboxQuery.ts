@@ -32,6 +32,16 @@ export interface InboxQuery {
   aiState?: string;
   ids?: string[];
   customerId?: string;
+  customerIds?: string[];
+  /** Merged into one of these conversations. */
+  mergedIntoIds?: string[];
+  /** Any of these words (any case) in the ticket number, id, title, description or tags (Search). */
+  textAny?: string[];
+  /** Started at or after / at or before (ISO). */
+  createdSince?: string;
+  createdUntil?: string;
+  /** Rated (CSAT) at or after (ISO). */
+  ratedSince?: string;
   linkedIssueId?: string;
   /** Ticket number, title, last message or the customer's name / email / phone / tags. */
   search?: string;
@@ -81,6 +91,12 @@ export function matchesInbox(c: Conversation, q: InboxQuery, now: number = Date.
   if (q.aiState && c.aiAgent?.state !== q.aiState) return false;
   if (q.ids && !q.ids.includes(c.id)) return false;
   if (q.customerId && c.customer?.id !== q.customerId) return false;
+  if (q.customerIds && !q.customerIds.includes(c.customer?.id)) return false;
+  if (q.textAny && !q.textAny.some(t => [c.ticketNumber, c.id, c.title, c.description, ...(c.tags || [])].some(v => typeof v === 'string' && v.toLowerCase().includes(t.toLowerCase())))) return false;
+  if (q.mergedIntoIds && !(c.mergedInto && q.mergedIntoIds.includes((c.mergedInto as any).id))) return false;
+  if (q.createdSince && !(Date.parse(c.createdAt) >= Date.parse(q.createdSince))) return false;
+  if (q.createdUntil && !(Date.parse(c.createdAt) <= Date.parse(q.createdUntil))) return false;
+  if (q.ratedSince && !(c.rating?.at && c.rating.at >= q.ratedSince)) return false;
   if (q.linkedIssueId && c.linkedIssueId !== q.linkedIssueId) return false;
   if (q.hasSla && !c.sla) return false;
   if (q.snoozeEndedBy && !(c.snoozedUntil && c.snoozedUntil <= q.snoozeEndedBy)) return false;
@@ -157,6 +173,12 @@ export function mongoMatch(q: InboxQuery, now: Date, customerIds: { tag: string[
   if (q.aiState) and.push({ 'aiAgent.state': q.aiState });
   if (q.ids) and.push({ _id: { $in: q.ids } });
   if (q.customerId) and.push({ customerId: q.customerId });
+  if (q.customerIds) and.push({ customerId: { $in: q.customerIds } });
+  if (q.textAny?.length) and.push({ $or: q.textAny.flatMap(t => { const re = new RegExp(escapeRegex(t), 'i'); return [{ ticketNumber: re }, { _id: re }, { title: re }, { description: re }, { tags: re }]; }) });
+  if (q.mergedIntoIds) and.push({ 'mergedInto.id': { $in: q.mergedIntoIds } });
+  if (q.createdSince) and.push({ createdAt: { $gte: new Date(q.createdSince) } });
+  if (q.createdUntil) and.push({ createdAt: { $lte: new Date(q.createdUntil) } });
+  if (q.ratedSince) and.push({ 'rating.at': { $gte: q.ratedSince } });
   if (q.linkedIssueId) and.push({ linkedIssueId: q.linkedIssueId });
   if (q.hasSla) and.push({ sla: { $exists: true, $ne: null } });
   if (q.snoozeEndedBy) and.push({ snoozedUntil: { $ne: null, $lte: new Date(q.snoozeEndedBy) } });
