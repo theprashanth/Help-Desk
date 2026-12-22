@@ -16,6 +16,8 @@ import {
 import { getActiveWorkspaceId } from '../context/tenant.context';
 import { nextTicketNumber, migrateLegacyText, hasLegacyTicketText } from '../services/ticketNumbers';
 import { generateAppId } from '../services/appId';
+import { InboxPage, InboxQuery, isSpoken, lastMessageFields, matchesInbox, pageOf } from '../services/inboxQuery';
+import type { CountFields } from './interfaces';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 
@@ -434,11 +436,11 @@ export class JsonConversationRepository implements IConversationRepository {
     const rawConvs = await readJson<any[]>(this.file, []);
     const workspaceId = getActiveWorkspaceId();
     const filteredRaw = rawConvs.filter(c => c.workspaceId === workspaceId);
-    const customers = await readJson<Customer[]>('customers.json', []);
+    const customers = new Map((await readJson<Customer[]>('customers.json', [])).filter(c => c.workspaceId === workspaceId).map(c => [c.id, c]));
     
     const list: Conversation[] = [];
     for (const raw of filteredRaw) {
-      const customer = customers.find(c => c.id === raw.customerId && c.workspaceId === workspaceId) || {
+      const customer = customers.get(raw.customerId) || {
         id: raw.customerId,
         workspaceId,
         name: 'Unknown User',
@@ -489,6 +491,9 @@ export class JsonConversationRepository implements IConversationRepository {
         participantThreadIds: raw.participantThreadIds?.length ? raw.participantThreadIds : undefined,
         publicNotice: raw.publicNotice || undefined,
         aiAgent: raw.aiAgent || undefined,
+        lastMessageAt: raw.lastMessageAt || undefined,
+        lastMessageFrom: raw.lastMessageFrom || undefined,
+        lastMessageBy: raw.lastMessageBy || undefined,
         createdAt: raw.createdAt,
         updatedAt: raw.updatedAt
       });
@@ -509,66 +514,47 @@ export class JsonConversationRepository implements IConversationRepository {
     });
   }
 
-  async findFiltered(filters: {
-    status?: string[];
-    priority?: string[];
-    assignedAgentId?: string | null;
-    category?: string[];
-    search?: string;
-    unread?: boolean;
-    tag?: string;
-    kind?: string[];
-    createdByAgentId?: string;
-    bot?: 'handled' | 'active' | 'resolved';
-  }): Promise<Conversation[]> {
-    let list = await this.findAll();
-    if (filters.bot) {
-      const states = filters.bot === 'active' ? ['menu', 'confirm'] : filters.bot === 'resolved' ? ['done'] : ['menu', 'confirm', 'done'];
-      list = list.filter(c => !!c.bot && states.includes(c.bot.state));
-    }
+  async query(q: InboxQuery, page: InboxPage = {}): Promise<Conversation[]> {
+    const now = Date.now();
+    return pageOf((await this.findAll()).filter(c => matchesInbox(c, q, now)), page, now);
+  }
 
-    if (filters.kind && filters.kind.length > 0) {
-      list = list.filter(c => filters.kind!.includes(c.kind || 'conversation'));
-    }
-    if (filters.createdByAgentId) {
-      list = list.filter(c => c.createdByAgentId === filters.createdByAgentId);
-    }
+  async count(q: InboxQuery): Promise<number> {
+    const now = Date.now();
+    return (await this.findAll()).filter(c => matchesInbox(c, q, now)).length;
+  }
 
-    if (filters.status && filters.status.length > 0) {
-      list = list.filter(c => filters.status!.includes(c.status));
-    }
-    if (filters.priority && filters.priority.length > 0) {
-      list = list.filter(c => filters.priority!.includes(c.priority));
-    }
-    if (filters.category && filters.category.length > 0) {
-      list = list.filter(c => filters.category!.includes(c.category));
-    }
-    if (filters.assignedAgentId !== undefined) {
-      if (filters.assignedAgentId === null || filters.assignedAgentId === 'unassigned') {
-        list = list.filter(c => !c.assignedAgentId);
-      } else {
-        list = list.filter(c => c.assignedAgentId === filters.assignedAgentId);
+  async countFields(q: InboxQuery): Promise<CountFields[]> {
+    return this.query(q);
+  }
+
+  async findByEmailThread(messageIds: string[]): Promise<Conversation[]> {
+    const ids = new Set(messageIds.filter(Boolean));
+    if (!ids.size) return [];
+    return (await this.findAll()).filter(c => [...(c.email?.threadIds || []), ...(c.participantThreadIds || [])].some(id => ids.has(id)));
+  }
+
+  async countLinkedToIssues(issueIds: string[]): Promise<Record<string, number>> {
+    const want = new Set(issueIds), out: Record<string, number> = {};
+    for (const c of await this.findAll()) if (c.linkedIssueId && want.has(c.linkedIssueId) && !c.mergedInto) out[c.linkedIssueId] = (out[c.linkedIssueId] || 0) + 1;
+    return out;
+  }
+
+  async backfillLastMessages(): Promise<number> {
+    return transaction(async () => {
+      const convs = await readJson<any[]>(this.file, []);
+      const todo = convs.filter(c => !('lastMessageAt' in c));
+      if (!todo.length) return 0;
+      const latest = new Map<string, Message>();
+      for (const m of await readJson<Message[]>('messages.json', [])) {
+        if (!isSpoken(m)) continue;
+        const cur = latest.get(m.conversationId);
+        if (!cur || m.createdAt >= cur.createdAt) latest.set(m.conversationId, m);
       }
-    }
-    if (filters.unread) {
-      list = list.filter(c => c.unreadCountAgent > 0);
-    }
-    if (filters.tag) {
-      list = list.filter(c => c.customer?.tags?.includes(filters.tag!));
-    }
-    if (filters.search) {
-      const s = filters.search.toLowerCase();
-      list = list.filter(c => 
-        c.ticketNumber.toLowerCase().includes(s) ||
-        (c.title && c.title.toLowerCase().includes(s)) ||
-        (c.lastMessageSnippet && c.lastMessageSnippet.toLowerCase().includes(s)) ||
-        c.customer.name.toLowerCase().includes(s) ||
-        (c.customer.email && c.customer.email.toLowerCase().includes(s)) ||
-        (c.customer.phone && c.customer.phone.toLowerCase().includes(s))
-      );
-    }
-
-    return list;
+      for (const c of todo) Object.assign(c, lastMessageFields(latest.get(c.id) || null));
+      await writeJson(this.file, convs);
+      return todo.length;
+    });
   }
 }
 
@@ -627,8 +613,10 @@ export class JsonMessageRepository implements IMessageRepository {
       if (idx !== -1 && msg.sender.type !== 'system' && msg.metadata?.type !== 'auto_reply') {
         conversations[idx].lastMessageSnippet = snippet;
         conversations[idx].updatedAt = new Date().toISOString();
-        await writeJson('conversations.json', conversations);
       }
+      // Someone said something: the list's order and its "who wrote last" follow it
+      if (idx !== -1 && isSpoken(newMsg)) Object.assign(conversations[idx], lastMessageFields(newMsg));
+      if (idx !== -1) await writeJson('conversations.json', conversations);
 
       return newMsg;
     });
@@ -651,9 +639,20 @@ export class JsonMessageRepository implements IMessageRepository {
     return transaction(async () => {
       const messages = await readJson<Message[]>(this.file, []);
       const workspaceId = getActiveWorkspaceId();
+      const gone = messages.find(m => m.id === id && m.workspaceId === workspaceId);
       const filtered = messages.filter(m => !(m.id === id && m.workspaceId === workspaceId));
-      if (messages.length === filtered.length) return false;
+      if (!gone) return false;
       await writeJson(this.file, filtered);
+      // A spoken message went: "who wrote last" from what's left
+      if (isSpoken(gone)) {
+        const conversations = await readJson<any[]>('conversations.json', []);
+        const conv = conversations.find(c => c.id === gone.conversationId && c.workspaceId === workspaceId);
+        if (conv) {
+          const left = filtered.filter(m => m.conversationId === gone.conversationId && m.workspaceId === workspaceId && isSpoken(m)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          Object.assign(conv, lastMessageFields(left[left.length - 1] || null));
+          await writeJson('conversations.json', conversations);
+        }
+      }
       return true;
     });
   }
@@ -729,6 +728,19 @@ export class JsonMessageRepository implements IMessageRepository {
     const workspaceId = getActiveWorkspaceId();
     return messages.filter(m => m.conversationId === conversationId && m.workspaceId === workspaceId).length;
   }
+  async findByConversationIds(conversationIds: string[]): Promise<Message[]> {
+    const ids = new Set(conversationIds);
+    return (await this.findAll()).filter(m => ids.has(m.conversationId));
+  }
+
+  async findMentions(agentId: string): Promise<Message[]> {
+    return (await this.findAll()).filter(m => m.isInternalNote && Array.isArray(m.metadata?.mentions) && m.metadata!.mentions.includes(agentId));
+  }
+
+  async findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]> {
+    return (await this.findAll()).filter(m => m.sender.type === 'agent' && !m.isInternalNote && m.createdAt >= fromIso && m.createdAt <= toIso);
+  }
+
 }
 
 // JSON Saved Reply Repository

@@ -27,8 +27,7 @@ export function isOpenChat(c: Conversation): boolean {
 export async function chatToContinue(ws: Workspace | null | undefined, customerId: string | undefined): Promise<Conversation | null> {
   const limit = openChatLimit(ws);
   if (!limit || !customerId) return null;
-  const open = (await RepositoryFactory.getConversationRepository().findAll())
-    .filter(c => c.customer.id === customerId && isOpenChat(c))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const open = (await RepositoryFactory.getConversationRepository().query({ customerId, rawStatus: ['open', 'waiting'], notMerged: true }, { sort: 'updated' }))
+    .filter(isOpenChat);
   return open.length >= limit ? open[0] : null;
 }

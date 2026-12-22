@@ -210,8 +210,8 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     if (!given.length) {
       const { isUntouchedFlow } = await import('../services/conversationView');
       const dayAgo = Date.now() - 24 * 3600_000;
-      const earlier = (await convRepo.findAll())
-        .filter(c => c.customer.id === customerId && isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo)
+      const earlier = (await convRepo.query({ customerId }))
+        .filter(c => isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       // Only one that opens with today's greeting (not an older text, e.g. before the greeting was changed)
       const opens = earlier && (await RepositoryFactory.getMessageRepository().findByConversationId(earlier.id))

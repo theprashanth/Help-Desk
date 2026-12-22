@@ -132,13 +132,14 @@ export async function checkSlas(): Promise<void> {
   for (const ws of workspaces) {
     await tenantStorage.run(ws.id, async () => {
       const policy = slaPolicyOf(ws);
-      const convs = (await RepositoryFactory.getConversationRepository().findAll())
-        .filter(c => c.sla || (policy.enabled && c.status === 'open' && !c.mergedInto));
+      // Only chats with a clock running, or open ones that may need one, and only their messages
+      const repo = RepositoryFactory.getConversationRepository();
+      const found = new Map((await repo.query({ hasSla: true })).map(c => [c.id, c]));
+      if (policy.enabled) for (const c of await repo.query({ rawStatus: ['open'], notMerged: true })) found.set(c.id, c);
+      const convs = [...found.values()];
       if (!convs.length) return;
-      const ids = new Set(convs.map(c => c.id));
       const byConv = new Map<string, Message[]>();
-      for (const m of await RepositoryFactory.getMessageRepository().findAll()) {
-        if (!ids.has(m.conversationId)) continue;
+      for (const m of await RepositoryFactory.getMessageRepository().findByConversationIds(convs.map(c => c.id))) {
         if (!byConv.has(m.conversationId)) byConv.set(m.conversationId, []);
         byConv.get(m.conversationId)!.push(m);
       }

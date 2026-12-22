@@ -123,6 +123,20 @@ async function startServer() {
     }
   }
 
+  // Messages: the indexes the inbox needs (created if missing; others are left alone)
+  if (isMongoConnected) {
+    try { const { MessageModel } = await import('./models/schemas'); await MessageModel.createIndexes(); }
+    catch (err: any) { console.warn(`[Database] Message indexes skipped: ${err.message}`); }
+  }
+
+  // Store "who wrote last" on conversations from before it was kept (once; later runs find none)
+  try {
+    const n = await RepositoryFactory.getConversationRepository().backfillLastMessages();
+    if (n) console.log(`[Migration] Stored the latest message time on ${n} conversations`);
+  } catch (err: any) {
+    console.warn(`[Migration] Latest message backfill skipped: ${err.message}`);
+  }
+
   // Rename legacy TICKET-xxxx ids to the #number style (no-op once done)
   try {
     if (isMongoConnected) await migrateMongoTicketNumbers();

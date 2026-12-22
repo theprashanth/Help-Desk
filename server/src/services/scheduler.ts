@@ -19,7 +19,7 @@ async function wakeSnoozed() {
   for (const ws of workspaces) {
     await tenantStorage.run(ws.id, async () => {
       const repo = RepositoryFactory.getConversationRepository();
-      const due = (await repo.findAll()).filter(c => c.snoozedUntil && c.snoozedUntil <= now);
+      const due = await repo.query({ snoozeEndedBy: now });
       for (const before of due) {
         const after = await repo.update(before.id, { snoozedUntil: null });
         if (!after) continue;

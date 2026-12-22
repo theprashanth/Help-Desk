@@ -234,8 +234,7 @@ export async function handleInbound(mail: InboundMail): Promise<{ conversationId
   const custRepo = RepositoryFactory.getCustomerRepository();
 
   // Duplicate delivery (IMAP + webhook, retries): ignore a Message-ID we've already filed
-  const all = await convRepo.findAll();
-  if (mail.messageId && all.some(c => c.email?.threadIds.includes(mail.messageId!) || c.participantThreadIds?.includes(mail.messageId!))) return null;
+  if (mail.messageId && (await convRepo.findByEmailThread([mail.messageId])).length) return null;
 
   // 1) Thread by headers, 2) by "[#41153]" in the subject; only for that conversation's customer
   const ids = new Set([mail.inReplyTo, ...(mail.references || [])].filter(Boolean) as string[]);
@@ -243,8 +242,9 @@ export async function handleInbound(mail: InboundMail): Promise<{ conversationId
   const sameCustomer = (c: Conversation) => (c.email?.address || c.customer.email || '').toLowerCase() === mail.from.address;
   const isParticipant = (c: Conversation) => !!c.participants?.includes(mail.from.address);
   const threadOf = (c: Conversation) => [...(c.email?.threadIds || []), ...(c.participantThreadIds || [])];
-  let conv = all.find(c => !c.mergedInto && threadOf(c).some(id => ids.has(id)) && (sameCustomer(c) || isParticipant(c)))
-    || (tag ? all.find(c => !c.mergedInto && c.ticketNumber === `#${tag}` && (sameCustomer(c) || isParticipant(c))) : undefined);
+  const tagged = tag ? await convRepo.findByTicketNumber(`#${tag}`) : null;
+  let conv = (await convRepo.findByEmailThread([...ids])).find(c => !c.mergedInto && threadOf(c).some(id => ids.has(id)) && (sameCustomer(c) || isParticipant(c)))
+    || (tagged && !tagged.mergedInto && (sameCustomer(tagged) || isParticipant(tagged)) ? tagged : undefined);
 
   // A participant (someone CC'd on the conversation) answered
   if (conv && !sameCustomer(conv) && isParticipant(conv)) {
@@ -412,7 +412,7 @@ async function sendMissedReplyAlerts(ws: Workspace): Promise<void> {
   const now = Date.now();
   const since = new Date(Math.max(now - ALERT_LOOKBACK_MS, e.enabledAt ? Date.parse(e.enabledAt) : 0)).toISOString();
   const due = new Date(now - delay).toISOString();
-  const msgs = (await RepositoryFactory.getMessageRepository().findAll()).filter(m =>
+  const msgs = (await RepositoryFactory.getMessageRepository().findTeamRepliesBetween(since, due)).filter(m =>
     m.sender.type === 'agent' && m.sender.id !== 'bot' && !m.isInternalNote && !m.seen
     && !m.metadata?.type && !m.metadata?.emailAlertAt && !m.metadata?.email
     && m.createdAt >= since && m.createdAt <= due);

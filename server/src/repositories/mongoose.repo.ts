@@ -16,6 +16,9 @@ import {
 } from '../models/schemas';
 import { nextTicketNumber, migrateLegacyText, hasLegacyTicketText } from '../services/ticketNumbers';
 import { generateAppId } from '../services/appId';
+import { getActiveWorkspaceId } from '../context/tenant.context';
+import { escapeRegex, InboxPage, InboxQuery, isSpoken, lastMessageFields, mongoMatch, mongoSortStages, NOT_SPOKEN } from '../services/inboxQuery';
+import type { CountFields } from './interfaces';
 
 /** One-time rename of legacy "TICKET-1130" ids to "#41130" in MongoDB (see migrateJsonTicketNumbers). */
 export async function migrateMongoTicketNumbers(): Promise<number> {
@@ -364,8 +367,18 @@ export class MongooseCustomerRepository implements ICustomerRepository {
 
 // Mongoose Conversation Repository
 export class MongooseConversationRepository implements IConversationRepository {
+  /** Many at once: their customers in one query. */
+  private async buildMany(docs: any[]): Promise<Conversation[]> {
+    const ids = Array.from(new Set(docs.map(d => d.customerId)));
+    const customers = new Map((await CustomerModel.find({ id: { $in: ids } }).lean()).map((c: any) => [c.id, c]));
+    return docs.map(d => this.toConversation(d, customers.get(d.customerId) || null));
+  }
+
   private async buildConversationObject(doc: any): Promise<Conversation> {
-    const customerDoc = await CustomerModel.findOne({ id: doc.customerId });
+    return this.toConversation(doc, await CustomerModel.findOne({ id: doc.customerId }));
+  }
+
+  private toConversation(doc: any, customerDoc: any): Conversation {
     const customer = customerDoc 
       ? mapCustomer(customerDoc) 
       : { id: doc.customerId, name: 'Unknown User', session: {}, tags: [], notes: [] };
@@ -411,6 +424,9 @@ export class MongooseConversationRepository implements IConversationRepository {
       brandId: doc.brandId || undefined,
       ticketFields: doc.ticketFields || undefined,
       aiAgent: doc.aiAgent || undefined,
+      lastMessageAt: doc.lastMessageAt ? new Date(doc.lastMessageAt).toISOString() : undefined,
+      lastMessageFrom: doc.lastMessageFrom || undefined,
+      lastMessageBy: doc.lastMessageBy || undefined,
       createdAt: doc.createdAt?.toISOString(),
       updatedAt: doc.updatedAt?.toISOString(),
     };
@@ -491,102 +507,80 @@ export class MongooseConversationRepository implements IConversationRepository {
   }
 
   async findAll(): Promise<Conversation[]> {
-    const docs = await ConversationModel.find().sort({ updatedAt: -1 });
-    const list = [];
-    for (const d of docs) {
-      list.push(await this.buildConversationObject(d));
-    }
-    return list;
+    return this.buildMany(await ConversationModel.find().sort({ updatedAt: -1 }).lean());
   }
 
-  async findFiltered(filters: {
-    status?: string[];
-    priority?: string[];
-    assignedAgentId?: string | null;
-    category?: string[];
-    search?: string;
-    unread?: boolean;
-    tag?: string;
-    kind?: string[];
-    createdByAgentId?: string;
-    bot?: 'handled' | 'active' | 'resolved';
-  }): Promise<Conversation[]> {
-    const query: any = {};
-    if (filters.bot) {
-      query['bot.state'] = { $in: filters.bot === 'active' ? ['menu', 'confirm'] : filters.bot === 'resolved' ? ['done'] : ['menu', 'confirm', 'done'] };
+  /** The parts of a query that live on customers: which customers have the tag / match the search. */
+  private async matchFor(q: InboxQuery): Promise<Record<string, any>> {
+    let tag: string[] | null = null, search: string[] | null = null;
+    if (q.tag) tag = (await CustomerModel.find({ tags: q.tag }, { id: 1 }).lean()).map((c: any) => c.id);
+    if (q.search) {
+      const re = new RegExp(escapeRegex(q.search), 'i');
+      search = (await CustomerModel.find({ $or: [{ name: re }, { email: re }, { phone: re }, { tags: re }] }, { id: 1 }).limit(5000).lean()).map((c: any) => c.id);
     }
+    return mongoMatch(q, new Date(), { tag, search });
+  }
 
-    if (filters.kind && filters.kind.length > 0) {
-      // legacy documents have no kind => treat as 'conversation'
-      query.kind = filters.kind.includes('conversation')
-        ? { $in: [...filters.kind, null] }
-        : { $in: filters.kind };
-    }
-    if (filters.createdByAgentId) {
-      query.createdByAgentId = filters.createdByAgentId;
-    }
-    
-    if (filters.status && filters.status.length > 0) {
-      query.status = { $in: filters.status };
-    }
-    if (filters.priority && filters.priority.length > 0) {
-      query.priority = { $in: filters.priority };
-    }
-    if (filters.category && filters.category.length > 0) {
-      query.category = { $in: filters.category };
-    }
-    if (filters.assignedAgentId !== undefined) {
-      if (filters.assignedAgentId === null || filters.assignedAgentId === 'unassigned') {
-        query.assignedAgentId = { $exists: false };
-      } else {
-        query.assignedAgentId = filters.assignedAgentId;
-      }
-    }
-    if (filters.unread) {
-      query.unreadCountAgent = { $gt: 0 };
-    }
+  async query(q: InboxQuery, page: InboxPage = {}): Promise<Conversation[]> {
+    // aggregate() isn't scoped to the workspace by the tenant plugin: say it here
+    const pipeline: any[] = [{ $match: { workspaceId: getActiveWorkspaceId(), ...(await this.matchFor(q)) } }, ...mongoSortStages(page, new Date())];
+    if (page.offset) pipeline.push({ $skip: page.offset });
+    if (page.limit) pipeline.push({ $limit: page.limit });
+    pipeline.push({ $project: { __sort: 0 } });
+    return this.buildMany(await ConversationModel.aggregate(pipeline));
+  }
 
-    // Filter by customer tags if tag specified
-    if (filters.tag) {
-      const customers = await CustomerModel.find({ tags: filters.tag });
-      const customerIds = customers.map(c => c.id);
-      query.customerId = { $in: customerIds };
-    }
+  async count(q: InboxQuery): Promise<number> {
+    return ConversationModel.countDocuments(await this.matchFor(q));
+  }
 
-    // Search query
-    if (filters.search) {
-      const searchRegex = new RegExp(filters.search, 'i');
-      
-      // Find matching customers first
-      const customers = await CustomerModel.find({
-        $or: [
-          { name: searchRegex },
-          { email: searchRegex },
-          { phone: searchRegex },
-          { tags: searchRegex }
-        ]
-      });
-      const customerIds = customers.map(c => c.id);
+  async countFields(q: InboxQuery): Promise<CountFields[]> {
+    const docs = await ConversationModel.find(await this.matchFor(q), {
+      status: 1, snoozedUntil: 1, reopenedAt: 1, assignedAgentId: 1, teamId: 1, brandId: 1, kind: 1, createdByAgentId: 1, unreadCountAgent: 1, 'bot.state': 1, 'aiAgent.state': 1,
+    }).lean();
+    return docs.map((d: any) => ({
+      id: String(d._id), status: d.status, snoozedUntil: d.snoozedUntil ? new Date(d.snoozedUntil).toISOString() : null, reopenedAt: d.reopenedAt ? new Date(d.reopenedAt).toISOString() : null,
+      assignedAgentId: d.assignedAgentId || undefined, teamId: d.teamId || undefined, brandId: d.brandId || undefined, kind: d.kind || 'conversation',
+      createdByAgentId: d.createdByAgentId || undefined, unreadCountAgent: d.unreadCountAgent || 0, bot: d.bot || undefined, aiAgent: d.aiAgent || undefined,
+    }) as CountFields);
+  }
 
-      // We search conversations matching ticketNumber, matching customer IDs, or matching message snippet
-      query.$or = [
-        { ticketNumber: searchRegex },
-        { title: searchRegex },
-        { lastMessageSnippet: searchRegex },
-        { customerId: { $in: customerIds } }
-      ];
-    }
+  async findByEmailThread(messageIds: string[]): Promise<Conversation[]> {
+    const ids = messageIds.filter(Boolean);
+    if (!ids.length) return [];
+    return this.buildMany(await ConversationModel.find({ $or: [{ 'email.threadIds': { $in: ids } }, { participantThreadIds: { $in: ids } }] }).lean());
+  }
 
-    const docs = await ConversationModel.find(query).sort({ updatedAt: -1 });
-    const list = [];
-    for (const d of docs) {
-      try {
-        list.push(await this.buildConversationObject(d));
-      } catch (err) {
-        // Skip orphaned conversations
-      }
+  async countLinkedToIssues(issueIds: string[]): Promise<Record<string, number>> {
+    if (!issueIds.length) return {};
+    const rows = await ConversationModel.aggregate([
+      { $match: { workspaceId: getActiveWorkspaceId(), linkedIssueId: { $in: issueIds }, $or: [{ mergedInto: { $exists: false } }, { mergedInto: null }] } },
+      { $group: { _id: '$linkedIssueId', n: { $sum: 1 } } },
+    ]);
+    return Object.fromEntries(rows.map((r: any) => [r._id, r.n]));
+  }
+
+  async backfillLastMessages(): Promise<number> {
+    // Every workspace (workspaceId: $exists keeps the tenant plugin from narrowing it to one)
+    const todo = await ConversationModel.find({ workspaceId: { $exists: true }, lastMessageAt: { $exists: false } }, { _id: 1 }).lean();
+    let done = 0;
+    for (let i = 0; i < todo.length; i += 500) {
+      const ids = todo.slice(i, i + 500).map((d: any) => String(d._id));
+      const latest = await MessageModel.aggregate([
+        { $match: { conversationId: { $in: ids }, isInternalNote: { $ne: true }, 'sender.type': { $in: ['customer', 'agent'] }, 'metadata.type': { $nin: [...NOT_SPOKEN] } } },
+        { $sort: { createdAt: -1 } },
+        { $group: { _id: '$conversationId', sender: { $first: '$sender' }, createdAt: { $first: '$createdAt' } } },
+      ]);
+      const byConv = new Map(latest.map((m: any) => [m._id, m]));
+      // No spoken message yet: null, so it isn't picked up again next time
+      await ConversationModel.bulkWrite(ids.map(id => {
+        const m: any = byConv.get(id);
+        const f = lastMessageFields(m ? { sender: m.sender, createdAt: new Date(m.createdAt).toISOString() } : null);
+        return { updateOne: { filter: { _id: id, workspaceId: { $exists: true } }, update: { $set: { ...f, lastMessageAt: f.lastMessageAt ? new Date(f.lastMessageAt) : null } }, timestamps: false } };
+      }) as any, { ordered: false });
+      done += ids.length;
     }
-    return list;
+    return done;
   }
 
   async delete(id: string): Promise<boolean> {
@@ -640,10 +634,14 @@ export class MongooseMessageRepository implements IMessageRepository {
       snippet = `[Note] ${snippet}`;
     }
     // Conversation events (system) don't change the preview
+    // Someone said something: the list's order and its "who wrote last" follow it
+    const spoken = isSpoken(msg) ? { ...lastMessageFields({ sender: msg.sender, createdAt: (doc as any).createdAt.toISOString() }), lastMessageAt: (doc as any).createdAt } : null;
     if (msg.sender.type !== 'system' && msg.metadata?.type !== 'auto_reply') {
       await ConversationModel.findByIdAndUpdate(msg.conversationId, {
-        $set: { lastMessageSnippet: snippet }
+        $set: { lastMessageSnippet: snippet, ...(spoken || {}) }
       });
+    } else if (spoken) {
+      await ConversationModel.findByIdAndUpdate(msg.conversationId, { $set: spoken }, { timestamps: false });
     }
 
     return mapMessage(doc);
@@ -656,7 +654,29 @@ export class MongooseMessageRepository implements IMessageRepository {
 
   async delete(id: string): Promise<boolean> {
     const res = await MessageModel.findByIdAndDelete(id);
+    if (res && isSpoken(mapMessage(res))) await this.refreshLastMessage(res.conversationId);
     return res !== null;
+  }
+
+  /** After a spoken message is deleted: the conversation's "who wrote last" from what's left. */
+  private async refreshLastMessage(conversationId: string) {
+    const latest = await MessageModel.findOne({ conversationId, isInternalNote: { $ne: true }, 'sender.type': { $in: ['customer', 'agent'] }, 'metadata.type': { $nin: [...NOT_SPOKEN] } }).sort({ createdAt: -1 });
+    const f = lastMessageFields(latest ? { sender: latest.sender as any, createdAt: (latest as any).createdAt.toISOString() } : null);
+    await ConversationModel.findByIdAndUpdate(conversationId, { $set: { ...f, lastMessageAt: f.lastMessageAt ? new Date(f.lastMessageAt) : null } }, { timestamps: false });
+  }
+
+  async findByConversationIds(conversationIds: string[]): Promise<Message[]> {
+    if (!conversationIds.length) return [];
+    return (await MessageModel.find({ conversationId: { $in: conversationIds } }).sort({ createdAt: 1 })).map(mapMessage);
+  }
+
+  async findMentions(agentId: string): Promise<Message[]> {
+    return (await MessageModel.find({ isInternalNote: true, 'metadata.mentions': agentId }).sort({ createdAt: 1 })).map(mapMessage);
+  }
+
+  async findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]> {
+    const docs = await MessageModel.find({ createdAt: { $gte: new Date(fromIso), $lte: new Date(toIso) }, 'sender.type': 'agent', isInternalNote: { $ne: true } }).sort({ createdAt: 1 });
+    return docs.map(mapMessage);
   }
 
   async searchByTerms(terms: string[], limit = 5000): Promise<Message[]> {

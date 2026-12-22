@@ -249,6 +249,9 @@ export interface IConversationDoc extends Document<string> {
   brandId?: string;
   ticketFields?: any;
   aiAgent?: any;
+  lastMessageAt?: Date | null;
+  lastMessageFrom?: string | null;
+  lastMessageBy?: any;
 }
 
 export const ConversationSchema = new Schema<IConversationDoc>({
@@ -293,10 +296,21 @@ export const ConversationSchema = new Schema<IConversationDoc>({
   ticketTypeId: { type: String },
   brandId: { type: String },
   ticketFields: { type: Schema.Types.Mixed },
-  aiAgent: { type: Schema.Types.Mixed }
+  aiAgent: { type: Schema.Types.Mixed },
+  // The latest spoken message (not notes or events): the inbox's "last activity" order and its ↩ avatar
+  lastMessageAt: { type: Date },
+  lastMessageFrom: { type: String },
+  lastMessageBy: { type: Schema.Types.Mixed }
 }, { timestamps: true });
 
 ConversationSchema.index({ workspaceId: 1, ticketNumber: 1 }, { unique: true });
+// The inbox's lists: each state, newest activity first
+ConversationSchema.index({ workspaceId: 1, status: 1, lastMessageAt: -1 });
+ConversationSchema.index({ workspaceId: 1, status: 1, updatedAt: -1 });
+ConversationSchema.index({ workspaceId: 1, snoozedUntil: 1 }, { partialFilterExpression: { snoozedUntil: { $type: 'date' } } });
+// Email threading by Message-ID
+ConversationSchema.index({ 'email.threadIds': 1 }, { sparse: true });
+ConversationSchema.index({ participantThreadIds: 1 }, { sparse: true });
 export const ConversationModel = mongoose.model<IConversationDoc>('Conversation', ConversationSchema);
 
 // Message Schema (incorporates internal notes and reactions)
@@ -357,6 +371,11 @@ export const MessageSchema = new Schema<IMessageDoc>({
   tags: { type: [String], default: [] },
   metadata: { type: Schema.Types.Mixed }
 }, { timestamps: true });
+
+// A conversation's messages in order; notes that @mention someone; replies in a time window (email alerts)
+MessageSchema.index({ conversationId: 1, createdAt: 1 });
+MessageSchema.index({ workspaceId: 1, 'metadata.mentions': 1 }, { partialFilterExpression: { isInternalNote: true } });
+MessageSchema.index({ workspaceId: 1, createdAt: 1 });
 
 export const MessageModel = mongoose.model<IMessageDoc>('Message', MessageSchema);
 

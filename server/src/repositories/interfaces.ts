@@ -1,4 +1,8 @@
 import { Agent, Customer, Conversation, Message, SavedReply, Tag, AgentSettings, Workspace } from '../../../shared/src/types';
+import type { InboxPage, InboxQuery } from '../services/inboxQuery';
+
+/** What the inbox counts look at, per conversation. */
+export type CountFields = Pick<Conversation, 'id' | 'status' | 'snoozedUntil' | 'reopenedAt' | 'assignedAgentId' | 'teamId' | 'brandId' | 'kind' | 'createdByAgentId' | 'unreadCountAgent' | 'bot' | 'aiAgent'>;
 
 export interface IWorkspaceRepository {
   findById(id: string): Promise<Workspace | null>;
@@ -40,18 +44,20 @@ export interface IConversationRepository {
   /** `touch: false` leaves updatedAt alone (bookkeeping that isn't conversation activity, e.g. SLA clocks). */
   update(id: string, updateData: Partial<Conversation>, opts?: { touch?: boolean }): Promise<Conversation | null>;
   findAll(): Promise<Conversation[]>;
-  findFiltered(filters: {
-    status?: string[];
-    priority?: string[];
-    assignedAgentId?: string | null;
-    category?: string[];
-    search?: string;
-    unread?: boolean;
-    tag?: string;
-    kind?: string[];
-    createdByAgentId?: string;
-    bot?: 'handled' | 'active' | 'resolved';   // chat-flow bot chats not handed to a person: all, still in the menus, or resolved by the bot
-  }): Promise<Conversation[]>;
+  /** The conversations a list asks for, filtered and sorted by the store (one page when `page.limit` is set). */
+  query(q: InboxQuery, page?: InboxPage): Promise<Conversation[]>;
+  count(q: InboxQuery): Promise<number>;
+  /**
+   * Just the fields counts need (no customer, no messages), for many conversations at once:
+   * the left menu's and the state menu's numbers.
+   */
+  countFields(q: InboxQuery): Promise<CountFields[]>;
+  /** Conversations in an email thread: any of these Message-IDs, in the customer's or a participant's thread. */
+  findByEmailThread(messageIds: string[]): Promise<Conversation[]>;
+  /** How many conversations are linked to each of these issues. */
+  countLinkedToIssues(issueIds: string[]): Promise<Record<string, number>>;
+  /** Once, at start-up: fill in "who wrote last" for conversations from before it was stored. Returns how many. */
+  backfillLastMessages(): Promise<number>;
   delete(id: string): Promise<boolean>;
 }
 
@@ -68,6 +74,12 @@ export interface IMessageRepository {
   searchByTerms(terms: string[], limit?: number): Promise<Message[]>;
   markConversationSeen(conversationId: string, role: 'customer' | 'agent'): Promise<void>;
   countMessages(conversationId: string): Promise<number>;
+  /** Every message of these conversations, oldest first. */
+  findByConversationIds(conversationIds: string[]): Promise<Message[]>;
+  /** Internal notes that @mention this teammate. */
+  findMentions(agentId: string): Promise<Message[]>;
+  /** Teammates' public replies sent in this window (email alerts for unread replies), oldest first. */
+  findTeamRepliesBetween(fromIso: string, toIso: string): Promise<Message[]>;
 }
 
 export interface ISavedReplyRepository {

@@ -100,7 +100,7 @@ export async function adoptGuest(guestId: unknown, into: Customer): Promise<numb
   const { SocketService } = await import('./socket');
   const { recordEvent } = await import('./events');
   let moved = 0;
-  for (const c of (await convRepo.findAll()).filter(c => c.customer.id === guest.id)) {
+  for (const c of await convRepo.query({ customerId: guest.id })) {
     const after = await convRepo.update(c.id, { customer: into }, { touch: false });
     if (after) {
       moved++;

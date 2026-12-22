@@ -21,62 +21,66 @@ import { inBackground, translateCustomerMessage, triageConversation, draftIssueU
 import { sendAgentReply } from './messages';
 import { AiError } from '../services/ai';
 
-/** Where a conversation sits in the inbox: reopened ones are Open whatever their state. */
-const inboxStatus = (c: { status: string; reopenedAt?: string | null }) =>
-  c.reopenedAt && (c.status === 'resolved' || c.status === 'closed') ? 'open' : c.status;
+import { InboxQuery, InboxSort, inboxStatus } from '../services/inboxQuery';
 
+const SORTS: InboxSort[] = ['last_activity', 'date_started', 'priority', 'snoozed_until', 'sla_due'];
+
+/** The list query a request asks for (GET /tickets and /tickets/state-counts share it). */
+export async function inboxQueryOf(req: AuthenticatedRequest, opts: { withStatus: boolean }): Promise<InboxQuery | null> {
+  const q = req.query;
+  const list = (v: unknown) => (v ? String(v).split(',').filter(Boolean) : undefined);
+  const createdBy = q.createdBy as string | undefined;
+  const out: InboxQuery = {
+    priority: list(q.priority),
+    category: list(q.category),
+    assignedAgentId: q.assignedAgentId !== undefined ? String(q.assignedAgentId) : undefined,
+    search: q.search ? String(q.search) : undefined,
+    unread: q.unread === 'true',
+    tag: q.tag ? String(q.tag) : undefined,
+    kind: list(q.kind),
+    createdByAgentId: createdBy === 'me' ? req.user?.id : createdBy,
+    bot: ['handled', 'active', 'resolved'].includes(q.bot as string) ? q.bot as InboxQuery['bot'] : undefined,
+    teamId: typeof q.team === 'string' && q.team ? q.team : undefined,
+    brand: typeof q.brand === 'string' && q.brand ? q.brand : undefined,
+    // Settings › AI Agent: its view lists every chat it answered; elsewhere, chats it's still answering are hidden
+    ai: q.ai === 'all' ? 'all' : q.ai === 'active' ? 'active' : 'notActive',
+  };
+  if (opts.withStatus) {
+    out.status = list(q.status);
+    if (q.snoozed === 'only' || q.snoozed === 'exclude') out.snoozed = q.snoozed;
+  }
+  // Mentions view: conversations with a note that mentions you
+  if (q.mentions === 'me') {
+    if (!req.user) return null;
+    out.ids = Array.from(await mentionedConversationIds(req.user.id));
+  }
+  return out;
+}
+
+/**
+ * GET /api/tickets — the inbox list. With ?limit=N it's one page, sorted by the server:
+ * { items, nextCursor } (?cursor= from the last page, ?sort=, ?desc=false). Without limit, every match
+ * as a plain array (older phone apps).
+ */
 export async function getTickets(req: AuthenticatedRequest, res: Response) {
   try {
-    const wanted = req.query.status ? (req.query.status as string).split(',') : undefined;
-    // Reopened conversations belong to Open even though their state is Resolved/Closed
-    const status = wanted && wanted.includes('open') ? Array.from(new Set([...wanted, 'resolved', 'closed'])) : wanted;
-    const priority = req.query.priority ? (req.query.priority as string).split(',') : undefined;
-    const category = req.query.category ? (req.query.category as string).split(',') : undefined;
-    const assignedAgentId = req.query.assignedAgentId !== undefined ? (req.query.assignedAgentId as string) : undefined;
-    const search = req.query.search as string;
-    const unread = req.query.unread === 'true';
-    const tag = req.query.tag as string;
-    const kind = req.query.kind ? (req.query.kind as string).split(',') : undefined;
-    const createdBy = req.query.createdBy as string | undefined;
-    const createdByAgentId = createdBy === 'me' ? req.user?.id : createdBy;
-
+    const query = await inboxQueryOf(req, { withStatus: true });
+    if (!query) return res.json(req.query.limit ? { items: [], nextCursor: null } : []);
+    const limit = req.query.limit ? Math.min(200, Math.max(1, parseInt(String(req.query.limit), 10) || 50)) : 0;
+    const offset = limit ? Math.max(0, parseInt(String(req.query.cursor || '0'), 10) || 0) : 0;
+    const sort = SORTS.includes(req.query.sort as InboxSort) ? req.query.sort as InboxSort : 'last_activity';
     const convRepo = RepositoryFactory.getConversationRepository();
-    let list = await convRepo.findFiltered({
-      status,
-      priority,
-      assignedAgentId,
-      category,
-      search,
-      unread,
-      tag,
-      kind,
-      createdByAgentId,
-      bot: ['handled', 'active', 'resolved'].includes(req.query.bot as string) ? req.query.bot as 'handled' | 'active' | 'resolved' : undefined,
-    });
-    if (wanted) list = list.filter(c => wanted.includes(inboxStatus(c)));
-    // Team inbox view
-    if (typeof req.query.team === 'string' && req.query.team) list = list.filter(c => c.teamId === req.query.team);
-    // Settings › Brands: ?brand=<id>, or ?brand=default for conversations without one
-    if (typeof req.query.brand === 'string' && req.query.brand) list = list.filter(c => (req.query.brand === 'default' ? !c.brandId : c.brandId === req.query.brand));
-    // Mentions view: conversations with a note that mentions you
-    if (req.query.mentions === 'me' && req.user) {
-      const ids = await mentionedConversationIds(req.user.id);
-      list = list.filter(c => ids.has(c.id));
-    }
-    // Settings › AI Agent: its view lists every chat it answered; elsewhere, chats it's still answering are hidden
-    if (req.query.ai === 'all') list = list.filter(c => !!c.aiAgent);
-    else if (req.query.ai === 'active') list = list.filter(c => c.aiAgent?.state === 'active');
-    else list = list.filter(c => c.aiAgent?.state !== 'active');
-    // Who sent each conversation's latest public message (the list shows ↩ when it was the team), and when
-    const last = await lastPublicMessages(new Set(list.map(c => c.id)));
-    list = list.map(c => (last[c.id] ? { ...c, lastMessageFrom: last[c.id].from, lastMessageAt: last[c.id].at, lastMessageBy: last[c.id].by } : c));
+    // One extra tells whether there's another page
+    let list = await convRepo.query(query, limit ? { sort, desc: req.query.desc !== 'false', offset, limit: limit + 1 } : { sort: 'updated' });
+    const more = limit > 0 && list.length > limit;
+    if (more) list = list.slice(0, limit);
     // Issues: how many conversations are linked to each
-    if (list.some(c => c.kind === 'issue')) {
-      const counts = await reportCounts();
+    const issues = list.filter(c => c.kind === 'issue').map(c => c.id);
+    if (issues.length) {
+      const counts = await convRepo.countLinkedToIssues(issues);
       list = list.map(c => (c.kind === 'issue' ? { ...c, reportCount: counts[c.id] || 0 } : c));
     }
-
-    return res.json(list);
+    return res.json(limit ? { items: list, nextCursor: more ? String(offset + limit) : null } : list);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -507,8 +511,7 @@ export async function updateCustomerProfile(req: AuthenticatedRequest, res: Resp
     }
 
     // Refresh all tickets associated with this customer
-    const allConvs = await convRepo.findAll();
-    const customerConvs = allConvs.filter(c => c.customer.id === customerId);
+    const customerConvs = await convRepo.query({ customerId });
     
     for (const c of customerConvs) {
       const updatedConv = { ...c, customer: updatedCustomer };
@@ -658,11 +661,7 @@ export async function getCustomerTickets(req: AuthenticatedRequest, res: Respons
   const { customerId } = req.params;
   try {
     const convRepo = RepositoryFactory.getConversationRepository();
-    const all = await convRepo.findAll();
-    const customerConvs = all
-      .filter(c => c.customer.id === customerId)
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, 20); // cap at 20 most recent
+    const customerConvs = await convRepo.query({ customerId }, { sort: 'updated', limit: 20 }); // the 20 most recent
     return res.json(customerConvs);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -960,13 +959,9 @@ export const INTERNAL_CUSTOMER_ID = 'internal';
 export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
   try {
     const me = req.user?.id;
-    const now = Date.now();
-    const all = await RepositoryFactory.getConversationRepository().findAll();
-    const open = all.filter(c =>
-      (inboxStatus(c) === 'open' || c.status === 'waiting') &&
-      !(c.snoozedUntil && new Date(c.snoozedUntil).getTime() > now) &&
-      c.aiAgent?.state !== 'active' // the AI Agent is answering: not the team's yet
-    );
+    const repo = RepositoryFactory.getConversationRepository();
+    // Open and waiting, not snoozed, and not being answered by the AI Agent (not the team's yet)
+    const open = await repo.countFields({ status: ['open', 'waiting'], snoozed: 'exclude', ai: 'notActive' });
     const byAgent: Record<string, number> = {};
     const byKind: Record<string, number> = { conversation: 0, ticket: 0, issue: 0 };
     const byTeam: Record<string, number> = {};
@@ -982,8 +977,7 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
     let mentions = { unread: 0, conversationIds: [] as string[] };
     if (me) {
       const user = await RepositoryFactory.getUserRepository().findById(me);
-      const mine = (await RepositoryFactory.getMessageRepository().findAll())
-        .filter(m => m.isInternalNote && Array.isArray(m.metadata?.mentions) && m.metadata!.mentions.includes(me));
+      const mine = await RepositoryFactory.getMessageRepository().findMentions(me);
       mentions = {
         unread: mine.filter(m => !user?.mentionsSeenAt || m.createdAt > user.mentionsSeenAt).length,
         conversationIds: Array.from(new Set(mine.map(m => m.conversationId))),
@@ -1002,14 +996,14 @@ export async function getInboxCounts(req: AuthenticatedRequest, res: Response) {
       byBrand,
       // Chat-flow bot chats that never reached a person (they don't show in the views above)
       bot: {
-        active: all.filter(c => c.bot && (c.bot.state === 'menu' || c.bot.state === 'confirm')).length,
-        resolved: all.filter(c => c.bot?.state === 'done').length,
+        active: await repo.count({ bot: 'active' }),
+        resolved: await repo.count({ bot: 'resolved' }),
       },
       // Settings › AI Agent: chats it's answering now / resolved / handed to the team
       ai: {
-        active: all.filter(c => c.aiAgent?.state === 'active').length,
-        resolved: all.filter(c => c.aiAgent?.state === 'resolved').length,
-        handoff: all.filter(c => c.aiAgent?.state === 'handoff').length,
+        active: await repo.count({ aiState: 'active' }),
+        resolved: await repo.count({ aiState: 'resolved' }),
+        handoff: await repo.count({ aiState: 'handoff' }),
       },
     });
   } catch (err: any) {
@@ -1058,8 +1052,7 @@ export async function searchCustomers(req: AuthenticatedRequest, res: Response) 
 
 /** Conversations with a note that mentions this teammate. */
 async function mentionedConversationIds(agentId: string): Promise<Set<string>> {
-  const msgs = await RepositoryFactory.getMessageRepository().findAll();
-  return new Set(msgs.filter(m => m.isInternalNote && Array.isArray(m.metadata?.mentions) && m.metadata!.mentions.includes(agentId)).map(m => m.conversationId));
+  return new Set((await RepositoryFactory.getMessageRepository().findMentions(agentId)).map(m => m.conversationId));
 }
 
 const label = (c: Conversation) => {
@@ -1128,7 +1121,7 @@ export async function linkIssue(req: AuthenticatedRequest, res: Response) {
       await recordEvent(issue.id, 'tickets', `${who} linked ${label(conv)}`, actor, { field: 'linkedConversation', targetId: conv.id });
     }
     // The issues' report counts changed
-    const counts = await reportCounts();
+    const counts = await RepositoryFactory.getConversationRepository().countLinkedToIssues([previous?.id, issue?.id].filter(Boolean) as string[]);
     for (const i of [previous, issue]) if (i) SocketService.broadcastConversationUpdate({ ...i, reportCount: counts[i.id] || 0 });
     return res.json(updated);
   } catch (err: any) {
@@ -1139,8 +1132,7 @@ export async function linkIssue(req: AuthenticatedRequest, res: Response) {
 /** The conversations and tickets linked to an issue. */
 export async function getLinkedConversations(req: AuthenticatedRequest, res: Response) {
   try {
-    const list = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => c.linkedIssueId === req.params.id)
+    const list = (await RepositoryFactory.getConversationRepository().query({ linkedIssueId: req.params.id }, { sort: 'updated' }))
       .map(c => ({
         id: c.id, ticketNumber: c.ticketNumber, kind: c.kind || 'conversation', title: c.title, status: c.status,
         customer: { id: c.customer.id, name: c.customer.name }, updatedAt: c.updatedAt,
@@ -1149,15 +1141,6 @@ export async function getLinkedConversations(req: AuthenticatedRequest, res: Res
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
-}
-
-/** Number of conversations linked to each issue. */
-async function reportCounts(): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const c of await RepositoryFactory.getConversationRepository().findAll()) {
-    if (c.linkedIssueId && !c.mergedInto) counts[c.linkedIssueId] = (counts[c.linkedIssueId] || 0) + 1;
-  }
-  return counts;
 }
 
 /** POST /api/tickets/:id/broadcast/draft — an AI-written update for an issue's linked customers. */
@@ -1179,7 +1162,7 @@ export async function broadcastIssueUpdate(req: AuthenticatedRequest, res: Respo
     const convRepo = RepositoryFactory.getConversationRepository();
     const issue = await convRepo.findById(req.params.id);
     if (!issue || issue.kind !== 'issue') return res.status(404).json({ error: 'Issue not found' });
-    const targets = (await convRepo.findAll()).filter(c => c.linkedIssueId === issue.id && !c.mergedInto && c.status !== 'archived');
+    const targets = (await convRepo.query({ linkedIssueId: issue.id, notMerged: true })).filter(c => c.status !== 'archived');
     if (!targets.length) return res.status(400).json({ error: 'No conversations are linked to this issue' });
 
     const actor = await getActor(req);
@@ -1223,21 +1206,6 @@ export async function broadcastIssueUpdate(req: AuthenticatedRequest, res: Respo
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
-}
-
-/** Messages that aren't someone talking: state lines, events, automatic notices, rating requests. */
-const NOT_SPOKEN = new Set(['event', 'customer_event', 'csat_request', 'auto_reply', 'merged_indicator']);
-
-/** For each conversation, whether its latest public message came from the customer or the team. */
-async function lastPublicMessages(ids: Set<string>): Promise<Record<string, { at: string; from: 'customer' | 'team'; by: { id: string; name: string } }>> {
-  const out: Record<string, { at: string; from: 'customer' | 'team'; by: { id: string; name: string } }> = {};
-  for (const m of await RepositoryFactory.getMessageRepository().findAll()) {
-    if (!ids.has(m.conversationId) || m.isInternalNote || NOT_SPOKEN.has(m.metadata?.type)) continue;
-    if (m.sender.type !== 'customer' && m.sender.type !== 'agent') continue;
-    const cur = out[m.conversationId];
-    if (!cur || m.createdAt >= cur.at) out[m.conversationId] = { at: m.createdAt, from: m.sender.type === 'customer' ? 'customer' : 'team', by: { id: m.sender.id, name: m.sender.name } };
-  }
-  return out;
 }
 
 /**

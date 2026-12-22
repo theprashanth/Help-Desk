@@ -41,9 +41,9 @@ export function assignmentOf(ws?: Workspace | null): ResolvedAssignment {
 
 /** Open conversations assigned to each teammate (merged ones don't count). */
 export async function openCounts(): Promise<Record<string, number>> {
-  const open = await RepositoryFactory.getConversationRepository().findFiltered({ status: ['open', 'waiting'] });
+  const open = await RepositoryFactory.getConversationRepository().countFields({ rawStatus: ['open', 'waiting'], notMerged: true });
   const counts: Record<string, number> = {};
-  for (const c of open) if (c.assignedAgentId && !c.mergedInto) counts[c.assignedAgentId] = (counts[c.assignedAgentId] || 0) + 1;
+  for (const c of open) if (c.assignedAgentId) counts[c.assignedAgentId] = (counts[c.assignedAgentId] || 0) + 1;
   return counts;
 }
 

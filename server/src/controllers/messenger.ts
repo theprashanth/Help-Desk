@@ -272,19 +272,18 @@ export async function myConversations(req: AuthenticatedRequest, res: Response) 
   if (typeof customerId !== 'string' || !customerId) return res.json([]);
   try {
     const { isCustomerVisible, toCustomerView, isUntouchedFlow } = await import('../services/conversationView');
-    const list = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => c.customer.id === customerId && isCustomerVisible(c) && !c.mergedInto && c.status !== 'archived' && !isUntouchedFlow(c))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    const list = (await RepositoryFactory.getConversationRepository().query({ customerId, notMerged: true }, { sort: 'updated' }))
+      .filter(c => isCustomerVisible(c) && c.status !== 'archived' && !isUntouchedFlow(c))
       .slice(0, 100)
       .map(toCustomerView);
     // Whether a teammate has answered (the app's "Recent message" shows the latest such chat, even when closed)
-    const messages = RepositoryFactory.getMessageRepository();
-    const out = await Promise.all(list.map(async c => {
-      const ms = await messages.findByConversationId(c.id).catch(() => []);
+    const all = await RepositoryFactory.getMessageRepository().findByConversationIds(list.map(c => c.id));
+    const out = list.map(c => {
+      const ms = all.filter(m => m.conversationId === c.id);
       const teammateReplied = ms.some((m: any) => m.sender?.type === 'agent' && !m.isInternalNote && m.sender.id !== 'bot' && m.sender.id !== 'ai-agent'
         && !['bot', 'auto_reply', 'bot_choice'].includes(m.metadata?.type));
       return { ...c, teammateReplied };
-    }));
+    });
     return res.json(out);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -294,8 +293,8 @@ export async function myConversations(req: AuthenticatedRequest, res: Response) 
 /** GET /api/messenger/known-issues — public notices of open tracker issues ("We're aware of…"). */
 export async function knownIssues(_req: AuthenticatedRequest, res: Response) {
   try {
-    const list = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => c.kind === 'issue' && c.publicNotice?.trim() && (c.status === 'open' || c.status === 'waiting') && !c.mergedInto)
+    const list = (await RepositoryFactory.getConversationRepository().query({ kind: ['issue'], rawStatus: ['open', 'waiting'], notMerged: true }, { sort: 'updated' }))
+      .filter(c => c.publicNotice?.trim())
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, 3)
       .map(c => ({ id: c.id, notice: c.publicNotice!.trim(), updatedAt: c.updatedAt }));

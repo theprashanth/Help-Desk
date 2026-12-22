@@ -233,8 +233,8 @@ export function rightNow(s: AiAgentSettings, ws?: Workspace | null, now = new Da
 
 /** Open issues the team told customers about (the same notices the Messenger shows). */
 async function knownProblems(): Promise<string[]> {
-  return (await RepositoryFactory.getConversationRepository().findAll())
-    .filter(c => c.kind === 'issue' && c.publicNotice?.trim() && (c.status === 'open' || c.status === 'waiting') && !c.mergedInto)
+  return (await RepositoryFactory.getConversationRepository().query({ kind: ['issue'], rawStatus: ['open', 'waiting'], notMerged: true }))
+    .filter(c => c.publicNotice?.trim())
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 5)
     .map(c => c.publicNotice!.trim().slice(0, 500));

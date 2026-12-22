@@ -4,6 +4,8 @@ import { RepositoryFactory } from '../repositories/factory';
 import { SocketService } from '../services/socket';
 import { recordEvent, recordUpdateEvents, getActor } from '../services/events';
 import { Conversation } from '../../../shared/src/types';
+import type { CountFields } from '../repositories/interfaces';
+import { inboxStatus } from '../services/inboxQuery';
 import { logAudit } from '../services/audit';
 
 const STATUSES = ['open', 'waiting', 'resolved', 'closed', 'archived'];
@@ -11,44 +13,31 @@ const PRIORITIES = ['none', 'low', 'medium', 'high', 'critical'];
 const CATEGORIES = ['general', 'bug', 'payment', 'subscription', 'refund', 'feature_request', 'other'];
 const MAX_BULK = 500;
 
-/** Same view/filter query params as GET /api/tickets, without status. */
-function viewFilters(req: AuthenticatedRequest) {
-  const q = req.query;
-  const list = (v: unknown) => (v ? String(v).split(',') : undefined);
-  const createdBy = q.createdBy as string | undefined;
-  return {
-    priority: list(q.priority),
-    category: list(q.category),
-    assignedAgentId: q.assignedAgentId !== undefined ? String(q.assignedAgentId) : undefined,
-    search: q.search ? String(q.search) : undefined,
-    tag: q.tag ? String(q.tag) : undefined,
-    kind: list(q.kind),
-    createdByAgentId: createdBy === 'me' ? req.user?.id : createdBy,
-    bot: q.bot === 'handled' ? 'handled' as const : undefined,
-  };
-}
-
 /**
  * GET /api/tickets/state-counts — how many conversations in the current view are in each state,
  * for the "N Open" dropdown. Snoozed = open/waiting with a future snooze time.
  */
 export async function getStateCounts(req: AuthenticatedRequest, res: Response) {
   try {
-    const list = await RepositoryFactory.getConversationRepository().findFiltered(viewFilters(req));
+    const { inboxQueryOf } = await import('./tickets');
+    const query = await inboxQueryOf(req, { withStatus: false });
+    const list = query ? await RepositoryFactory.getConversationRepository().countFields(query) : [];
     const now = Date.now();
-    const snoozed = (c: Conversation) => !!c.snoozedUntil && new Date(c.snoozedUntil).getTime() > now;
+    const snoozed = (c: CountFields) => !!c.snoozedUntil && new Date(c.snoozedUntil).getTime() > now;
     const counts = { open: 0, waiting: 0, snoozed: 0, resolved: 0, closed: 0, archived: 0, all: 0 };
     for (const c of list) {
       if (!STATUSES.includes(c.status)) continue; // e.g. merged
       counts.all++;
-      if (c.status === 'open' || c.status === 'waiting') {
+      // A reopened Resolved/Closed conversation is listed under Open, so it's counted there
+      const st = inboxStatus(c);
+      if (st === 'open' || st === 'waiting') {
         if (snoozed(c)) counts.snoozed++;
         else {
           counts.open++;
-          if (c.status === 'waiting') counts.waiting++;
+          if (st === 'waiting') counts.waiting++;
         }
       } else {
-        (counts as any)[c.status]++;
+        (counts as any)[st]++;
       }
     }
     return res.json(counts);

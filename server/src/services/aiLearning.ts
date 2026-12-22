@@ -55,7 +55,7 @@ const NOT_PEOPLE = new Set(['bot', 'ai', AI_AGENT_ID]);
 
 async function unreadChats(read: Set<string>): Promise<Conversation[]> {
   const since = new Date(Date.now() - MAX_AGE).toISOString();
-  return (await RepositoryFactory.getConversationRepository().findAll())
+  return (await RepositoryFactory.getConversationRepository().query({ rawStatus: [...DONE], updatedSince: since }))
     .filter(c => DONE.has(c.status) && c.kind !== 'issue' && !c.mergedInto && c.updatedAt >= since && !read.has(c.id))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

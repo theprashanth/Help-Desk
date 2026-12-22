@@ -264,7 +264,7 @@ export async function deleteAgent(req: AuthenticatedRequest, res: Response) {
 
     // Unassign their open/waiting conversations so they land back in the Unassigned queue.
     const convRepo = RepositoryFactory.getConversationRepository();
-    const assigned = await convRepo.findFiltered({ assignedAgentId: id, status: ['open', 'waiting'] });
+    const assigned = await convRepo.query({ assignedAgentId: id, rawStatus: ['open', 'waiting'] });
     const actor = await getActor(req);
     let unassigned = 0;
     for (const conv of assigned) {

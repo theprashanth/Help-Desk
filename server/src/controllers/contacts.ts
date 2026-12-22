@@ -292,9 +292,7 @@ export async function getContact(req: AuthenticatedRequest, res: Response) {
     const customer = await RepositoryFactory.getCustomerRepository().findById(req.params.id);
     if (!customer || customer.id === INTERNAL_CUSTOMER_ID) return res.status(404).json({ error: 'Contact not found' });
     const company = customer.companyId ? await companiesRepo.get(customer.companyId) : null;
-    const convs = (await RepositoryFactory.getConversationRepository().findAll())
-      .filter(c => c.customer.id === customer.id)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const convs = await RepositoryFactory.getConversationRepository().query({ customerId: customer.id }, { sort: 'updated' });
     const msgRepo = RepositoryFactory.getMessageRepository();
     const pages = new Map<string, string>();
     for (const c of convs.slice(0, 30)) {
@@ -331,7 +329,7 @@ export async function deleteContact(req: AuthenticatedRequest, res: Response) {
     const msgRepo = RepositoryFactory.getMessageRepository();
     const customer = await custRepo.findById(req.params.id);
     if (!customer || customer.id === INTERNAL_CUSTOMER_ID) return res.status(404).json({ error: 'Contact not found' });
-    const convs = (await convRepo.findAll()).filter(c => c.customer.id === customer.id);
+    const convs = await convRepo.query({ customerId: customer.id });
     const gone = new Set(convs.map(c => c.id));
     for (const c of convs) {
       await msgRepo.deleteByConversationId(c.id);
@@ -396,7 +394,7 @@ export async function mergeContacts(req: AuthenticatedRequest, res: Response) {
 
     const actor = await getActor(req);
     const moved: Conversation[] = [];
-    for (const c of (await convRepo.findAll()).filter(c => c.customer.id === secondary.id)) {
+    for (const c of await convRepo.query({ customerId: secondary.id })) {
       const after = await convRepo.update(c.id, { customer: updated }, { touch: false });
       if (after) {
         moved.push(after);
@@ -406,7 +404,7 @@ export async function mergeContacts(req: AuthenticatedRequest, res: Response) {
       }
     }
     // The primary's own conversations show the updated profile too
-    for (const c of (await convRepo.findAll()).filter(c => c.customer.id === updated.id && !moved.some(m => m.id === c.id))) {
+    for (const c of (await convRepo.query({ customerId: updated.id })).filter(c => !moved.some(m => m.id === c.id))) {
       SocketService.broadcastConversationUpdate({ ...c, customer: updated });
     }
     await custRepo.delete(secondary.id);
