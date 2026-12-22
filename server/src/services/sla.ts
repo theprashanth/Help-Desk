@@ -106,6 +106,9 @@ async function sync(conv: Conversation, msgs: Message[], policy: SlaPolicy, now:
         assignedAgentId: conv.assignedAgentId || null, customerName: conv.customer?.name,
       });
     } catch { /* sockets not ready */ }
+    const { alertBrowsers } = await import('./webPush');
+    await alertBrowsers(conv, `SLA missed · ${conv.ticketNumber}`,
+      `${conv.customer?.name || 'A customer'} is still waiting for a ${next.kind === 'first' ? 'first' : 'next'} response`, `sla-${conv.id}`);
   }
   return updated;
 }

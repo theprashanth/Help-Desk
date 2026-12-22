@@ -6,6 +6,7 @@ import { checkSlas } from './sla';
 import { reassignOnUnsnooze, autoAwayOffline } from './assignment';
 import { checkEmail } from './email';
 import { learnDaily } from './aiLearning';
+import { alertBrowsers } from './webPush';
 
 /**
  * Background jobs, every 30 seconds. SLA clocks are refreshed and breaches recorded (services/sla.ts).
@@ -26,6 +27,7 @@ async function wakeSnoozed() {
         await recordUpdateEvents(before, after); // "System unsnoozed this conversation"
         SocketService.broadcastConversationUpdate(after);
         try { SocketService.emitToRoom(AGENTS_ROOM, 'conversation:unsnoozed', after); } catch { /* sockets not ready */ }
+        await alertBrowsers(after, `Snooze ended · ${after.ticketNumber}`, `${after.customer?.name || 'Conversation'} is back in your inbox`, `snooze-${after.id}`);
         await reassignOnUnsnooze(after); // Settings › Inbox › Assignments › Reassignment
       }
     });

@@ -2,6 +2,7 @@ import { RecordRepository } from '../repositories/records';
 import { RepositoryFactory } from '../repositories/factory';
 import { teamsRepo } from './teams';
 import { plainText } from './conversationView';
+import { sendWebPush } from './webPush';
 import { Agent, Conversation, Message } from '../../../shared/src/types';
 
 /**
@@ -53,7 +54,7 @@ export async function unregisterDevice(agentId: string, token: string): Promise<
 }
 
 /** Teammates who should hear about a new customer message in this conversation. */
-async function recipients(conv: Conversation): Promise<string[]> {
+export async function recipients(conv: Conversation): Promise<string[]> {
   const agents = await RepositoryFactory.getUserRepository().findAll();
   const active = (a: Agent | undefined): a is Agent => !!a && !a.away;
   const byId = new Map(agents.map(a => [a.id, a]));
@@ -85,10 +86,12 @@ export async function pushCustomerMessage(conv: Conversation, msg: Message): Pro
     if (conv.aiAgent?.state === 'active') return; // the AI Agent is answering; not the team's yet
     const ids = new Set(await recipients(conv));
     if (!ids.size) return;
+    const title = conv.customer?.name?.trim() || 'New message';
+    // The same teammates' browsers (Settings › Notifications › Notify me on this device)
+    sendWebPush(ids, { title, body: bodyFor(msg), url: `/agent/inbox?c=${encodeURIComponent(conv.id)}`, tag: `conv-${conv.id}` });
     const devices = (await pushDevicesRepo.list()).filter(d => ids.has(d.agentId));
     if (!devices.length) return;
 
-    const title = conv.customer?.name?.trim() || 'New message';
     const messages = devices.map(d => ({
       to: d.token,
       title,

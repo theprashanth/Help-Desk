@@ -166,7 +166,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!onAgentPage()) return;
       if (soundEnabledRef.current) playChime();
       if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || useStore.getState().activeConversationId !== p.conversationId)) {
-        new Notification(`${p.from.name} mentioned you · ${p.ticketNumber}`, { body: p.snippet || 'In an internal note' });
+        new Notification(`${p.from.name} mentioned you · ${p.ticketNumber}`, { body: p.snippet || 'In an internal note', tag: `mention-${(p as any).messageId}` }); // same tag as the web notification: no double
       }
       if (document.hidden) document.title = `(@) ${p.from.name} mentioned you | ${useStore.getState().workspaceName}`;
     });
@@ -177,7 +177,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (conv.assignedAgentId && conv.assignedAgentId !== agent.id) return;
       if (soundEnabledRef.current) playChime();
       if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || useStore.getState().activeConversationId !== conv.id)) {
-        new Notification(`Snooze ended · ${conv.ticketNumber}`, { body: `${conv.customer?.name || 'Conversation'} is back in your inbox` });
+        new Notification(`Snooze ended · ${conv.ticketNumber}`, { body: `${conv.customer?.name || 'Conversation'} is back in your inbox`, tag: `snooze-${conv.id}` });
       }
     });
 
@@ -188,6 +188,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (soundEnabledRef.current) playChime();
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(`SLA missed · ${p.ticketNumber}`, {
+          tag: `sla-${p.conversationId}`,
           body: `${p.customerName || 'A customer'} is still waiting for a ${p.kind === 'first' ? 'first' : 'next'} response`,
         });
       }

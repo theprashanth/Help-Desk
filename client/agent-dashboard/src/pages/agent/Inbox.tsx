@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAutoAway } from '../../lib/autoAway';
 import { useStore } from '../../store/useStore';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { webPushSignOut } from '../../lib/webPush';
 import { brandNameOf } from '../../lib/brands';
 import { tabFromPath, pathForTab, settingsPath } from '../../lib/agentRoutes';
 import InboxList from '../../components/agent/InboxList';
@@ -218,9 +219,22 @@ export const Inbox: React.FC = () => {
   }, []);
 
   const handleLogout = () => {
+    webPushSignOut(); // this browser stops getting this teammate's notifications
     logout();
     navigate('/agent/login');
   };
+
+  // A web notification was tapped while the dashboard was open: go to its conversation
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type !== 'open-url' || typeof e.data.url !== 'string') return;
+      const u = new URL(e.data.url, window.location.origin);
+      if (u.origin === window.location.origin && u.pathname.startsWith('/agent')) routeTo(u.pathname + u.search);
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, [routeTo]);
 
   // Open any conversation in the inbox (from Contacts): the All view, in the state it's in
   const openConversation = (convId: string) => {

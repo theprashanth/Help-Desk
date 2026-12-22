@@ -10,7 +10,7 @@ import {
   Home, Shield, Languages, CreditCard, Activity,
   Mail, Phone, ArrowLeft,
   Zap, Hash, Plus, X, Edit2, Trash2, Search, ChevronDown, PanelLeft, Users, Clock, SlidersHorizontal, Workflow, Sparkles, ArrowUpDown, Timer, UsersRound, ScrollText, Code2, Contact, BookOpen, Megaphone, UserCheck
-, Bot, Upload, Ticket } from 'lucide-react';
+, Bot, Upload, Ticket, Smartphone } from 'lucide-react';
 import TeammatesSettings from '../../components/settings/TeammatesSettings';
 import MacroActionsEditor from '../../components/settings/MacroActionsEditor';
 import { describeMacroActions } from '../../lib/macros';
@@ -39,6 +39,7 @@ import AiSettings from '../../components/settings/AiSettings';
 import DataSettings from '../../components/settings/DataSettings';
 import { RichText, handleFormattedPaste } from '../../lib/richText';
 import { API_URL } from '../../lib/config';
+import { WebPushState, webPushState, turnOnWebPush, turnOffWebPush, sendTestWebPush } from '../../lib/webPush';
 
 const BACKEND_URL = API_URL;
 
@@ -121,6 +122,55 @@ function SettingsNavGroup({ label, open, onToggle, children }: {
       </button>
       {open && <div className="flex flex-col gap-0.5 pl-2 pb-2">{children}</div>}
     </div>
+  );
+}
+
+/** Settings › Notifications: web notifications on this browser, even with the dashboard closed. */
+function WebPushCard() {
+  const [state, setState] = useState<WebPushState | 'loading'>('loading');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const refresh = useCallback(() => {
+    webPushState().then(r => { setState(r.state); setKey(r.publicKey || ''); }).catch(() => setState('unsupported'));
+  }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+  const toggle = async (on: boolean) => {
+    setBusy(true); setNote(null);
+    try {
+      if (on) await turnOnWebPush(key); else await turnOffWebPush();
+      setState(on ? 'on' : 'off');
+    } catch (e: any) { setNote({ ok: false, text: e.message }); refresh(); }
+    setBusy(false);
+  };
+  const test = async () => {
+    setNote(null);
+    try {
+      const { sent } = await sendTestWebPush();
+      setNote(sent ? { ok: true, text: 'Test sent. It should appear in a few seconds.' } : { ok: false, text: 'Nothing was sent: turn it on for this device first.' });
+    } catch (e: any) { setNote({ ok: false, text: e.message }); }
+  };
+  const help: Record<string, string> = {
+    loading: 'Checking this browser…',
+    unsupported: "This browser can't show notifications while the dashboard is closed.",
+    'needs-install': 'On iPhone and iPad: open this page in Safari, tap Share, then Add to Home Screen. Open Help Desk from the Home Screen and turn this on there.',
+    'not-configured': 'Not set up on this server yet: add the VAPID keys to the server settings (see DEPLOY.md).',
+    blocked: "Notifications are blocked for this site. Allow them in your browser's site settings, then come back here.",
+    off: 'Get new chats, replies, mentions, ended snoozes and missed SLAs as notifications on this device, even with the dashboard closed.',
+    on: 'This device gets notifications even with the dashboard closed. Turn it on separately on each device you use.',
+  };
+  return (
+    <FormSection title="Notifications on this device" icon={Smartphone} description="Works on computers, Android, and iPhone with the dashboard added to the Home Screen.">
+      <div className="flex items-start gap-3">
+        {(state === 'on' || state === 'off') && <ToggleSwitch checked={state === 'on'} onChange={v => { if (!busy) toggle(v); }} />}
+        <div className="min-w-0">
+          <p className="text-[14px] font-medium text-ink">Notify me on this device</p>
+          <p className="ic-help">{busy ? 'Setting up this device… the first time can take up to a minute.' : help[state]}</p>
+          {state === 'on' && !busy && <button type="button" onClick={test} className="mt-2 text-[13px] font-medium text-accent hover:underline">Send a test notification</button>}
+          {note && <p className={`mt-2 text-[13px] ${note.ok ? 'text-emerald-600' : 'text-red-600'}`}>{note.text}</p>}
+        </div>
+      </div>
+    </FormSection>
   );
 }
 
@@ -442,6 +492,8 @@ export const Settings: React.FC = () => {
               </div>
             ))}
           </FormSection>
+
+          <WebPushCard />
 
           <FormSection title="Auto-assign engine" icon={ShieldAlert} description="Automatically route new conversations to available teammates.">
             <div className="flex items-start gap-3">

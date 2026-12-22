@@ -579,3 +579,41 @@ export async function unregisterPushToken(req: AuthenticatedRequest, res: Respon
   const removed = await unregisterDevice(req.user.id, token);
   return res.json({ success: true, removed });
 }
+
+// ── Web notifications (Settings › Notifications › Notify me on this device) ──
+
+/** GET /api/auth/web-push?endpoint= — is it set up on this server, and is this browser on? */
+export async function getWebPush(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { webPushPublicKey, hasSubscription } = await import('../services/webPush');
+  const publicKey = webPushPublicKey();
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint : '';
+  return res.json({ publicKey, enabled: !!publicKey && !!endpoint && await hasSubscription(req.user.id, endpoint) });
+}
+
+/** POST /api/auth/web-push { subscription } — turn it on for this browser. */
+export async function saveWebPush(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { webPushPublicKey, saveSubscription } = await import('../services/webPush');
+  if (!webPushPublicKey()) return res.status(409).json({ error: 'Web notifications are not set up on this server' });
+  const saved = await saveSubscription(req.user.id, req.body?.subscription, req.headers['user-agent']);
+  if (!saved) return res.status(400).json({ error: 'Not a valid browser subscription' });
+  return res.json({ success: true });
+}
+
+/** DELETE /api/auth/web-push { endpoint } — turn it off for this browser. */
+export async function deleteWebPush(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const endpoint = req.body?.endpoint;
+  if (typeof endpoint !== 'string') return res.status(400).json({ error: 'endpoint is required' });
+  const { removeSubscription } = await import('../services/webPush');
+  return res.json({ success: true, removed: await removeSubscription(req.user.id, endpoint) });
+}
+
+/** POST /api/auth/web-push/test — send a test notification to the teammate's own browsers. */
+export async function testWebPush(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) return res.status(401).json({ error: 'Unauthenticated' });
+  const { sendWebPush } = await import('../services/webPush');
+  const sent = await sendWebPush([req.user.id], { title: 'Test notification', body: 'Notifications are working on this device.', url: '/agent/settings/notifications', tag: 'test' });
+  return res.json({ success: true, sent });
+}

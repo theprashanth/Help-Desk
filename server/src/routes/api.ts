@@ -22,7 +22,7 @@ import { rateLimit } from '../middleware/rateLimit';
 import { 
   login, changePassword, getProfile, getSettings, updateSettings, getAgents, updateProfile,
   createAgent, updateAgent, deleteAgent, uploadAvatar, deleteAvatar, updateStatus, markMentionsSeen, signup,
-  registerPushToken, unregisterPushToken } from '../controllers/auth';
+  registerPushToken, unregisterPushToken, getWebPush, saveWebPush, deleteWebPush, testWebPush } from '../controllers/auth';
 import { getAiSettings, saveAiSettings, testAiSettings, askAi, suggestRepliesHandler, summarizeHandler, translateHandler, composeHandler } from '../controllers/ai';
 import { previewImport, runDataImport, listImports, downloadExport } from '../controllers/data';
 import { 
@@ -118,6 +118,10 @@ router.put('/auth/profile/status', authenticateJWT, updateStatus);   // { away }
 router.put('/auth/profile/mentions-seen', authenticateJWT, markMentionsSeen);
 router.post('/auth/push-token', authenticateJWT, registerPushToken);     // mobile app: { token, platform }
 router.delete('/auth/push-token', authenticateJWT, unregisterPushToken); // mobile app sign-out: { token }
+router.get('/auth/web-push', authenticateJWT, getWebPush);          // dashboard: web notifications on this browser?
+router.post('/auth/web-push', authenticateJWT, saveWebPush);        // { subscription }
+router.delete('/auth/web-push', authenticateJWT, deleteWebPush);    // { endpoint }
+router.post('/auth/web-push/test', authenticateJWT, testWebPush);
 // Settings › AI assistant + the Ask AI panel
 router.get('/ai/settings', authenticateJWT, getAiSettings);
 router.put('/ai/settings', authenticateJWT, saveAiSettings);

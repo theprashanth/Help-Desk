@@ -133,6 +133,11 @@ export async function createMessage(req: AuthenticatedRequest, res: Response) {
         mentions, from: { id: sender.id, name: sender.name },
         snippet: plainText(content || '').slice(0, 140),
       });
+      // Their browsers too, with the dashboard closed
+      import('../services/webPush').then(w => w.sendWebPush(mentions.filter(id => id !== sender.id), {
+        title: `${sender.name} mentioned you · ${conv.ticketNumber}`, body: plainText(content || '').slice(0, 140) || 'In an internal note',
+        url: `/agent/inbox?c=${encodeURIComponent(conversationId)}`, tag: `mention-${createdMsg.id}`,
+      })).catch(() => {});
     }
 
     // Update unread count based on sender type
