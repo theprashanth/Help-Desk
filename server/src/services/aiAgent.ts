@@ -376,6 +376,15 @@ export async function handOff(conv: Conversation, reason: string, opts: { silent
     ...(route?.teamId && !fresh.teamId ? { teamId: route.teamId } : {}),
   });
   await recordEvent(conv.id, 'status', `${s.name} handed this to the team: ${reason}`, undefined, { field: 'aiAgent', to: 'handoff', reason });
+  // Teammates' phones: the chat is the team's now (the customer's messages weren't sent while the AI answered)
+  if (updated) {
+    const msgs = await RepositoryFactory.getMessageRepository().findByConversationId(conv.id, 1000);
+    const last = [...msgs].reverse().find(m => m.sender?.type === 'customer' && !m.isInternalNote);
+    if (last) {
+      const { pushCustomerMessage } = await import('./push');
+      await pushCustomerMessage(updated, { ...last, metadata: { ...last.metadata, handoff: true } });
+    }
+  }
   if (route?.assignedAgentId) {
     const assignee = await RepositoryFactory.getUserRepository().findById(route.assignedAgentId);
     await recordEvent(conv.id, 'assignment', `Auto-assigned to ${assignee?.name || 'a teammate'}${route.reason ? ` (${route.reason})` : ''}`, undefined,

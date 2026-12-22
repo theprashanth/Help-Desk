@@ -17,6 +17,7 @@ import {
 import { ChatFlow, ChatFlowOptionActions, Conversation, ConversationBotState, Message } from '../../../shared/src/types';
 import { teamsRepo, pickFromTeam } from '../services/teams';
 import { logAudit } from '../services/audit';
+import { pushCustomerMessage } from '../services/push';
 import { inBackground, afterBotHandoff } from '../services/aiAssist';
 
 const wsIdOf = (req: AuthenticatedRequest) => req.workspaceId || req.user?.workspaceId || 'default_workspace';
@@ -324,13 +325,14 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
     let bot: ConversationBotState = { ...conv.bot };
     let convUpdate: Partial<Conversation> = {};
     let handedOff = false;
+    let handoffMsg: Message | null = null; // the customer's tap that sent it to the team (for the phone notification)
     // The reply-time message ("Chai Shots will reply as soon as they can") after a hand-off: not when the
     // button's own answer already told the customer what happens next (ChatFlowOption.replyNotice)
     let replyNotice = true;
 
     // Hand the conversation to the team: it opens in the Inbox and the visitor can type
     const handOff = async (customerText: string, botText: string, why: string) => {
-      await customerSays(conv, customerText, true, { handoff: true });
+      handoffMsg = await customerSays(conv, customerText, true, { handoff: true });
       await say(conv.id, flow, botText, true);
       bot = { ...bot, state: 'handoff' };
       convUpdate = { status: 'open', unreadCountAgent: (conv.unreadCountAgent || 0) + 1, assignedAgentId: conv.assignedAgentId };
@@ -358,7 +360,7 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
           if (hasOptionActions(opt)) Object.assign(convUpdate, await applyOptionActions(conv, opt.actions!, bot.path, flow.botName));
           break;
         }
-        await customerSays(conv, opt.label, true);
+        const tapped = await customerSays(conv, opt.label, true);
         if (opt.kind === 'menu') {
           await say(conv.id, flow, opt.prompt || opt.label, true);
           bot = { ...bot, node: opt.id, path: [...bot.path, opt.label] };
@@ -370,6 +372,7 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
             bot = { ...bot, state: 'handoff' };
             convUpdate = { status: 'open', unreadCountAgent: (conv.unreadCountAgent || 0) + 1, ...(await applyOptionActions(conv, opt.actions!, bot.path, flow.botName)) };
             handedOff = true;
+            handoffMsg = { ...tapped, metadata: { ...tapped.metadata, handoff: true } };
             replyNotice = sendsReplyNotice(opt);
             await recordEvent(conv.id, 'status', `Sent to the team by ${flow.botName}: ${bot.path.join(' › ')}`, undefined,
               { bot: true, field: 'status', from: conv.status, to: 'open' });
@@ -424,6 +427,8 @@ async function runChatFlowAction(req: AuthenticatedRequest, res: Response) {
           return res.json(toCustomerView(taken || updated));
         }
         notifyIntegrations(wsId, 'conversation.created', { conversation: updated });
+        // Teammates' phones: the chat is the team's now
+        if (handoffMsg) pushCustomerMessage(updated, handoffMsg);
         if (replyNotice) await sendReplyTimeNotice(updated, wsId);
         await refreshSla(updated.id); // the customer now waits for a person
         // AI: a summary note and priority/tags, once the customer has said what they need
