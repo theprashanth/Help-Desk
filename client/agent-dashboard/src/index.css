@@ -367,3 +367,34 @@
 .rt-table { border-collapse: collapse; font-size: 13px; line-height: 1.35; min-width: 100%; }
 .rt-table th, .rt-table td { border: 1px solid rgba(127,127,127,.28); padding: 5px 9px; text-align: left; vertical-align: top; }
 .rt-table th { font-weight: 600; background: rgba(127,127,127,.08); }
+
+/* ── Phone layout (pages/agent/Inbox.tsx, under 768px wide). Nothing here applies on computers or tablets. ── */
+@media (max-width: 767px) {
+  .phone-shell { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .phone-bar { padding-bottom: env(safe-area-inset-bottom); }
+  .phone-sheet { padding-bottom: calc(8px + env(safe-area-inset-bottom)); max-height: 85vh; overflow-y: auto; }
+  .phone-shell.phone-in-chat > div:first-child { padding-bottom: env(safe-area-inset-bottom); }
+  /* Menus and pop-overs open as a sheet from the bottom, so none is cut off at the screen's edge */
+  body:has(.phone-shell) .ic-menu {
+    position: fixed !important; left: 8px !important; right: 8px !important; top: auto !important;
+    bottom: calc(8px + env(safe-area-inset-bottom)) !important; width: auto !important; max-width: none !important;
+    max-height: 70vh; overflow-y: auto; z-index: 70 !important; transform: none !important; margin: 0 !important;
+  }
+}
+@media (max-width: 767px) {
+  /* Contacts: segment chips above the list instead of a side column */
+  body:has(.phone-shell) .ic-panel:has(> .segments-chips) { flex-direction: column; }
+}
+@media (max-width: 767px) {
+  /* Panel headers: the buttons wrap onto a second line instead of covering the title */
+  body:has(.phone-shell) .ic-panel-header { flex-wrap: wrap; height: auto; min-height: 56px; padding-top: 8px; padding-bottom: 8px; row-gap: 8px; }
+  body:has(.phone-shell) .ic-panel-header > :first-child:not(button) { min-width: 55%; }
+  body:has(.phone-shell) .ic-panel-header > button:first-child + .ic-title { flex: 1 1 0; min-width: 45%; }
+}
+@media (max-width: 767px) {
+  /* Pages padded for wide screens (Reports, Settings): use the phone's width for the content */
+  .phone-shell .p-8 { padding: 16px; }
+  .phone-shell .px-8 { padding-left: 16px; padding-right: 16px; }
+  .phone-shell .p-6 { padding: 14px; }
+  .phone-shell .p-5 { padding: 12px; }
+}

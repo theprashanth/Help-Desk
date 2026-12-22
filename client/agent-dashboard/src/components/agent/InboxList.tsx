@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { isPhoneNow } from '../../lib/useIsPhone';
 import { useStore } from '../../store/useStore';
 import {
   Search, SlidersHorizontal, AlertCircle, Star, MoreHorizontal, PanelLeft, X, Check, Plus,
@@ -255,6 +256,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
   // Auto-select the first conversation if none is selected, or if the selected one is not in the visible list
   useEffect(() => {
     if (loadedKey !== listKey) return; // list still shows the previous view
+    if (isPhoneNow()) return; // phone layout: the list shows until a conversation is tapped
     if (visibleConversations.length > 0) {
       const currentActiveExists = visibleConversations.some(c => c.id === activeConversationId);
       if (!activeConversationId || !currentActiveExists) {

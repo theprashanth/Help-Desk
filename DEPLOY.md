@@ -75,6 +75,9 @@ UPLOAD_DIR=/var/lib/help-desk/uploads
 
 - `MONGODB_URI` is the connection string from step 1. `JWT_SECRET` is the output of `openssl rand -hex 32` (never
   reuse your laptop's). `UPLOAD_DIR` keeps attachments outside the code folder.
+- Optional, for browser notifications ("Notify me on this device" in Settings): run `npx web-push generate-vapid-keys`
+  once and add `VAPID_PUBLIC_KEY=...`, `VAPID_PRIVATE_KEY=...` and `VAPID_SUBJECT=mailto:support@yourco.com`. Keep the
+  same keys afterwards: new keys make every device turn the switch on again.
 - **Don't write a comment after a value** (`PORT=3000  # like this`): systemd makes it part of the value.
 - Leave `ALLOW_SIGNUP` out for now. You add it in step 4, after creating your workspace.
 

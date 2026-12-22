@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useIsPhone } from '../../lib/useIsPhone';
 import { createPortal } from 'react-dom';
 import { Check, Columns3, Filter, MessageSquarePlus, Plus, Tag as TagIcon, Trash2, Users, UserRound, X, Bookmark, Building2 } from 'lucide-react';
 import { Company, ContactFilter, ContactSegment, CustomAttributeDef } from '../../../../../shared/src/types';
@@ -254,6 +255,7 @@ export const SegmentsPanel: React.FC<{
   segments: SegmentList | null; active: string; onPick: (id: string) => void; onDelete?: (s: SegmentInfo) => void;
   companies?: number; // Contacts › Companies: shown under People (pick 'companies')
 }> = ({ segments, active, onPick, onDelete, companies }) => {
+  const phone = useIsPhone();
   const item = (id: string, label: string, count: number | undefined, icon?: React.ReactNode, del?: () => void) => (
     <div key={id} className={`group flex items-center gap-2 rounded-lg px-2.5 h-8 text-[13.5px] cursor-pointer ${active === id ? 'bg-subtle text-ink font-medium' : 'text-muted hover:bg-subtle/60 hover:text-ink'}`}
       onClick={() => onPick(id)} role="button" aria-current={active === id}>
@@ -263,6 +265,23 @@ export const SegmentsPanel: React.FC<{
       <span className="tabular-nums text-[12.5px] text-faint group-hover:hidden">{count?.toLocaleString() ?? ''}</span>
     </div>
   );
+  // Phone layout: the segments become a row of chips above the list (the side column doesn't fit)
+  if (phone) {
+    const chip = (id: string, label: string, count: number | undefined) => (
+      <button key={id} type="button" onClick={() => onPick(id)} aria-current={active === id}
+        className={`shrink-0 h-8 px-3 rounded-full text-[13px] whitespace-nowrap ${active === id ? 'bg-ink text-on-ink font-medium' : 'bg-ink/[0.06] text-ink'}`}>
+        {label}{count !== undefined ? <span className="ml-1.5 opacity-60 tabular-nums">{count.toLocaleString()}</span> : null}
+      </button>
+    );
+    return (
+      <div className="segments-chips shrink-0 flex gap-1.5 overflow-x-auto px-3 py-2 border-b border-line">
+        {chip('everyone', 'Everyone', segments?.everyone)}
+        {segments?.builtin.map(s => chip(s.id, s.name, s.count))}
+        {segments?.saved.map(s => chip(s.id, s.name, s.count))}
+        {chip('companies', 'Companies', companies)}
+      </div>
+    );
+  }
   return (
     <aside className="w-[220px] shrink-0 border-r border-line flex flex-col gap-0.5 p-3 overflow-y-auto">
       <p className="px-2.5 pb-1 text-[12px] font-semibold text-muted uppercase tracking-wide flex items-center gap-1.5"><Users className="w-3.5 h-3.5" /> People</p>

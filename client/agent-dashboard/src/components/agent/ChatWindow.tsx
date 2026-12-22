@@ -109,7 +109,8 @@ const formatRelativeTime = (dateString: string) => {
 const messageCache = new Map<string, Message[]>();
 const MESSAGE_CACHE_MAX = 40;
 
-export const ChatWindow: React.FC = () => {
+/** onBack / onDetails: phone layout only (a back arrow and a Details button in the header); computers pass neither. */
+export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void }> = ({ onBack, onDetails }) => {
   const snoozeOptions = useSnoozeOptions();
   const activeConversationId = useStore((state) => state.activeConversationId);
   const conversations = useStore((state) => state.conversations);
@@ -1106,9 +1107,17 @@ export const ChatWindow: React.FC = () => {
       {/* ═══ HEADER ═══════════════════════════════════════════════════════ */}
       <div className="flex flex-col shrink-0 bg-surface">
         
+        {/* Phone layout: back arrow, title and Details on their own row; the actions follow below */}
+        {onBack && (
+          <div className="flex items-center gap-1.5 px-2 pt-2">
+            <button type="button" onClick={onBack} className="ic-icon-btn-ghost shrink-0" aria-label="Back to the inbox"><ArrowLeft className="w-5 h-5" /></button>
+            <h2 className="ic-title flex-1 min-w-0" title={ticketTitle}>{ticketTitle}</h2>
+            {onDetails && <button type="button" onClick={onDetails} className="h-8 px-3 rounded-full bg-ink/[0.06] text-[13px] font-medium text-ink shrink-0">Details</button>}
+          </div>
+        )}
         {/* Row 1: Title & Main Actions */}
-        <div className="ic-panel-header justify-between gap-3">
-          <h2 className="ic-title flex-1 min-w-0" title={ticketTitle}>{ticketTitle}</h2>
+        <div className={onBack ? 'ic-panel-header gap-3 !justify-end flex-wrap !h-auto py-2' : 'ic-panel-header justify-between gap-3'}>
+          {!onBack && <h2 className="ic-title flex-1 min-w-0" title={ticketTitle}>{ticketTitle}</h2>}
           {/* Teammates viewing or typing in this conversation */}
           <PresenceIndicator viewers={othersIn(presenceHere, agent?.id)} />
           {/* SLA countdown for the reply the customer is waiting on */}

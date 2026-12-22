@@ -24,8 +24,9 @@ import { isSnoozed } from '../../lib/snooze';
 import { Agent } from '../../../../../shared/src/types';
 import { 
   Inbox as InboxIcon,
-  BarChart3, Settings as SettingsIcon, Sun, Moon, Globe, Bell, Pin, PinOff, Users, BookOpen, Sparkles, Bot
+  BarChart3, Settings as SettingsIcon, Sun, Moon, Globe, Bell, Pin, PinOff, Users, BookOpen, Sparkles, Bot, ArrowLeft
 } from 'lucide-react';
+import { useIsPhone } from '../../lib/useIsPhone';
 import { isAudioReady, onAudioReadyChange, unlockAudio, playChime } from '../../lib/sound';
 import { API_URL } from '../../lib/config';
 
@@ -66,6 +67,21 @@ export const Inbox: React.FC = () => {
   const composer = useStore((state) => state.composer);
   // Another conversation open beside the chat (from Recent conversations or a merge): the list slides away
   const sideConversationOpen = !!(viewingMergedConversationId && activeConversationId && !composer);
+  // Phone-sized screen: one screen at a time (list → chat → details) with a bottom bar. Computers and
+  // tablets never get here, so their three-column layout below is unchanged.
+  const isPhone = useIsPhone();
+  const [phoneDetails, setPhoneDetails] = useState(false);
+  const [phoneMore, setPhoneMore] = useState(false);
+  useEffect(() => { setPhoneDetails(false); }, [activeConversationId]);
+  // Phone layout: draw under the notch and home bar (the layout pads itself with the safe areas)
+  useEffect(() => {
+    if (!isPhone) return;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!meta || meta.content.includes('viewport-fit')) return;
+    const before = meta.content;
+    meta.content = `${before}, viewport-fit=cover`;
+    return () => { meta.content = before; };
+  }, [isPhone]);
   const setComposer = useStore((state) => state.setComposer);
   const socket = useStore((state) => state.socket);
 
@@ -129,11 +145,7 @@ export const Inbox: React.FC = () => {
 
   // Deep links: "Copy link" (/agent/inbox?conversation=<id>&message=<id>) and the open conversation (?c=<id>)
   const deepLinkDone = useRef(false);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const convId = params.get('conversation') || params.get('c');
-    if (!convId || !token) { deepLinkDone.current = true; return; }
-    const messageId = params.get('message');
+  const openLinkedConversation = (convId: string, messageId: string | null) =>
     fetch(`${API_URL}/api/tickets/${encodeURIComponent(convId)}`, { headers: { 'Authorization': `Bearer ${token}` } })
       .then(res => (res.ok ? res.json() : null))
       .then(conv => {
@@ -146,8 +158,12 @@ export const Inbox: React.FC = () => {
         setActiveConversationId(conv.id);
         if (messageId) setFocusMessageId(messageId);
       })
-      .catch(e => console.error(e))
-      .finally(() => { deepLinkDone.current = true; });
+      .catch(e => console.error(e));
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const convId = params.get('conversation') || params.get('c');
+    if (!convId || !token) { deepLinkDone.current = true; return; }
+    openLinkedConversation(convId, params.get('message')).finally(() => { deepLinkDone.current = true; });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const setInboxNavOpen = useStore((state) => state.setInboxNavOpen);
@@ -230,7 +246,10 @@ export const Inbox: React.FC = () => {
     const onMsg = (e: MessageEvent) => {
       if (e.data?.type !== 'open-url' || typeof e.data.url !== 'string') return;
       const u = new URL(e.data.url, window.location.origin);
-      if (u.origin === window.location.origin && u.pathname.startsWith('/agent')) routeTo(u.pathname + u.search);
+      if (u.origin !== window.location.origin || !u.pathname.startsWith('/agent')) return;
+      const convId = u.searchParams.get('c');
+      if (convId) { setComposer(null); openLinkedConversation(convId, null); }
+      else routeTo(u.pathname + u.search);
     };
     navigator.serviceWorker.addEventListener('message', onMsg);
     return () => navigator.serviceWorker.removeEventListener('message', onMsg);
@@ -375,6 +394,131 @@ export const Inbox: React.FC = () => {
   );
 
   if (!agent) return null;
+
+  if (isPhone) {
+    const inChat = isChatTab && activeTab !== 'search' && !composer && !!activeConversationId;
+    const go = (fn: () => void) => { setPhoneMore(false); setComposer(null); fn(); };
+    const bar = [
+      { key: 'inbox', label: 'Inbox', icon: InboxIcon, active: isChatTab, onClick: () => go(() => { setActiveConversationId(null); setActiveTab(isChatTab ? activeTab : lastQueue); }) },
+      { key: 'contacts', label: 'Contacts', icon: Users, active: activeTab === 'contacts', onClick: () => go(() => setActiveTab('contacts')) },
+      { key: 'analytics', label: 'Reports', icon: BarChart3, active: activeTab === 'analytics', onClick: () => go(() => setActiveTab('analytics')) },
+      { key: 'settings', label: 'Settings', icon: SettingsIcon, active: activeTab === 'settings' && !aiSection, onClick: () => go(() => setActiveTab('settings')) },
+    ];
+    const more = [
+      { key: 'knowledge', label: 'Knowledge base', icon: BookOpen, onClick: () => go(() => setActiveTab('knowledge')) },
+      { key: 'ai', label: 'AI Assistant', icon: Sparkles, onClick: () => go(() => routeTo(settingsPath('ai'))) },
+      { key: 'aiAgent', label: 'AI Agent', icon: Bot, onClick: () => go(() => routeTo(settingsPath('aiAgent'))) },
+      { key: 'theme', label: darkMode ? 'Light mode' : 'Dark mode', icon: darkMode ? Sun : Moon, onClick: () => { toggleDarkMode(); setPhoneMore(false); } },
+      { key: 'sound', label: soundReady ? 'Play a test chime' : 'Turn on sound alerts', icon: Bell, onClick: () => { handleSoundButton(); setPhoneMore(false); } },
+    ];
+    return (
+      <div className={`phone-shell fixed inset-0 bg-canvas text-ink flex flex-col overflow-hidden${inChat ? ' phone-in-chat' : ''}`}>
+        <div className="flex-1 min-h-0 flex relative p-1.5 pb-0">
+          {isChatTab ? (
+            activeTab === 'search' && !composer ? (
+              <SearchPanel agents={agents} />
+            ) : composer ? (
+              <CreateTicketPanel agents={agents} onCreated={(conv) => { setStateFilter('open'); setActiveTab('created'); setActiveConversationId(conv.id); }} />
+            ) : inChat ? (
+              phoneDetails ? (
+                <div className="flex-1 min-w-0 h-full flex flex-col gap-1.5 overflow-hidden">
+                  <div className="ic-panel ic-panel-header gap-2 shrink-0">
+                    <button type="button" onClick={() => setPhoneDetails(false)} className="ic-icon-btn-ghost" aria-label="Back to the conversation"><ArrowLeft className="w-[18px] h-[18px]" /></button>
+                    <h2 className="ic-title flex-1 min-w-0">Details</h2>
+                  </div>
+                  <div className="flex-1 min-h-0 flex [&>*]:!w-full">
+                    {viewingMergedConversationId ? <MergedConversationPanel /> : <CustomerProfilePanel />}
+                  </div>
+                </div>
+              ) : (
+                <ChatWindow onBack={() => setActiveConversationId(null)} onDetails={() => setPhoneDetails(true)} />
+              )
+            ) : (
+              <div className="flex-1 min-w-0 h-full flex [&>*]:!w-full"><InboxList currentQueue={activeTab} viewTitle={viewTitle} agents={agents} /></div>
+            )
+          ) : activeTab === 'contacts' ? (
+            <Contacts onOpenConversation={openConversation} />
+          ) : activeTab === 'knowledge' ? (
+            <div className="ic-panel flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+              <KnowledgeBaseSettings onBack={() => setActiveTab(lastQueue)} />
+            </div>
+          ) : activeTab === 'analytics' ? (
+            <Analytics />
+          ) : activeTab === 'settings' ? (
+            <Settings />
+          ) : activeTab === 'testing' ? (
+            <TestingPanel />
+          ) : null}
+
+          {/* Inbox folders (Your inbox, Mentions, Views…): a panel that slides over the list */}
+          {isChatTab && !inChat && inboxNavOpen && (
+            <div className="absolute inset-0 z-40 flex animate-fade-in">
+              <div className="w-[85%] max-w-[320px] h-full flex bg-canvas shadow-pop [&>*]:!w-full">
+                <InboxNavPanel
+                  activeView={activeTab}
+                  onSelect={(v) => { selectView(v); setActiveConversationId(null); useStore.getState().setInboxNavOpen(false); }}
+                  counts={counts}
+                  agents={agents}
+                  me={agent}
+                  onSearch={() => { setComposer(null); setActiveTab('search'); useStore.getState().setInboxNavOpen(false); }}
+                  onOpenDashboard={() => { setActiveTab('analytics'); useStore.getState().setInboxNavOpen(false); }}
+                  onCreate={(kind) => { setComposer({ kind }); useStore.getState().setInboxNavOpen(false); }}
+                />
+              </div>
+              <button type="button" aria-label="Close the inbox menu" className="flex-1 bg-black/30" onClick={() => useStore.getState().setInboxNavOpen(false)} />
+            </div>
+          )}
+        </div>
+
+        {/* Bottom bar (hidden inside a conversation, which has its own back arrow) */}
+        {!inChat && (
+          <nav className="phone-bar shrink-0 flex items-stretch justify-around bg-canvas border-t border-line">
+            {bar.map(b => (
+              <button key={b.key} type="button" onClick={b.onClick} className={`flex-1 flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] ${b.active ? 'text-ink font-semibold' : 'text-muted'}`} aria-current={b.active ? 'page' : undefined}>
+                <b.icon className="w-[22px] h-[22px]" /> {b.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => setPhoneMore(true)} className="flex-1 flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] text-muted" aria-label="More">
+              <span className="relative"><AgentAvatar agent={agent} className="w-[22px] h-[22px] text-[9px]" />
+                <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-canvas ${agent.away ? 'bg-amber-400' : 'bg-emerald-500'}`} /></span>
+              More
+            </button>
+          </nav>
+        )}
+
+        {/* More: the rest of the side menu, your status and sign out */}
+        {phoneMore && (
+          <div className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/30 animate-fade-in" onClick={() => setPhoneMore(false)}>
+            <div className="phone-sheet bg-surface rounded-t-2xl p-2 shadow-pop" onClick={e => e.stopPropagation()}>
+              <button type="button" ref={profileButtonRef} onClick={() => setProfileMenuOpen(true)} className="w-full flex items-center gap-3 px-3 h-14 rounded-xl hover:bg-subtle text-left">
+                <AgentAvatar agent={agent} className="w-9 h-9 text-[13px]" />
+                <span className="flex-1 min-w-0"><span className="block truncate text-[15px] font-semibold">{agent.name}</span>
+                  <span className="block text-[13px] text-muted">{agent.away ? 'Away' : 'Online'} · status, theme and sign out</span></span>
+              </button>
+              <div className="h-px bg-line my-1" />
+              {more.map(m => (
+                <button key={m.key} type="button" onClick={m.onClick} className="w-full flex items-center gap-3 px-3 h-12 rounded-xl hover:bg-subtle text-[15px] text-left">
+                  <m.icon className="w-5 h-5 text-muted" /> {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {profileMenuOpen && (
+          <ProfileMenu
+            agent={agent}
+            avatar={<AgentAvatar agent={agent} className="w-10 h-10 text-[14px]" />}
+            anchor={profileButtonRef.current}
+            themePref={themePref}
+            onThemeChange={setThemePref}
+            onOpenSettings={(section) => { setPhoneMore(false); routeTo(settingsPath(section)); }}
+            onLogout={handleLogout}
+            onClose={() => { setProfileMenuOpen(false); setPhoneMore(false); }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen bg-canvas text-ink flex overflow-hidden p-2 pl-0 gap-2">

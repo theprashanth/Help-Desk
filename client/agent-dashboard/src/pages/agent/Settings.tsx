@@ -39,6 +39,7 @@ import AiSettings from '../../components/settings/AiSettings';
 import DataSettings from '../../components/settings/DataSettings';
 import { RichText, handleFormattedPaste } from '../../lib/richText';
 import { API_URL } from '../../lib/config';
+import { useIsPhone } from '../../lib/useIsPhone';
 import { WebPushState, webPushState, turnOnWebPush, turnOffWebPush, sendTestWebPush } from '../../lib/webPush';
 
 const BACKEND_URL = API_URL;
@@ -947,13 +948,15 @@ export const Settings: React.FC = () => {
   });
   const toggleGroup = (key: string) => setOpenGroups(g => ({ ...g, [key]: !g[key] }));
 
+  const phone = useIsPhone();
   const PAGE_TITLES: Record<Section, string> = SECTION_TITLES;
 
 
   return (
     <div className="flex gap-2 flex-1 min-w-0 h-full">
-      {/* Left Nav */}
-      <div className="ic-panel-side w-[300px] h-full shrink-0 flex flex-col">
+      {/* Left Nav (phone layout: the menu is its own screen, shown on Home) */}
+      {(!phone || section === 'home') && (
+      <div className={phone ? 'ic-panel-side flex-1 min-w-0 h-full flex flex-col' : 'ic-panel-side w-[300px] h-full shrink-0 flex flex-col'}>
         <div className="h-16 shrink-0 flex items-center px-5">
           <h1 className="text-[24px] font-semibold tracking-tight text-ink">Settings</h1>
         </div>
@@ -1008,8 +1011,10 @@ export const Settings: React.FC = () => {
           </div>
         </nav>
       </div>
+      )}
 
-      {/* Content Panel */}
+      {/* Content Panel (phone layout: its own screen, with the back arrow to the menu) */}
+      {(!phone || section !== 'home') && (
       <div className="ic-panel flex-1 min-w-0 h-full flex flex-col">
         {section === 'teammates' && <TeammatesSettings onBack={() => setSection('home')} />}
         {section === 'officeHours' && <OfficeHoursSettings onBack={() => setSection('home')} />}
@@ -1067,6 +1072,7 @@ export const Settings: React.FC = () => {
         </div>
         </>)}
       </div>
+      )}
     </div>
   );
 };
