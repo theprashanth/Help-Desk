@@ -12,7 +12,7 @@ import { resolveCustomerId } from '../services/customerIdentity';
 import { verifyUserHash } from '../services/messenger';
 import { toCustomerView } from '../services/conversationView';
 import {
-  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, validPhone, validEmail, knownWelcomeOf, knownMenuOf,
+  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, validPhone, validEmail, knownWelcomeOf, knownFirstWelcomeOf, knownMenuOf,
 } from '../services/chatFlow';
 import { ChatFlow, ChatFlowOptionActions, Conversation, ConversationBotState, Message } from '../../../shared/src/types';
 import { teamsRepo, pickFromTeam } from '../services/teams';
@@ -201,15 +201,17 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     const bot: ConversationBotState = { state: 'menu', node: null, path: [], version };
     const convRepo = RepositoryFactory.getConversationRepository();
 
-    // Opened earlier and left at the menu (no option tapped, nothing typed): carry on in that chat instead of
-    // starting another, unless they just answered the details form (that belongs in a fresh transcript)
     // Greeting for this start: people whose details we already have (the form was skipped) are greeted, not
-    // asked for details and thanked
+    // asked for details and thanked. "Welcome back" only once they have really chatted with us before: a
+    // signed-in user opening the Messenger for the first time gets the first-chat greeting.
+    const { isUntouchedFlow } = await import('../services/conversationView');
     const firstName = customer.name !== `Guest #${customerId.slice(-4)}` ? customer.name : '';
     const known = flow.askDetails && flow.questions.length > 0 && !given.length;
-    const welcome = known ? fillName(knownWelcomeOf(flow), firstName) : flow.welcome;
+    const chattedBefore = known && (await convRepo.query({ customerId })).some(c => !c.mergedInto && !isUntouchedFlow(c));
+    const welcome = known ? fillName(chattedBefore ? knownWelcomeOf(flow) : knownFirstWelcomeOf(flow), firstName) : flow.welcome;
+    // Opened earlier and left at the menu (no option tapped, nothing typed): carry on in that chat instead of
+    // starting another, unless they just answered the details form (that belongs in a fresh transcript)
     if (!given.length) {
-      const { isUntouchedFlow } = await import('../services/conversationView');
       const dayAgo = Date.now() - 24 * 3600_000;
       const earlier = (await convRepo.query({ customerId }))
         .filter(c => isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo)

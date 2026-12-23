@@ -773,7 +773,8 @@ export interface ChatFlow {
   detailsPlaceholder: string; // composer text while answering ("Enter details in the input field")
   menuPrompt: string;         // "Thanks, {name}! How can we help you today? Please select an option below."
   /** People whose details we already have (the form is skipped): greet them instead of thanking them. Unset = defaults. */
-  knownWelcome?: string;      // "Hey {name} 👋 Welcome back!"
+  knownWelcome?: string;      // "Hey {name} 👋 Welcome back!" (they have chatted before)
+  knownFirstWelcome?: string; // "Hey {name} 👋 Welcome!" (their first chat: details came from the app or your user database)
   knownMenuPrompt?: string;   // "How can we help you today? Please select your issue type below." (also after Back)
   options: ChatFlowOption[];  // main categories
   askResolved: boolean;       // after an answer: "Did this solve your issue?"

@@ -12,8 +12,10 @@ const CONTACT = '\n\nNeed help? Contact support - we’re here!';
 
 /** For people whose details we already have (the details form is skipped). */
 export const DEFAULT_KNOWN_WELCOME = 'Hey {name} 👋 Welcome back!';
+export const DEFAULT_KNOWN_FIRST_WELCOME = 'Hey {name} 👋 Welcome!';
 export const DEFAULT_KNOWN_MENU = 'How can we help you today? Please select your issue type below.';
 export const knownWelcomeOf = (f: ChatFlow) => f.knownWelcome?.trim() || DEFAULT_KNOWN_WELCOME;
+export const knownFirstWelcomeOf = (f: ChatFlow) => f.knownFirstWelcome?.trim() || DEFAULT_KNOWN_FIRST_WELCOME;
 export const knownMenuOf = (f: ChatFlow) => f.knownMenuPrompt?.trim() || DEFAULT_KNOWN_MENU;
 
 export function defaultChatFlow(): ChatFlow {
@@ -32,6 +34,7 @@ export function defaultChatFlow(): ChatFlow {
     detailsPlaceholder: 'Enter details in the input field',
     menuPrompt: 'Thanks, {name}!\nHow can we help you today? Please select an option below.',
     knownWelcome: DEFAULT_KNOWN_WELCOME,
+    knownFirstWelcome: DEFAULT_KNOWN_FIRST_WELCOME,
     knownMenuPrompt: DEFAULT_KNOWN_MENU,
     options: [
       menu('My Account Information', SUB_PROMPT('Account Information'), [
@@ -213,6 +216,7 @@ export function validateChatFlow(input: any): ChatFlow {
     detailsPlaceholder: str(input.detailsPlaceholder ?? '', 'Placeholder while answering', LIMITS.short, true),
     menuPrompt: str(input.menuPrompt, 'Main menu message', LIMITS.text),
     knownWelcome: str(input.knownWelcome ?? '', 'Welcome for people we know', LIMITS.text, true),
+    knownFirstWelcome: str(input.knownFirstWelcome ?? '', 'Welcome for people we know, on their first chat', LIMITS.text, true),
     knownMenuPrompt: str(input.knownMenuPrompt ?? '', 'Menu message for people we know', LIMITS.text, true),
     options: options.map((o: any, i: number) => option(o, 1, `Main menu option ${i + 1}`)),
     askResolved: bool(input.askResolved, 'askResolved'),

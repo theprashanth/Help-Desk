@@ -1341,9 +1341,12 @@ export default function ChatFlowSettings({ onBack }: { onBack: () => void }) {
         <SettingsFormSection title="Main menu" description="Shown after the details (or right after the welcome message).">
           <TextField id="cf-menu-prompt" label="Message" value={f.menuPrompt} onChange={v => set('menuPrompt', v)} max={LIMITS.text} disabled={readOnly} multiline rows={3}
             help={<><code className="font-mono">{'{name}'}</code> is replaced with the visitor’s first name (or “there”).</>} />
-          <TextField id="cf-known-welcome" label="Welcome for people we already know" value={f.knownWelcome ?? ''} onChange={v => set('knownWelcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2}
+          <TextField id="cf-known-first-welcome" label="Welcome for people we already know, on their first chat" value={f.knownFirstWelcome ?? ''} onChange={v => set('knownFirstWelcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2}
+            placeholder="Hey {name} 👋 Welcome!"
+            help="Used instead of the welcome message when we already have their details (from your app or your user database, so the form is skipped) but they haven’t chatted with you yet. Empty = the example shown." />
+          <TextField id="cf-known-welcome" label="Welcome for people we already know, when they come back" value={f.knownWelcome ?? ''} onChange={v => set('knownWelcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2}
             placeholder="Hey {name} 👋 Welcome back!"
-            help="Used instead of the welcome message when we already have their details (so the form is skipped). Empty = the example shown." />
+            help="Used instead of the welcome message when we already have their details and they have chatted with you before. Empty = the example shown." />
           <TextField id="cf-known-menu" label="Menu message for people we already know" value={f.knownMenuPrompt ?? ''} onChange={v => set('knownMenuPrompt', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2}
             placeholder="How can we help you today? Please select your issue type below."
             help={<>Used instead of the message above for them, and whenever someone taps Back to the main menu. <code className="font-mono">{'{name}'}</code> works here too.</>} />
