@@ -23,7 +23,7 @@ export function defaultChatFlow(): ChatFlow {
     enabled: false,
     botName: 'Chai Shots Support',
     botSubtitle: 'Here to help, anytime.',
-    welcome: 'Hi there! Welcome to Chai Shots Support!\n\nBefore we start, please share 3 quick details so our team can help you.',
+    welcome: 'Hi there! Welcome to Chai Shots Support!\n\nBefore we start, please share {details} so our team can help you.',
     askDetails: true,
     questions: [
       { id: id(), type: 'name', label: 'Your name', placeholder: 'Full name', required: true },
@@ -259,6 +259,10 @@ export function optionsAt(flow: ChatFlow, node: string | null): ChatFlowOption[]
 
 export const fillName = (text: string, name?: string) =>
   text.replace(/\{name\}/g, (name || '').trim().split(/\s+/)[0] || 'there');
+
+/** {details} in the welcome: how many questions this visitor is actually asked (ones your app already passed are skipped). */
+export const fillDetails = (text: string, count: number) =>
+  text.replace(/\{details\}/g, count === 1 ? '1 quick detail' : count > 1 ? `${count} quick details` : 'a few quick details');
 
 /** E.164-ish: +<country><number>, 8–15 digits in total. */
 export const validPhone = (v: string) => /^\+[1-9]\d{7,14}$/.test(v.replace(/[\s()-]/g, ''));

@@ -95,6 +95,7 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
         ...(heading ? { heading } : {}),
         ...(subheading ? { subheading } : {}),
         ...(typeof h.greetUser === 'boolean' ? { greetUser: h.greetUser } : {}),
+        ...(['left', 'center', 'greeting', 'hidden'].includes(h.logo) ? { logo: h.logo } : {}),
         ...(typeof h.showHeading === 'boolean' ? { showHeading: h.showHeading } : {}),
         ...(startLabel ? { startLabel } : {}),
         ...(links ? { links } : {}),

@@ -134,6 +134,7 @@ data class HDHome(
     val subheading: String? = null,   // replaces "How can we help?"
     val showHeading: Boolean? = null,
     val greetUser: Boolean? = null,   // "Hi {name} 👋" when we know the name
+    val logo: String? = null,         // where the logo goes: left (default), center, greeting (above it, larger) or hidden
 )
 
 @Serializable
