@@ -7,7 +7,7 @@ import Button from '../../components/ui/Button';
 import {
   Bell, Calendar, User, ShieldAlert, Check,
   MessageSquare, Puzzle, Globe, ChevronRight,
-  Home, Shield, Languages, CreditCard, Activity,
+  Home, Shield, Languages, CreditCard,
   Mail, Phone, ArrowLeft,
   Zap, Hash, Plus, X, Edit2, Trash2, Search, ChevronDown, PanelLeft, Users, Clock, SlidersHorizontal, Workflow, Sparkles, ArrowUpDown, Timer, UsersRound, ScrollText, Code2, Contact, BookOpen, Megaphone, UserCheck
 , Bot, Upload, Ticket, Smartphone } from 'lucide-react';
@@ -358,94 +358,33 @@ export const Settings: React.FC = () => {
   // ── Home Hub ─────────────────────────────────────────────────────────────
   const HomeSection = () => (
     <div className="flex flex-col gap-10 max-w-6xl">
-      <p className="text-[14px] text-muted -mb-4">Manage your workspace, messenger, and integrations.</p>
-
-      {/* Workspace Group */}
-      <div>
-        <h2 className="ic-section-title mb-4">Workspace</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[
-            { icon: SlidersHorizontal, label: 'General', desc: 'Workspace name, time zone and snooze options', target: 'general' as Section },
-            { icon: Shield, label: 'Security', desc: 'Two-factor sign-in, IP allowlist, sessions, Messenger identity verification and attachments', target: 'security' as Section },
-            { icon: Calendar, label: 'Office Hours', desc: 'Set your support availability', target: 'officeHours' as Section },
-            { icon: Languages, label: 'Multilingual', desc: 'Show the Messenger in each visitor’s language', target: 'multilingual' as Section },
-            { icon: Globe, label: 'Brands', desc: 'Several brands in one inbox, each with its own Messenger look', target: 'brands' as Section },
-            { icon: Activity, label: 'Teammates', desc: 'Invite and manage agents', target: 'teammates' as Section },
-          ].map((item: { icon: any; label: string; desc: string; target: Section; badge?: string; tab?: string; soon?: boolean }) => (
-            <button
-              key={item.label}
-              disabled={item.soon}
-              onClick={() => { if (item.soon) return; if (item.tab) setMessengerTab(item.tab as MessengerTab); setSection(item.target); }}
-              className={`${item.soon ? 'ic-card opacity-60 cursor-default' : 'ic-card-hover'} p-5 flex items-start gap-4 text-left`}
-            >
-              <div className="ic-tile-icon bg-violet-200/70 text-violet-900 dark:bg-violet-400/20 dark:text-violet-200">
-                <item.icon className="w-5 h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[15px] font-medium text-ink flex items-center gap-1.5">
-                  {item.label} {item.badge && <span className="text-[13px]">{item.badge}</span>}
-                  {item.soon && <span className="ic-badge text-[11px]">Coming soon</span>}
-                </p>
-                <p className="text-[14px] text-muted mt-0.5 leading-snug">{item.desc}</p>
-              </div>
-            </button>
-          ))}
+      <p className="text-[14px] text-muted -mb-4">Everything in the menu, grouped the same way.</p>
+      {navGroups.map(g => (
+        <div key={g.key}>
+          <h2 className="ic-section-title mb-4">{g.label}</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {g.items.map(item => (
+              <button
+                key={item.label}
+                disabled={item.soon}
+                onClick={() => { if (!item.soon) item.go(); }}
+                className={`${item.soon ? 'ic-card opacity-60 cursor-default' : 'ic-card-hover'} p-5 flex items-start gap-4 text-left`}
+              >
+                <div className={`ic-tile-icon ${g.tile}`}>
+                  <item.icon className="w-5 h-5" strokeWidth={2.2} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium text-ink flex items-center gap-1.5">
+                    {item.label} {item.badge && <span className="text-[13px] text-muted">{item.badge}</span>}
+                    {item.soon && <span className="ic-badge text-[11px]">Coming soon</span>}
+                  </p>
+                  <p className="text-[14px] text-muted mt-0.5 leading-snug">{item.desc}</p>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-
-      {/* Subscription Group */}
-      <div>
-        <h2 className="ic-section-title mb-4">Subscription</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[
-            { icon: CreditCard, label: 'Billing', desc: 'Manage your plan and payment details', disabled: true },
-            { icon: Activity, label: 'Usage', desc: 'View billed usage and set limits', disabled: true },
-          ].map(item => (
-            <button
-              key={item.label}
-              disabled={item.disabled}
-              title={item.disabled ? 'Coming soon' : undefined}
-              className={`p-5 flex items-start gap-4 text-left ${item.disabled ? 'ic-card opacity-60 cursor-default' : 'ic-card-hover'}`}
-            >
-              <div className="ic-tile-icon bg-emerald-200/70 text-emerald-900 dark:bg-emerald-400/20 dark:text-emerald-200">
-                <item.icon className="w-5 h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[15px] font-medium text-ink flex items-center gap-1.5">{item.label}{item.disabled && <span className="ic-badge text-[11px]">Coming soon</span>}</p>
-                <p className="text-[14px] text-muted mt-0.5 leading-snug">{item.desc}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Channels Group */}
-      <div>
-        <h2 className="ic-section-title mb-4">Channels</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[
-            { icon: MessageSquare, label: 'Messenger Live Chat', desc: 'Install and customize your Messenger', onClick: () => { setMessengerTab('overview'); setSection('messenger'); } },
-            { icon: Workflow, label: 'Chat flow', desc: 'Greet visitors, collect details and answer common questions', onClick: () => setSection('chatFlow') },
-            { icon: Mail, label: 'Email', desc: 'Send replies by email and receive customer emails', onClick: () => setSection('email') },
-            { icon: Phone, label: 'Phone', desc: 'Set up phone and SMS support', onClick: () => {}, soon: true },
-          ].map((item: { icon: any; label: string; desc: string; onClick: () => void; soon?: boolean }) => (
-            <button
-              key={item.label}
-              disabled={item.soon}
-              onClick={item.onClick}
-              className={`${item.soon ? 'ic-card opacity-60 cursor-default' : 'ic-card-hover'} p-5 flex items-start gap-4 text-left`}
-            >
-              <div className="ic-tile-icon bg-pink-200/70 text-pink-900 dark:bg-pink-400/20 dark:text-pink-200">
-                <item.icon className="w-5 h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[15px] font-medium text-ink flex items-center gap-1.5">{item.label}{item.soon && <span className="ic-badge text-[11px]">Coming soon</span>}</p>
-                <p className="text-[14px] text-muted mt-0.5 leading-snug">{item.desc}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
+      ))}
     </div>
   );
 
@@ -944,9 +883,57 @@ export const Settings: React.FC = () => {
 
   // Purely visual: which sidebar groups are expanded
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    workspace: true, channels: true, engage: true, inbox: true, data: true, personal: true,
+    workspace: true, channels: true, engage: true, inbox: true, integrations: true, security: true, data: true, personal: true,
   });
   const toggleGroup = (key: string) => setOpenGroups(g => ({ ...g, [key]: !g[key] }));
+
+  // The Settings menu and the Settings home page both show this list, in these groups
+  type NavEntry = { icon: any; label: string; desc: string; go: () => void; active: boolean; soon?: boolean; badge?: string };
+  const navGroups: { key: string; label: string; tile: string; items: NavEntry[] }[] = [
+    { key: 'workspace', label: 'Workspace', tile: 'bg-violet-200/70 text-violet-900 dark:bg-violet-400/20 dark:text-violet-200', items: [
+      { icon: SlidersHorizontal, label: 'General', desc: 'Workspace name, time zone and snooze options', go: () => setSection('general'), active: section === 'general' },
+      { icon: Users, label: 'Teammates', desc: 'Invite and manage teammates and their roles', go: () => setSection('teammates'), active: section === 'teammates' },
+      { icon: UsersRound, label: 'Teams', desc: 'Group teammates and route conversations to a team', go: () => setSection('teams'), active: section === 'teams' },
+      { icon: Clock, label: 'Office hours', desc: 'When your team is available, and reply times customers see', go: () => setSection('officeHours'), active: section === 'officeHours' },
+      { icon: Languages, label: 'Multilingual', desc: 'Show the Messenger in each visitor’s language', go: () => setSection('multilingual'), active: section === 'multilingual' },
+      { icon: Globe, label: 'Brands', desc: 'Several brands in one inbox, each with its own Messenger look', go: () => setSection('brands'), active: section === 'brands' },
+      { icon: CreditCard, label: 'Billing', desc: 'Your plan, payment details and usage', go: () => {}, active: false, soon: true },
+    ] },
+    { key: 'channels', label: 'Channels', tile: 'bg-pink-200/70 text-pink-900 dark:bg-pink-400/20 dark:text-pink-200', items: [
+      { icon: MessageSquare, label: 'Messenger Live Chat', desc: 'Install and customize your Messenger', go: () => { setMessengerTab('overview'); setSection('messenger'); }, active: section === 'messenger' },
+      { icon: Workflow, label: 'Chat flow', desc: 'Greet visitors, collect details and answer common questions', go: () => setSection('chatFlow'), active: section === 'chatFlow' },
+      { icon: Mail, label: 'Email', desc: 'Send replies by email and receive customer emails', go: () => setSection('email'), active: section === 'email' },
+      { icon: Phone, label: 'Phone', desc: 'Phone and SMS support', go: () => {}, active: false, soon: true },
+    ] },
+    { key: 'engage', label: 'Self-service & outreach', tile: 'bg-amber-200/70 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200', items: [
+      { icon: BookOpen, label: 'Knowledge base', desc: 'Help articles customers can search in the Messenger', go: () => setSection('help'), active: section === 'help' },
+      { icon: Megaphone, label: 'Proactive messages', desc: 'Messages, surveys, checklists and tours you send first', go: () => setSection('outbound'), active: section === 'outbound' },
+    ] },
+    { key: 'inbox', label: 'Inbox', tile: 'bg-sky-200/70 text-sky-900 dark:bg-sky-400/20 dark:text-sky-200', items: [
+      { icon: UserCheck, label: 'Assignments', desc: 'Who new conversations go to, and how they’re shared out', go: () => setSection('assignments'), active: section === 'assignments' },
+      { icon: Zap, label: 'Macros', desc: 'Saved replies and actions for common questions', go: () => setSection('macros'), active: section === 'macros', badge: macros.length > 0 ? String(macros.length) : undefined },
+      { icon: Ticket, label: 'Ticket types', desc: 'Kinds of tickets, their fields and states', go: () => setSection('ticketTypes'), active: section === 'ticketTypes' },
+      { icon: Timer, label: 'SLAs', desc: 'Reply and resolution time targets', go: () => setSection('sla'), active: section === 'sla' },
+      { icon: Bot, label: 'AI Agent', desc: 'Answers customers first and hands over to your team', go: () => setSection('aiAgent'), active: section === 'aiAgent' },
+      { icon: Sparkles, label: 'AI assistant', desc: 'The AI model, and AI help for your team while replying', go: () => setSection('ai'), active: section === 'ai' },
+    ] },
+    { key: 'integrations', label: 'Integrations', tile: 'bg-indigo-200/70 text-indigo-900 dark:bg-indigo-400/20 dark:text-indigo-200', items: [
+      { icon: Puzzle, label: 'Integrations', desc: 'Connect Slack, webhooks and other apps', go: () => setSection('integrations'), active: section === 'integrations' },
+      { icon: Code2, label: 'Developers', desc: 'API access tokens and developer tools', go: () => setSection('developers'), active: section === 'developers' },
+    ] },
+    { key: 'security', label: 'Security', tile: 'bg-slate-200/80 text-slate-900 dark:bg-slate-400/20 dark:text-slate-200', items: [
+      { icon: Shield, label: 'Security', desc: 'Two-factor sign-in, IP allowlist, sessions, Messenger identity verification and attachments', go: () => openSecurity('workspace'), active: section === 'security' },
+      { icon: ScrollText, label: 'Audit log', desc: 'Who changed what, and when', go: () => setSection('audit'), active: section === 'audit' },
+    ] },
+    { key: 'data', label: 'Data', tile: 'bg-emerald-200/70 text-emerald-900 dark:bg-emerald-400/20 dark:text-emerald-200', items: [
+      { icon: Contact, label: 'People data', desc: 'Extra fields on people, like their plan or number of seats', go: () => setSection('peopleData'), active: section === 'peopleData' },
+      { icon: ArrowUpDown, label: 'Imports & exports', desc: 'Bring in past conversations and export your data', go: () => setSection('data'), active: section === 'data' },
+    ] },
+    { key: 'personal', label: 'Personal', tile: 'bg-stone-200/80 text-stone-900 dark:bg-stone-400/20 dark:text-stone-200', items: [
+      { icon: User, label: 'Details', desc: 'Your name, photo, password and two-factor sign-in', go: () => setSection('profile'), active: section === 'profile' },
+      { icon: Bell, label: 'Notifications', desc: 'Sounds, desktop alerts and appearance', go: () => setSection('notifications'), active: section === 'notifications' || section === 'workspace' },
+    ] },
+  ];
 
   const phone = useIsPhone();
   const PAGE_TITLES: Record<Section, string> = SECTION_TITLES;
@@ -964,50 +951,11 @@ export const Settings: React.FC = () => {
           <SettingsNavItem icon={Home} label="Home" active={section === 'home'} onClick={() => setSection('home')} />
 
           <div className="mt-2 flex flex-col gap-0.5">
-            <SettingsNavGroup label="Workspace" open={openGroups.workspace} onToggle={() => toggleGroup('workspace')}>
-              <SettingsNavItem icon={SlidersHorizontal} label="General" active={section === 'general'} onClick={() => setSection('general')} />
-              <SettingsNavItem icon={Users} label="Teammates" active={section === 'teammates'} onClick={() => setSection('teammates')} />
-              <SettingsNavItem icon={UsersRound} label="Teams" active={section === 'teams'} onClick={() => setSection('teams')} />
-              <SettingsNavItem icon={Clock} label="Office hours" active={section === 'officeHours'} onClick={() => setSection('officeHours')} />
-              <SettingsNavItem icon={Languages} label="Multilingual" active={section === 'multilingual'} onClick={() => setSection('multilingual')} />
-              <SettingsNavItem icon={Globe} label="Brands" active={section === 'brands'} onClick={() => setSection('brands')} />
-              <SettingsNavItem icon={Timer} label="SLAs" active={section === 'sla'} onClick={() => setSection('sla')} />
-              <SettingsNavItem icon={Puzzle} label="Integrations" active={section === 'integrations'} onClick={() => setSection('integrations')} />
-              <SettingsNavItem icon={Code2} label="Developers" active={section === 'developers'} onClick={() => setSection('developers')} />
-              <SettingsNavItem icon={Sparkles} label="AI assistant" active={section === 'ai'} onClick={() => setSection('ai')} />
-              <SettingsNavItem icon={Bot} label="AI Agent" active={section === 'aiAgent'} onClick={() => setSection('aiAgent')} />
-              <SettingsNavItem icon={Shield} label="Security" active={section === 'security'} onClick={() => openSecurity('workspace')} />
-              <SettingsNavItem icon={ScrollText} label="Audit log" active={section === 'audit'} onClick={() => setSection('audit')} />
-              <SettingsNavItem icon={CreditCard} label="Billing" active={false} onClick={() => {}} soon />
-            </SettingsNavGroup>
-
-            <SettingsNavGroup label="Channels" open={openGroups.channels} onToggle={() => toggleGroup('channels')}>
-              <SettingsNavItem icon={MessageSquare} label="Messenger Live Chat" active={section === 'messenger'} onClick={() => { setMessengerTab('overview'); setSection('messenger'); }} />
-              <SettingsNavItem icon={Workflow} label="Chat flow" active={section === 'chatFlow'} onClick={() => setSection('chatFlow')} />
-              <SettingsNavItem icon={Mail} label="Email" active={section === 'email'} onClick={() => setSection('email')} />
-              <SettingsNavItem icon={Phone} label="Phone" active={false} onClick={() => {}} soon />
-            </SettingsNavGroup>
-
-            <SettingsNavGroup label="Self-service & outreach" open={openGroups.engage} onToggle={() => toggleGroup('engage')}>
-              <SettingsNavItem icon={BookOpen} label="Knowledge base" active={section === 'help'} onClick={() => setSection('help')} />
-              <SettingsNavItem icon={Megaphone} label="Proactive messages" active={section === 'outbound'} onClick={() => setSection('outbound')} />
-            </SettingsNavGroup>
-
-            <SettingsNavGroup label="Inbox" open={openGroups.inbox} onToggle={() => toggleGroup('inbox')}>
-              <SettingsNavItem icon={UserCheck} label="Assignments" active={section === 'assignments'} onClick={() => setSection('assignments')} />
-              <SettingsNavItem icon={Zap} label="Macros" active={section === 'macros'} onClick={() => setSection('macros')} badge={macros.length > 0 ? String(macros.length) : undefined} />
-              <SettingsNavItem icon={Ticket} label="Ticket types" active={section === 'ticketTypes'} onClick={() => setSection('ticketTypes')} />
-            </SettingsNavGroup>
-
-            <SettingsNavGroup label="Data" open={openGroups.data} onToggle={() => toggleGroup('data')}>
-              <SettingsNavItem icon={Contact} label="People data" active={section === 'peopleData'} onClick={() => setSection('peopleData')} />
-              <SettingsNavItem icon={ArrowUpDown} label="Imports & exports" active={section === 'data'} onClick={() => setSection('data')} />
-            </SettingsNavGroup>
-
-            <SettingsNavGroup label="Personal" open={openGroups.personal} onToggle={() => toggleGroup('personal')}>
-              <SettingsNavItem icon={User} label="Details" active={section === 'profile'} onClick={() => setSection('profile')} />
-              <SettingsNavItem icon={Bell} label="Notifications" active={section === 'notifications' || section === 'workspace'} onClick={() => setSection('notifications')} />
-            </SettingsNavGroup>
+            {navGroups.map(g => (
+              <SettingsNavGroup key={g.key} label={g.label} open={openGroups[g.key] !== false} onToggle={() => toggleGroup(g.key)}>
+                {g.items.map(item => <SettingsNavItem key={item.label} icon={item.icon} label={item.label} active={item.active} onClick={item.go} badge={item.badge} soon={item.soon} />)}
+              </SettingsNavGroup>
+            ))}
           </div>
         </nav>
       </div>

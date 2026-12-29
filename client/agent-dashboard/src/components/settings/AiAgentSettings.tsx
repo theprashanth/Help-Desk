@@ -8,7 +8,7 @@ import AiNotesEditor from './AiNotesEditor';
 import AiTrainingEditor from './AiTrainingEditor';
 import { BACKEND_URL, SettingsPageHeader, SettingsFormSection } from './shared';
 
-type TestResult = { reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; asking?: boolean; backup?: string; direct?: string; handoff: boolean; reason?: string; wouldSay: string };
+type TestResult = { offTopic?: boolean; reply: string; confidence: number; sources: { id: string; title: string }[]; trained?: { id: string; question: string }; asking?: boolean; backup?: string; direct?: string; handoff: boolean; reason?: string; wouldSay: string };
 type Stats = { days: number; total: number; active: number; resolved: number; handoff: number; resolutionRate: number | null; replies: number; topHandoffReasons: { reason: string; count: number }[] };
 
 function Toggle({ checked, onChange, disabled, label, hint }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; hint?: string }) {
@@ -43,6 +43,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
   const [hasHours, setHasHours] = useState(true);
   const [clock, setClock] = useState({ today: '', timezone: '' });
   const [testDevice, setTestDevice] = useState('');
+  const [testCountry, setTestCountry] = useState('');
   const [testAway, setTestAway] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +89,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
     if (!question.trim()) return;
     setTesting(true); setTestError(null); setTest(null);
     try {
-      const res = await fetch(`${BACKEND_URL}/api/ai-agent/test`, { method: 'POST', headers, body: JSON.stringify({ question, away: testAway, device: testDevice || undefined }) });
+      const res = await fetch(`${BACKEND_URL}/api/ai-agent/test`, { method: 'POST', headers, body: JSON.stringify({ question, away: testAway, device: testDevice || undefined, country: testCountry || undefined }) });
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || 'Test failed');
       setTest(r);
@@ -196,6 +197,8 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
               <SettingsFormSection title="What it knows about the moment" description="Facts it gets with each question, so it can answer for this customer, right now.">
                 <div className="flex flex-col gap-3">
                   <Toggle checked={d.useDevice} disabled={ro} onChange={v => set('useDevice', v)} label="The customer’s device" hint="Phone model, system and app version in the apps; browser on the website. It gives the steps for that device." />
+                  <Toggle checked={d.useCountry !== false} disabled={ro} onChange={v => set('useCountry', v)} label="The customer’s country"
+                    hint="Where they’re connecting from, found from their internet address. When your replies or notes give different steps for different countries (like cancelling inside or outside India), it uses the right ones. Travellers and VPNs can show another country, so it asks when it matters." />
                   <Toggle checked={d.useIssues} disabled={ro} onChange={v => set('useIssues', v)} label="Problems you’re working on" hint="Open issues with a public notice. It says you’re aware instead of troubleshooting." />
                 </div>
               </SettingsFormSection>
@@ -211,6 +214,8 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                       </label>
                     ))}
                   </div>
+                  <Toggle checked={d.onlyOnTopic !== false} disabled={ro} onChange={v => set('onlyOnTopic', v)} label="Only answer questions about your business"
+                    hint="Questions about anything else (general knowledge, homework, coding, news, other apps) get a short, polite “I can only help with questions about us” instead of an answer, and aren’t handed to your team. Each one shows in the conversation’s activity." />
                   <label className="flex flex-col gap-1.5 max-w-sm">
                     <span className="text-[13px] font-medium text-ink">Answer only when at least {Math.round(d.minConfidence * 100)}% sure</span>
                     <input type="range" min={0.3} max={0.95} step={0.05} value={d.minConfidence} disabled={ro} onChange={e => set('minConfidence', Number(e.target.value))} />
@@ -254,6 +259,11 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                     <select className="ic-input !w-auto" value={testDevice} onChange={e => setTestDevice(e.target.value)}>
                       <option value="">an unknown device</option><option value="android">an Android phone</option><option value="ios">an iPhone</option><option value="web">the website</option>
                     </select>
+                    in
+                    <select className="ic-input !w-auto" value={testCountry} onChange={e => setTestCountry(e.target.value)}>
+                      <option value="">an unknown country</option>
+                      {['India', 'United States', 'United Kingdom', 'United Arab Emirates', 'Canada', 'Australia', 'Singapore'].map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
                   </label>
                   <label className="flex items-center gap-2.5">
                     <input type="checkbox" checked={testAway} onChange={e => setTestAway(e.target.checked)} />
@@ -266,6 +276,7 @@ export default function AiAgentSettings({ onBack, onOpenAi, onOpenHours }: { onB
                       <div className="flex items-center gap-2 text-[12.5px] font-medium">
                         {test.handoff
                           ? <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300"><UserRound className="w-3.5 h-3.5" /> Would hand over: {test.reason}</span>
+                          : test.offTopic ? <span className="inline-flex items-center gap-1.5 text-muted"><Sparkles className="w-3.5 h-3.5" /> Would decline: not about your business (not handed over)</span>
                           : test.asking ? <span className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300"><UserRound className="w-3.5 h-3.5" /> Would ask for details, then hand over</span>
                           : <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300"><Sparkles className="w-3.5 h-3.5" /> {test.direct ? 'Would send your reply as written' : `Would answer · ${Math.round(test.confidence * 100)}% sure`}</span>}
                       </div>

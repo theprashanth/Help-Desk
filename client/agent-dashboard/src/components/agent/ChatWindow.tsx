@@ -1296,12 +1296,12 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
             {/* Update ticket state */}
             {isPlainConversation ? (
               <>
-                {/* Conversations (Intercom-style): Convert to ticket + a direct Close */}
+                {/* Conversations: Convert to ticket + Close, which asks Resolved or close without resolving */}
                 <button onClick={() => setIssueDialog('convert')} className="ic-icon-btn" title="Convert to ticket">
                   <Ticket className="w-4 h-4" />
                 </button>
                 {!isClosedNow(ticket) && (
-                  <button onClick={() => handleStatusChange('closed')} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close  ⌘⇧Y">
+                  <button onClick={() => setShowCloseDialog(true)} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close: Resolved, or close without resolving (⌘⇧Y closes straight away)">
                     <CloseConversationIcon className="w-4 h-4" />
                   </button>
                 )}
@@ -2345,7 +2345,8 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
             <button
               onClick={() => handleSendMessage()}
               disabled={(!inputText.trim() && pendingAttachments.length === 0 && (isInternal || pendingArticles.length === 0)) || uploading || translating}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[14px] font-semibold text-ink hover:bg-ink/[0.06] disabled:text-faint disabled:pointer-events-none transition-colors"
+              // Something to send: a filled button, so it stands out (empty: plain grey text)
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-[14px] font-semibold bg-ink text-on-ink hover:bg-ink/85 disabled:bg-transparent disabled:text-faint disabled:pointer-events-none transition-colors"
             >
               {isInternal ? 'Add note' : translating ? 'Translating…' : 'Send'}
               <Send className="w-3.5 h-3.5" />

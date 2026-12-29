@@ -134,6 +134,8 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
   const setConversationStatus = (convId: string, status: string) => putTicket(`${BACKEND_URL}/api/tickets/${convId}`, { status });
   // Row close icon: ask Resolved vs close without resolving
   const [closingConv, setClosingConv] = useState<{ id: string; status: string; ticketNumber: string } | null>(null);
+  // Several selected: Close asks Resolved or close without resolving too
+  const [bulkClosing, setBulkClosing] = useState(false);
 
   // Which view/state/filters the current list was loaded for. Auto-selecting the first
   // conversation waits until the list matches what's on screen, so a deep link (or a just-created
@@ -474,7 +476,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
   const bulkItems: BulkItem[] = (() => {
     switch (bulkView) {
       case 'root': return [
-        { key: 'close', label: `Close ${plural(n)}`, icon: <CloseConversationIcon className="w-4 h-4" />, run: () => runBulk('status', 'closed', k => `Closed ${plural(k)}`) },
+        { key: 'close', label: `Close ${plural(n)}`, icon: <CloseConversationIcon className="w-4 h-4" />, run: () => { setBulkView(null); setBulkClosing(true); } },
         { key: 'state', label: 'Change state', icon: <CircleDot className="w-4 h-4" />, run: () => openBulk('state'), sub: true },
         { key: 'snooze', label: 'Snooze', icon: <AlarmClock className="w-4 h-4" />, run: () => openBulk('snooze'), sub: true },
         { key: 'assign', label: 'Assign to', icon: <UserCheck className="w-4 h-4" />, run: () => openBulk('assign'), sub: true },
@@ -491,7 +493,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
         { key: 'open', label: 'In progress', icon: <CircleDot className="w-4 h-4 text-accent" />, run: () => runBulk('status', 'open', k => `Moved ${plural(k)} to In progress`) },
         { key: 'waiting', label: 'Waiting on customer', icon: <Hourglass className="w-4 h-4 text-red-500" />, run: () => runBulk('status', 'waiting', k => `${plural(k)} waiting on customer`) },
         { key: 'resolved', label: 'Resolved', icon: <CheckCircle2 className="w-4 h-4 text-emerald-600" />, run: () => runBulk('status', 'resolved', k => `Resolved ${plural(k)}`) },
-        { key: 'closed', label: 'Close', icon: <CloseConversationIcon className="w-4 h-4" />, run: () => runBulk('status', 'closed', k => `Closed ${plural(k)}`) },
+        { key: 'closed', label: 'Close', icon: <CloseConversationIcon className="w-4 h-4" />, run: () => { setBulkView(null); setBulkClosing(true); } },
         { key: 'archived', label: 'Archive', icon: <Archive className="w-4 h-4 text-muted" />, run: () => runBulk('status', 'archived', k => `Archived ${plural(k)}`) },
       ];
       case 'snooze': return [
@@ -533,6 +535,14 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
 
   return (
     <div className="ic-panel-side w-[340px] 2xl:w-[380px] h-full shrink-0 flex flex-col relative">
+      {bulkClosing && n > 0 && (
+        <CloseDialog
+          currentStatus="open"
+          count={n}
+          onClose={() => setBulkClosing(false)}
+          onPick={status => { setBulkClosing(false); runBulk('status', status, k => status === 'resolved' ? `Resolved ${plural(k)}` : `Closed ${plural(k)}`); }}
+        />
+      )}
       {closingConv && (
         <CloseDialog
           currentStatus={closingConv.status}
@@ -611,7 +621,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
             <button onClick={() => openBulk('edit')} className="ic-icon-btn-ghost w-7 h-7" title={`Edit ${n} item${n === 1 ? '' : 's'}`}><PenLine className="w-4 h-4" /></button>
             <button onClick={() => openBulk('snooze')} className="ic-icon-btn-ghost w-7 h-7" title="Snooze"><AlarmClock className="w-4 h-4" /></button>
             <button
-              onClick={() => runBulk('status', 'closed', k => `Closed ${plural(k)}`)}
+              onClick={() => setBulkClosing(true)}
               disabled={bulkBusy}
               className="w-7 h-7 ml-0.5 shrink-0 inline-flex items-center justify-center rounded-full bg-ink text-on-ink hover:bg-ink/85 disabled:opacity-50"
               title={`Close ${plural(n)}`}
