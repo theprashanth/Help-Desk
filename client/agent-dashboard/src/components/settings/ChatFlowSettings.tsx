@@ -173,7 +173,12 @@ function isLightColor(hex: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45;
 }
 
-const fillName = (text: string, name?: string) => text.replace(/\{name\}/g, (name || '').trim().split(/\s+/)[0] || 'there');
+function fillName(text: string, name?: string): string {
+  const first = (name || '').trim().split(/\s+/)[0];
+  if (first) return text.replace(/\{name\}/g, first);
+  // No name (e.g. skipped): "Thanks, {name}!" → "Thanks!", but "Hi {name} 👋" → "Hi there 👋"
+  return text.replace(/,?[ \t]*\{name\}(?=[ \t]*[!.?,])/g, '').replace(/\{name\}/g, 'there');
+}
 /** Same as the Messenger's: {details} = how many questions are asked (the preview asks them all). */
 const fillDetails = (text: string, count: number) =>
   text.replace(/\{details\}/g, count === 1 ? '1 quick detail' : count > 1 ? `${count} quick details` : 'a few quick details');
@@ -1377,7 +1382,7 @@ export default function ChatFlowSettings({ onBack }: { onBack: () => void }) {
       <>
         <SettingsFormSection title="Main menu" description="Shown after the details (or right after the welcome message).">
           <TextField id="cf-menu-prompt" label="Message" value={f.menuPrompt} onChange={v => set('menuPrompt', v)} max={LIMITS.text} disabled={readOnly} multiline rows={3}
-            help={<><code className="font-mono">{'{name}'}</code> is replaced with the visitor’s first name (or “there”).</>} />
+            help={<><code className="font-mono">{'{name}'}</code> is replaced with the visitor’s first name. With no name (skipped), “Thanks, {name}!” becomes “Thanks!” and “Hi {name}” becomes “Hi there”.</>} />
           <TextField id="cf-known-first-welcome" label="Welcome for people we already know, on their first chat" value={f.knownFirstWelcome ?? ''} onChange={v => set('knownFirstWelcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={2}
             placeholder="Hey {name} 👋 Welcome!"
             help="Used instead of the welcome message when we already have their details (from your app or your user database, so the form is skipped) but they haven’t chatted with you yet. Empty = the example shown." />

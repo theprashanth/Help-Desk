@@ -257,8 +257,12 @@ export function optionsAt(flow: ChatFlow, node: string | null): ChatFlowOption[]
   return n?.kind === 'menu' && n.children?.length ? n.children : flow.options;
 }
 
-export const fillName = (text: string, name?: string) =>
-  text.replace(/\{name\}/g, (name || '').trim().split(/\s+/)[0] || 'there');
+export function fillName(text: string, name?: string): string {
+  const first = (name || '').trim().split(/\s+/)[0];
+  if (first) return text.replace(/\{name\}/g, first);
+  // No name (e.g. skipped): "Thanks, {name}!" → "Thanks!", but "Hi {name} 👋" → "Hi there 👋"
+  return text.replace(/,?[ \t]*\{name\}(?=[ \t]*[!.?,])/g, '').replace(/\{name\}/g, 'there');
+}
 
 /** {details} in the welcome: how many questions this visitor is actually asked (ones your app already passed are skipped). */
 export const fillDetails = (text: string, count: number) =>
