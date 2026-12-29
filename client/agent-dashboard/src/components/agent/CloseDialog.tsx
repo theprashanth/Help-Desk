@@ -33,7 +33,7 @@ export const CloseDialog: React.FC<{
     },
     {
       status: 'closed',
-      label: currentStatus === 'resolved' ? 'Close and keep it "Resolved"' : `Close without resolving (now "${STATE_LABELS[currentStatus] || currentStatus}")`,
+      label: currentStatus === 'resolved' ? 'Close and keep it "Resolved"' : currentStatus === 'closed' ? 'Close again without resolving' : `Close without resolving (now "${STATE_LABELS[currentStatus] || currentStatus}")`,
       kbd: ['⌘', '⇧', 'Y'],
       icon: <CloseConversationIcon className="w-[18px] h-[18px] text-ink" />,
     },
