@@ -1,6 +1,7 @@
-import React from 'react';
-import { ArrowLeft } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Lightbulb, X } from 'lucide-react';
 import { API_URL } from '../../lib/config';
+import { HOW_IT_WORKS, howItWorksKey } from './howItWorks';
 
 export const BACKEND_URL = API_URL;
 
@@ -8,13 +9,61 @@ export const BACKEND_URL = API_URL;
 export function SettingsPageHeader({ title, onBack, children }: {
   title: string; onBack: () => void; children?: React.ReactNode;
 }) {
+  // "How it works" (howItWorks.ts): a banner under the header until closed; then a button brings it back
+  const info = HOW_IT_WORKS[title];
+  const [showHelp, setShowHelp] = useState(() => {
+    try { return !localStorage.getItem(howItWorksKey(title)); } catch { return true; }
+  });
+  const toggleHelp = (show: boolean) => {
+    setShowHelp(show);
+    try { if (show) localStorage.removeItem(howItWorksKey(title)); else localStorage.setItem(howItWorksKey(title), '1'); } catch { /* private mode */ }
+  };
   return (
-    <div className="ic-panel-header">
-      <button type="button" onClick={onBack} className="ic-icon-btn-ghost" title="Back to settings home">
-        <ArrowLeft className="w-[18px] h-[18px]" />
-      </button>
-      <h2 className="ic-title flex-1 min-w-0 truncate">{title}</h2>
-      {children}
+    <>
+      <div className="ic-panel-header">
+        <button type="button" onClick={onBack} className="ic-icon-btn-ghost" title="Back to settings home">
+          <ArrowLeft className="w-[18px] h-[18px]" />
+        </button>
+        <h2 className="ic-title flex-1 min-w-0 truncate">{title}</h2>
+        {info && !showHelp && (
+          <button type="button" onClick={() => toggleHelp(true)} className="ic-btn-ghost shrink-0 text-[13px]" title="Show how this page works">
+            <Lightbulb className="w-4 h-4" /> How it works
+          </button>
+        )}
+        {children}
+      </div>
+      {info && showHelp && <HowItWorksBanner info={info} onClose={() => toggleHelp(false)} />}
+    </>
+  );
+}
+
+/** Intercom-style explainer under a settings page's header, with a close button. */
+function HowItWorksBanner({ info, onClose }: { info: (typeof HOW_IT_WORKS)[string]; onClose: () => void }) {
+  return (
+    <div className="shrink-0 px-8 pt-6">
+      <div className="relative max-w-5xl rounded-2xl border border-line bg-gradient-to-br from-amber-50 to-surface dark:from-amber-400/10 dark:to-surface p-6 pr-14 flex gap-5">
+        <button type="button" onClick={onClose} className="ic-icon-btn-ghost absolute top-3 right-3" title="Close" aria-label="Close how it works">
+          <X className="w-4 h-4" />
+        </button>
+        <div className="hidden sm:flex w-11 h-11 shrink-0 rounded-xl bg-amber-200/70 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200 items-center justify-center">
+          <Lightbulb className="w-5 h-5" />
+        </div>
+        <div className="min-w-0 flex flex-col gap-3">
+          <div>
+            <p className="text-[16px] font-semibold text-ink">How it works</p>
+            <p className="text-[14px] text-muted mt-0.5">{info.lead}</p>
+          </div>
+          <ol className="flex flex-col gap-1.5">
+            {info.steps.map((s, i) => (
+              <li key={i} className="flex gap-2.5 text-[14px] text-ink leading-snug">
+                <span className="w-5 h-5 shrink-0 rounded-full bg-ink/[0.07] text-[12px] font-semibold flex items-center justify-center mt-px">{i + 1}</span>
+                <span>{s}</span>
+              </li>
+            ))}
+          </ol>
+          {info.tip && <p className="text-[13.5px] text-ink/80"><span className="font-semibold">Watch out:</span> {info.tip}</p>}
+        </div>
+      </div>
     </div>
   );
 }
