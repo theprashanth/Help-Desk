@@ -18,9 +18,10 @@ type Choice = { status: 'resolved' | 'closed'; label: string; hint?: string; kbd
 export const CloseDialog: React.FC<{
   currentStatus: string;
   ticketLabel?: string;            // e.g. "#41130" — shown in the header
+  count?: number;                  // several selected in the inbox: "Close · 3 conversations"
   onPick: (status: 'resolved' | 'closed') => void;
   onClose: () => void;
-}> = ({ currentStatus, ticketLabel, onPick, onClose }) => {
+}> = ({ currentStatus, ticketLabel, count, onPick, onClose }) => {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -33,11 +34,11 @@ export const CloseDialog: React.FC<{
     },
     {
       status: 'closed',
-      label: currentStatus === 'resolved' ? 'Close and keep it "Resolved"' : currentStatus === 'closed' ? 'Close again without resolving' : `Close without resolving (now "${STATE_LABELS[currentStatus] || currentStatus}")`,
+      label: count && count > 1 ? 'Close without resolving' : currentStatus === 'resolved' ? 'Close and keep it "Resolved"' : currentStatus === 'closed' ? 'Close again without resolving' : `Close without resolving (now "${STATE_LABELS[currentStatus] || currentStatus}")`,
       kbd: ['⌘', '⇧', 'Y'],
       icon: <CloseConversationIcon className="w-[18px] h-[18px] text-ink" />,
     },
-  ], [currentStatus]);
+  ], [currentStatus, count]);
 
   const shown = choices.filter(c => !query.trim() || c.label.toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(() => { setCursor(0); }, [query]);
@@ -59,7 +60,7 @@ export const CloseDialog: React.FC<{
       <div className="w-[600px] max-w-full h-[min(460px,80vh)] bg-surface rounded-2xl shadow-pop border border-line flex flex-col overflow-hidden" role="dialog" aria-label="Close conversation">
         <div className="flex items-center gap-3 px-4 h-14 border-b border-line shrink-0">
           <button onClick={onClose} className="ic-icon-btn-ghost" title="Back"><ArrowLeft className="w-[18px] h-[18px]" /></button>
-          <h3 className="text-[16px] font-semibold text-ink">Close{ticketLabel ? <span className="text-muted font-normal"> · {ticketLabel}</span> : null}</h3>
+          <h3 className="text-[16px] font-semibold text-ink">Close{count && count > 1 ? <span className="text-muted font-normal"> · {count} conversations</span> : ticketLabel ? <span className="text-muted font-normal"> · {ticketLabel}</span> : null}</h3>
         </div>
         <label className="flex items-center gap-3 px-5 h-14 border-b border-line shrink-0">
           <Search className="w-[18px] h-[18px] text-muted shrink-0" />
@@ -67,7 +68,7 @@ export const CloseDialog: React.FC<{
             ref={inputRef}
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Choose a resolved state before closing this ticket"
+            placeholder={count && count > 1 ? 'Choose a resolved state before closing these conversations' : 'Choose a resolved state before closing this ticket'}
             className="flex-1 bg-transparent text-[15px] text-ink placeholder:text-faint focus:outline-none"
           />
         </label>
