@@ -391,7 +391,7 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     if (typeChange && before) await recordTicketTypeEvents(before, updated, await getActor(req));
     if (reopening) {
       const actor = await getActor(req);
-      await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this (state stays ${before!.status === 'resolved' ? 'Resolved' : 'Closed'})`, actor, { field: 'status', from: before!.status, to: 'reopened' });
+      await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this conversation. It’s back in Open`, actor, { field: 'status', from: before!.status, to: 'reopened' });
     }
     // State or priority changes start, stop or move the SLA clock
     if (before && (before.status !== updated.status || before.priority !== updated.priority || before.snoozedUntil !== updated.snoozedUntil)) {

@@ -1287,7 +1287,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
               <button
                 onClick={async () => { if (!token) return; const r = await reopenConversation(ticket.id, token); if (!r.ok) alert(r.error); }}
                 className="ic-btn-primary ic-btn-sm"
-                title="Reopen: put it back in Open. The state stays as it is."
+                title="Reopen: move it back to Open so the team works on it again"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reopen
               </button>
