@@ -1,7 +1,7 @@
 /**
  * Every dashboard screen has its own address, so refresh, Back/Forward and shared links work:
- *   /agent/inbox                     Your inbox
- *   /agent/inbox/<view>?c=<id>       another view (all, unassigned, kind:ticket, agent:<id>, ai…), a conversation open
+ *   /agent/inbox                     All (the default view)
+ *   /agent/inbox/<view>?c=<id>       another view (yours, all, unassigned, kind:ticket, agent:<id>, ai…), a conversation open
  *   /agent/inbox/search              search
  *   /agent/contacts[/<id>]           Contacts, one contact
  *   /agent/knowledge                 Knowledge base (help articles)
@@ -21,12 +21,12 @@ export function tabFromPath(pathname: string): string {
   const [, area, sub] = parts(pathname);
   if (isArea(area)) return area;
   if (area === 'inbox' && sub) return decodeURIComponent(sub);
-  return 'yours';
+  return 'all'; // Inbox opens on All
 }
 
 export function pathForTab(tab: string): string {
   if (isArea(tab)) return `/agent/${tab}`;
-  if (!tab || tab === 'yours') return '/agent/inbox';
+  if (!tab || tab === 'all') return '/agent/inbox/all';
   return `/agent/inbox/${encodeURIComponent(tab)}`;
 }
 

@@ -286,7 +286,7 @@ export const Inbox: React.FC = () => {
     : /^\/agent\/settings\/ai-agent\/?$/.test(location.pathname) ? 'aiAgent' : null;
 
   // Remember the last inbox queue so the rail's Inbox icon returns to it
-  const [lastQueue, setLastQueue] = useState<string>('yours');
+  const [lastQueue, setLastQueue] = useState<string>('all'); // Inbox opens on All
   useEffect(() => {
     if (isChatTab) setLastQueue(activeTab);
   }, [activeTab, isChatTab]);
