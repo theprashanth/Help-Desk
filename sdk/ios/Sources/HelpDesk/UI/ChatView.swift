@@ -145,7 +145,7 @@ struct ChatView: View {
                         }
                         // Chat flow details, asked here before the conversation exists (the server then writes the same transcript)
                         if conversationId == nil, !intake.isEmpty || !intakeQuestionsLeft.isEmpty, let flow = store.workspace?.liveFlow {
-                            if let w = flow.welcome, !w.isEmpty { BotLine(name: flow.botName, text: w, api: store.api) }
+                            if let w = flow.welcome, !w.isEmpty { BotLine(name: flow.botName, text: fillDetails(w, intake.count + intakeQuestionsLeft.count), api: store.api) }
                             ForEach(Array(intake.enumerated()), id: \.offset) { _, step in
                                 BotLine(name: flow.botName, text: step.question.label, api: store.api)
                                 HStack { Spacer(minLength: 48); MineLine(text: step.answer ?? l.t("skip"), accent: theme.bubble) }
@@ -673,6 +673,12 @@ struct CountryPicker: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") } }
         }
     }
+}
+
+/// {details} in the chat flow welcome: how many questions this person is asked (details the app passed are skipped).
+func fillDetails(_ text: String, _ count: Int) -> String {
+    let phrase = count == 1 ? "1 quick detail" : count > 1 ? "\(count) quick details" : "a few quick details"
+    return text.replacingOccurrences(of: "{details}", with: phrase)
 }
 
 /// A chat flow line from the bot, drawn like its messages (details questions asked in the chat).

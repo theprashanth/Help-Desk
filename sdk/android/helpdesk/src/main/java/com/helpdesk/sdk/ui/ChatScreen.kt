@@ -345,7 +345,7 @@ internal fun ChatScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             if (conversationId == null && outbound != null) item { OutboundBubble(outbound, store, theme) }
             // Chat flow details, asked here before the conversation exists (the server then writes the same transcript)
             if (conversationId == null && flow != null && (intake.isNotEmpty() || intakeLeft.isNotEmpty())) {
-                flow.welcome?.takeIf { it.isNotBlank() }?.let { w -> item { BotLine(flow.botName, w, theme) } }
+                flow.welcome?.takeIf { it.isNotBlank() }?.let { w -> item { BotLine(flow.botName, fillDetails(w, intake.size + intakeLeft.size), theme) } }
                 intake.forEachIndexed { i, (q, a) ->
                     item(key = "iq$i") { BotLine(flow.botName, q.label, theme) }
                     item(key = "ia$i") { MineLine(a ?: l.t("skip"), theme) }
@@ -522,6 +522,10 @@ private fun CountryPickerSheet(selected: String, onPick: (String) -> Unit, onDis
         }
     }
 }
+
+/** {details} in the chat flow welcome: how many questions this person is asked (details the app passed are skipped). */
+internal fun fillDetails(text: String, count: Int): String =
+    text.replace("{details}", if (count == 1) "1 quick detail" else if (count > 1) "$count quick details" else "a few quick details")
 
 /** A chat flow line from the bot, drawn like its messages (details questions asked in the chat). */
 @Composable

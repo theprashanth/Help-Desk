@@ -174,6 +174,9 @@ function isLightColor(hex: string): boolean {
 }
 
 const fillName = (text: string, name?: string) => text.replace(/\{name\}/g, (name || '').trim().split(/\s+/)[0] || 'there');
+/** Same as the Messenger's: {details} = how many questions are asked (the preview asks them all). */
+const fillDetails = (text: string, count: number) =>
+  text.replace(/\{details\}/g, count === 1 ? '1 quick detail' : count > 1 ? `${count} quick details` : 'a few quick details');
 const validPhone = (v: string) => /^\+[1-9]\d{7,14}$/.test(v.replace(/[\s()-]/g, ''));
 const validEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 254;
 const optionsAt = (flow: ChatFlow, node: string | null): ChatFlowOption[] => {
@@ -775,7 +778,7 @@ const bot = (text: string): PMsg => ({ id: ++pmsgSeq, from: 'bot', text });
 const user = (text: string): PMsg => ({ id: ++pmsgSeq, from: 'user', text });
 
 function startPreview(flow: ChatFlow): PState {
-  const msgs = [bot(flow.welcome)];
+  const msgs = [bot(fillDetails(flow.welcome, flow.askDetails ? flow.questions.length : 0))];
   if (flow.askDetails && flow.questions.length) return { msgs, phase: 'question', q: 0, node: null, name: '' };
   return { msgs: [...msgs, bot(fillName(flow.menuPrompt, ''))], phase: 'menu', q: 0, node: null, name: '' };
 }
@@ -1270,7 +1273,7 @@ export default function ChatFlowSettings({ onBack }: { onBack: () => void }) {
           <p className="ic-help">Moved to Settings › Messenger Live Chat › Widget › Content › Chat header (“The bot is answering”), with the other header lines.</p>
         </div>
       </SettingsFormSection>
-      <SettingsFormSection title="Welcome message" description="The first message visitors see.">
+      <SettingsFormSection title="Welcome message" description={<>The first message visitors see. Write <code className="font-mono text-ink">{'{details}'}</code> where the number of questions goes: it becomes “1 quick detail” or “2 quick details”, counting only the questions that person is asked (details your app already passed are skipped).</>}>
         <TextField id="cf-welcome" label="Message" value={f.welcome} onChange={v => set('welcome', v)} max={LIMITS.text} disabled={readOnly} multiline rows={4} />
       </SettingsFormSection>
     </>

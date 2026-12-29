@@ -12,7 +12,7 @@ import { resolveCustomerId } from '../services/customerIdentity';
 import { verifyUserHash } from '../services/messenger';
 import { toCustomerView } from '../services/conversationView';
 import {
-  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, validPhone, validEmail, knownWelcomeOf, knownFirstWelcomeOf, knownMenuOf,
+  chatFlowSettingsOf, defaultChatFlow, validateChatFlow, liveChatFlow, optionsAt, sendsReplyNotice, findOption, hasOptionActions, fillName, fillDetails, validPhone, validEmail, knownWelcomeOf, knownFirstWelcomeOf, knownMenuOf,
 } from '../services/chatFlow';
 import { ChatFlow, ChatFlowOptionActions, Conversation, ConversationBotState, Message } from '../../../shared/src/types';
 import { teamsRepo, pickFromTeam } from '../services/teams';
@@ -221,7 +221,7 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     const firstName = customer.name !== `Guest #${customerId.slice(-4)}` ? customer.name : '';
     const known = flow.askDetails && flow.questions.length > 0 && !given.length;
     const chattedBefore = known && (await convRepo.query({ customerId })).some(c => !c.mergedInto && !isUntouchedFlow(c));
-    const welcome = known ? fillName(chattedBefore ? knownWelcomeOf(flow) : knownFirstWelcomeOf(flow), firstName) : flow.welcome;
+    const welcome = known ? fillName(chattedBefore ? knownWelcomeOf(flow) : knownFirstWelcomeOf(flow), firstName) : fillDetails(flow.welcome, given.length);
     // Opened earlier and left at the menu (no option tapped, nothing typed): carry on in that chat instead of
     // starting another, unless they just answered the details form (that belongs in a fresh transcript)
     if (!given.length) {

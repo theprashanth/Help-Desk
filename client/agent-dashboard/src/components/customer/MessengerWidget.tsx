@@ -22,7 +22,7 @@ import { RichText } from '../../lib/richText';
 import SurveyCard, { SurveyMessage } from './SurveyCard';
 import { ChecklistCard, ChecklistMessage, ChecklistView } from './Checklist';
 import { TicketForm, MessengerTicketType, TicketFormValues } from './TicketForm';
-import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction } from './chatFlowUi';
+import { LiveChatFlow, FlowQuestionCard, FlowChips, flowButtons, FlowAction, fillDetails } from './chatFlowUi';
 
 const BACKEND_URL = API_URL;
 
@@ -1645,7 +1645,7 @@ export const MessengerWidget: React.FC<{ appId?: string; mode?: MessengerMode }>
                       );
                       return (
                         <>
-                          {botBubble('welcome', liveFlow.welcome)}
+                          {botBubble('welcome', fillDetails(liveFlow.welcome, qs.length))}
                           {qs.slice(0, flowIntake.step).map(q => (
                             <React.Fragment key={q.id}>
                               {botBubble(`q-${q.id}`, q.label)}
