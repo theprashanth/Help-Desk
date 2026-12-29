@@ -1624,18 +1624,6 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <input id="msg-subheading" value={home.subheading || ''} maxLength={60} disabled={!isAdmin || home.showHeading === false} onChange={e => setHome({ subheading: e.target.value })} className="ic-input" placeholder="How can we help?" />
             <p className="ic-help">Shown under the heading. The iOS and Android SDKs show “How can we help?” when it’s empty.</p>
           </div>
-          <div>
-            <p className="ic-label">Logo in the iOS and Android apps</p>
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Logo in the iOS and Android apps">
-              {([['left', 'Top left'], ['center', 'Top centre'], ['greeting', 'Above the greeting'], ['hidden', 'Hidden']] as const).map(([v, label]) => (
-                <button key={v} type="button" role="radio" aria-checked={(home.logo || 'left') === v} disabled={!isAdmin} onClick={() => setHome({ logo: v })}
-                  className={`h-8 px-3 rounded-lg border text-[13px] font-medium ${(home.logo || 'left') === v ? 'border-ink bg-ink text-on-ink' : 'border-line text-ink hover:bg-hover'} disabled:opacity-50`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="ic-help">Where the header logo goes on the app’s Messenger home. “Above the greeting” shows it larger, next to the text. {draft.logoUrl ? '' : 'Upload a header logo under Theme & branding first.'}</p>
-          </div>
           <div className="flex items-start gap-3">
             <Toggle checked={!!home.greetUser} disabled={!isAdmin || home.showHeading === false} onChange={v => setHome({ greetUser: v })} />
             <div>
@@ -1922,6 +1910,18 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             </div>
           )}
           <LogoField label="Header logo" help="Shown next to your brand name. PNG, JPG, GIF or WebP, up to 1 MB." url={draft.logoUrl} busy={uploading === 'logoUrl'} disabled={!isAdmin} onPick={f => uploadLogo('logoUrl', f)} onClear={() => setA('logoUrl', '')} />
+          <div>
+            <p className="ic-label">Logo in the iOS and Android apps</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Logo in the iOS and Android apps">
+              {([['left', 'Top left'], ['center', 'Top centre'], ['greeting', 'Above the greeting'], ['hidden', 'Hidden']] as const).map(([v, label]) => (
+                <button key={v} type="button" role="radio" aria-checked={(draft.home?.logo || 'left') === v} disabled={!isAdmin} onClick={() => setHome({ logo: v })}
+                  className={`h-8 px-3 rounded-lg border text-[13px] font-medium ${(draft.home?.logo || 'left') === v ? 'border-ink bg-ink text-on-ink' : 'border-line text-ink hover:bg-hover'} disabled:opacity-50`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="ic-help">Where the header logo goes on the app’s Messenger home. “Above the greeting” shows it larger, next to the text. {draft.logoUrl ? '' : 'Upload a header logo above first.'}</p>
+          </div>
         </LookCard>
 
         <LookCard title="Font" description="The typeface used inside the Messenger." open={!!openCards.font} onToggle={() => setOpenCards(o => ({ ...o, font: !o.font }))}>
