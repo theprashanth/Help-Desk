@@ -1296,12 +1296,12 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
             {/* Update ticket state */}
             {isPlainConversation ? (
               <>
-                {/* Conversations (Intercom-style): Convert to ticket + a direct Close */}
+                {/* Conversations: Convert to ticket + Close, which asks Resolved or close without resolving */}
                 <button onClick={() => setIssueDialog('convert')} className="ic-icon-btn" title="Convert to ticket">
                   <Ticket className="w-4 h-4" />
                 </button>
                 {!isClosedNow(ticket) && (
-                  <button onClick={() => handleStatusChange('closed')} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close  ⌘⇧Y">
+                  <button onClick={() => setShowCloseDialog(true)} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close: Resolved, or close without resolving (⌘⇧Y closes straight away)">
                     <CloseConversationIcon className="w-4 h-4" />
                   </button>
                 )}
