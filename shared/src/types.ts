@@ -178,6 +178,8 @@ export interface MessengerHome {
   showHeading?: boolean;            // false hides the heading (and its icon)
   greetUser?: boolean;              // "Hi Priya 👋" for logged-in users
   logo?: 'left' | 'center' | 'greeting' | 'hidden'; // iOS/Android home: where the logo goes (default top left)
+  logoSize?: 'small' | 'medium' | 'large' | 'custom'; // iOS/Android home: logo height (default medium: 32pt, 48pt above the greeting)
+  logoHeight?: number;                                // logoSize 'custom': the height in points (dp), 16–96
   startLabel?: string;              // replaces "Start a New Chat"
   links?: { label: string; url: string }[];
 }

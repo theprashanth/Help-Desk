@@ -281,11 +281,17 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             val logoPlace = ws?.messenger?.home?.logo ?: "left"
             val logo = if (logoPlace == "hidden") null else store.api.absolute(ws?.messenger?.logoUrl)
             val imageLoader = Images.loader(androidx.compose.ui.platform.LocalContext.current)
+            // Logo size: small / medium (default) / large, or a custom height in dp (wherever the logo is)
+            val logoScale = when (ws?.messenger?.home?.logoSize) { "small" -> 0.75f; "large" -> 1.375f; else -> 1f }
+            val custom = if (ws?.messenger?.home?.logoSize == "custom") ws?.messenger?.home?.logoHeight?.coerceIn(16.0, 96.0)?.toFloat()?.dp else null
+            val topLogo = custom ?: (32.dp * logoScale)
+            val bigLogo = custom ?: (48.dp * logoScale)
             Box(Modifier.fillMaxWidth().padding(top = 30.dp)) {
             if (logoPlace == "center" && logo != null) AsyncImage(model = logo, contentDescription = null, imageLoader = imageLoader,
-                modifier = Modifier.align(Alignment.Center).height(32.dp).widthIn(max = 150.dp))
+                modifier = Modifier.align(Alignment.Center).height(topLogo).widthIn(max = topLogo * 4.7f))
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (logoPlace == "left" && logo != null) AsyncImage(model = logo, contentDescription = null, imageLoader = imageLoader, modifier = Modifier.height(32.dp))
+                if (logoPlace == "left" && logo != null) AsyncImage(model = logo, contentDescription = null, imageLoader = imageLoader, alignment = Alignment.CenterStart,
+                    modifier = Modifier.height(topLogo).widthIn(max = topLogo * 4.7f))
                 Spacer(Modifier.weight(1f))
                 val people = ws?.headerAvatars ?: ws?.onlineAgents.orEmpty()
                 Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { people.take(3).forEach { p -> Avatar(p.name, store.api.absolute(p.avatar), 32.dp, theme.onHome) } }
@@ -299,7 +305,7 @@ internal fun HomeScreen(store: MessengerStore, theme: MessengerTheme, l: Localiz
             if (logoPlace == "greeting" && logo != null && ws != null) {
                 Spacer(Modifier.height(36.dp))
                 AsyncImage(model = logo, contentDescription = null, imageLoader = imageLoader, alignment = Alignment.CenterStart,
-                    modifier = Modifier.padding(horizontal = 34.dp).height(48.dp).widthIn(max = 200.dp))
+                    modifier = Modifier.padding(horizontal = 34.dp).height(bigLogo).widthIn(max = bigLogo * 4.2f))
                 Spacer(Modifier.height(18.dp))
             } else Spacer(Modifier.height(48.dp))
             val loaded by store.loaded.collectAsState()

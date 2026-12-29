@@ -96,6 +96,8 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
         ...(subheading ? { subheading } : {}),
         ...(typeof h.greetUser === 'boolean' ? { greetUser: h.greetUser } : {}),
         ...(['left', 'center', 'greeting', 'hidden'].includes(h.logo) ? { logo: h.logo } : {}),
+        ...(['small', 'medium', 'large', 'custom'].includes(h.logoSize) ? { logoSize: h.logoSize } : {}),
+        ...(Number.isFinite(h.logoHeight) ? { logoHeight: Math.min(96, Math.max(16, Math.round(h.logoHeight))) } : {}),
         ...(typeof h.showHeading === 'boolean' ? { showHeading: h.showHeading } : {}),
         ...(startLabel ? { startLabel } : {}),
         ...(links ? { links } : {}),
