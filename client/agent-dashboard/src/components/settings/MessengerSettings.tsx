@@ -375,6 +375,10 @@ function AppPreview({ a, brandName, screen, audience, dark }: {
   // Same lines as the SDKs: greeting (or heading), then the second line (default "How can we help?")
   const line1 = audience === 'users' && a.home?.greetUser ? 'Hi Priya 👋' : (a.home?.heading?.trim() || 'Hello there!');
   const line2 = a.home?.subheading?.trim() || 'How can we help?';
+  // App home logo size (Appearance › Theme & branding), at the preview's 0.72 scale
+  const logoScale = a.home?.logoSize === 'small' ? 0.75 : a.home?.logoSize === 'large' ? 1.375 : 1;
+  const customLogo = a.home?.logoSize === 'custom' && a.home?.logoHeight ? Math.min(96, Math.max(16, a.home.logoHeight)) : 0;
+  const topLogo = (customLogo || 32 * logoScale) * 0.72, bigLogo = (customLogo || 48 * logoScale) * 0.72;
   return (
     <div className="flex justify-center">
       <div className="relative w-72 h-[560px] rounded-[44px] border-[6px] border-slate-900 dark:border-slate-700 overflow-hidden flex flex-col shadow-card"
@@ -389,11 +393,11 @@ function AppPreview({ a, brandName, screen, audience, dark }: {
               </div>
               {/* Sizes are the SDKs' (Intercom's) points × 0.72, the phone's scale here */}
               <div className="relative flex items-center justify-between pl-[14px] pr-[12px] pt-[18px]">
-                {a.logoUrl && (a.home?.logo || 'left') === 'left' ? <img src={a.logoUrl} alt="" className="h-[23px] max-w-[70px] object-contain" /> : <span className="h-[23px]" />}
-                {a.logoUrl && a.home?.logo === 'center' && <img src={a.logoUrl} alt="" className="absolute left-1/2 -translate-x-1/2 bottom-[3.5px] h-[23px] max-w-[108px] object-contain" />}
+                {a.logoUrl && (a.home?.logo || 'left') === 'left' ? <img src={a.logoUrl} alt="" className="object-contain object-left shrink-0" style={{ height: topLogo, maxWidth: topLogo * 4.7 }} /> : <span className="h-[23px]" />}
+                {a.logoUrl && a.home?.logo === 'center' && <img src={a.logoUrl} alt="" className="absolute left-1/2 -translate-x-1/2 object-contain" style={{ height: topLogo, maxWidth: topLogo * 4.7, bottom: (30 - topLogo) / 2 }} />}
                 <span className="w-[30px] h-[30px] rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.4)', color: '#141414' }}><X className="w-[15px] h-[15px]" strokeWidth={1.75} /></span>
               </div>
-              {a.logoUrl && a.home?.logo === 'greeting' && <img src={a.logoUrl} alt="" className="mx-[24px] mt-[26px] h-[35px] max-w-[144px] object-contain object-left" />}
+              {a.logoUrl && a.home?.logo === 'greeting' && <img src={a.logoUrl} alt="" className="mx-[24px] mt-[26px] object-contain object-left self-start shrink-0" style={{ height: bigLogo, maxWidth: bigLogo * 4.2 }} />}
               {a.home?.showHeading !== false && (
                 <div className={`px-[24px] ${a.logoUrl && a.home?.logo === 'greeting' ? 'pt-[13px]' : 'pt-[34px]'} text-[21.5px] font-bold leading-[26px]`} style={{ color: onHome }}>
                   <p>{line1}</p>{line2 && <p>{line2}</p>}
@@ -1921,6 +1925,24 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
               ))}
             </div>
             <p className="ic-help">Where the header logo goes on the app’s Messenger home. “Above the greeting” shows it larger, next to the text. {draft.logoUrl ? '' : 'Upload a header logo above first.'}</p>
+            <p className="ic-label mt-4">Logo size in the apps</p>
+            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Logo size in the apps">
+              {([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['custom', 'Custom']] as const).map(([v, label]) => (
+                <button key={v} type="button" role="radio" aria-checked={(draft.home?.logoSize || 'medium') === v} disabled={!isAdmin || draft.home?.logo === 'hidden'}
+                  onClick={() => setHome(v === 'custom' ? { logoSize: v, logoHeight: draft.home?.logoHeight || (draft.home?.logo === 'greeting' ? 48 : 32) } : { logoSize: v })}
+                  className={`h-8 px-3 rounded-lg border text-[13px] font-medium ${(draft.home?.logoSize || 'medium') === v ? 'border-ink bg-ink text-on-ink' : 'border-line text-ink hover:bg-hover'} disabled:opacity-50`}>
+                  {label}
+                </button>
+              ))}
+              {draft.home?.logoSize === 'custom' && (
+                <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                  <input type="number" min={16} max={96} value={draft.home?.logoHeight ?? 32} disabled={!isAdmin || draft.home?.logo === 'hidden'} aria-label="Logo height in pixels"
+                    onChange={e => setHome({ logoHeight: Math.min(96, Math.max(16, Number(e.target.value) || 16)) })} className="ic-input w-20 h-8" />
+                  px high
+                </label>
+              )}
+            </div>
+            <p className="ic-help">Medium is 32 px at the top and 48 px above the greeting; Small and Large scale both. Custom sets the exact height (16–96 px) wherever the logo is.</p>
           </div>
         </LookCard>
 

@@ -155,13 +155,17 @@ struct HomeView: View {
         // Settings › Messenger › Home › Logo: top left (default), top centre, above the greeting, or hidden
         let logoPlace = home?.logo ?? "left"
         let logo = logoPlace == "hidden" ? nil : store.api.absolute(store.workspace?.messenger?.logoUrl)
+        // Logo size: small / medium (default) / large, or a custom height in points (wherever the logo is)
+        let custom = home?.logoSize == "custom" ? home?.logoHeight.map { CGFloat(min(96, max(16, $0))) } : nil
+        let logoScale: CGFloat = home?.logoSize == "small" ? 0.75 : home?.logoSize == "large" ? 1.375 : 1
+        let topLogo = custom ?? 32 * logoScale, bigLogo = custom ?? 48 * logoScale
         ScrollView {
             // Spacing measured from Intercom's iOS home: cards 16pt from the edges and 12pt apart, text 18pt inside
             VStack(alignment: .leading, spacing: 0) {
                 // Logo · teammates · close
                 HStack {
                     if logoPlace == "left", let logo {
-                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 32)
+                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: topLogo).frame(maxWidth: topLogo * 4.7, alignment: .leading)
                     }
                     Spacer()
                     let people = store.workspace?.headerAvatars ?? store.workspace?.onlineAgents ?? []
@@ -180,12 +184,12 @@ struct HomeView: View {
                 .padding(.top, 30)
                 .overlay(alignment: .bottom) {
                     if logoPlace == "center", let logo {
-                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 32).frame(maxWidth: 150).padding(.bottom, 5)
+                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: topLogo).frame(maxWidth: topLogo * 4.7).padding(.bottom, (42 - topLogo) / 2)
                     }
                 }
 
                 if logoPlace == "greeting", let logo, store.workspace != nil {
-                    CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 48).frame(maxWidth: 200, alignment: .leading)
+                    CachedImage(url: logo, fill: false) { Color.clear }.frame(height: bigLogo).frame(maxWidth: bigLogo * 4.2, alignment: .leading)
                         .padding(.horizontal, 34).padding(.top, 36)
                 }
 

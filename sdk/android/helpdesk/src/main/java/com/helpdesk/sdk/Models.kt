@@ -135,6 +135,8 @@ data class HDHome(
     val showHeading: Boolean? = null,
     val greetUser: Boolean? = null,   // "Hi {name} 👋" when we know the name
     val logo: String? = null,         // where the logo goes: left (default), center, greeting (above it, larger) or hidden
+    val logoSize: String? = null,     // small, medium (default), large or custom
+    val logoHeight: Double? = null,   // custom: the height in dp
 )
 
 @Serializable

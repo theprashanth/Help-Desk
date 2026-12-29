@@ -125,6 +125,8 @@ public struct HDHome: Codable, Hashable, Sendable {
     public let showHeading: Bool?
     public let greetUser: Bool?      // "Hi {name} 👋" when we know the name
     public let logo: String?         // where the logo goes: left (default), center, greeting (above it, larger) or hidden
+    public let logoSize: String?     // small, medium (default), large or custom
+    public let logoHeight: Double?   // custom: the height in points
 }
 
 /// Which Messenger inputs customers get (Settings › Security › Attachments).
