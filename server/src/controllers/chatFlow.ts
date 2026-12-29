@@ -179,6 +179,19 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
     const custRepo = RepositoryFactory.getCustomerRepository();
     const { id: customerId, externalId } = await resolveCustomerId(requestedId, externalUserId);
     if ((await custRepo.findById(customerId))?.blocked) return res.status(403).json({ error: "You can't send messages to this team right now.", code: 'blocked' });
+    // New conversations per internet address (Settings › Messenger › Conversation), for visitors who aren't
+    // signed in. Checked before the customer is saved, so a reinstall at the limit leaves nothing behind; someone
+    // with a chat still at the menu may carry on in it (below)
+    const limits = await import('../services/newChatLimit');
+    const chatFrom = externalId ? null : limits.addressOf(req);
+    const overLimit = limits.newChatWait(ws, chatFrom);
+    if (overLimit) {
+      const { isUntouchedFlow } = await import('../services/conversationView');
+      const dayAgo = Date.now() - 24 * 3600_000;
+      const waiting = (await RepositoryFactory.getConversationRepository().query({ customerId }))
+        .some(c => isUntouchedFlow(c) && c.bot?.version === version && !c.mergedInto && Date.parse(c.createdAt) > dayAgo);
+      if (!waiting || given.length) return res.status(429).json(limits.tooManyChats(overLimit));
+    }
     const now = new Date().toISOString();
     const existing = await custRepo.findOrCreate(customerId, {
       externalId,
@@ -221,6 +234,8 @@ export async function startChatFlow(req: AuthenticatedRequest, res: Response) {
         .find(m => m.sender?.type !== 'system')?.content === welcome;
       if (earlier && opens) return res.status(200).json(toCustomerView(earlier));
     }
+    if (overLimit) return res.status(429).json(limits.tooManyChats(overLimit));
+    limits.countNewChat(ws, chatFrom);
     const conv = await convRepo.create({
       customer, status: 'resolved', priority: 'none', category: 'general',
       unreadCountAgent: 0, unreadCountCustomer: 0, bot,

@@ -123,6 +123,11 @@ export function applyLook(input: any, next: Partial<MessengerAppearance>): strin
       }
       if (out.perMinute || out.perHour) next.conversation.messageLimit = out;
     }
+    if (c.newChatsPerDay !== undefined && c.newChatsPerDay !== null && c.newChatsPerDay !== '' && c.newChatsPerDay !== 0) {
+      const n = Number(c.newChatsPerDay);
+      if (!Number.isInteger(n) || n < 1 || n > 100) return 'conversation.newChatsPerDay must be a whole number from 1 to 100';
+      next.conversation.newChatsPerDay = n;
+    }
   }
   if (input.visibility !== undefined) {
     const v = input.visibility || {};

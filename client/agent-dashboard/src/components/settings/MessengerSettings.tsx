@@ -1118,6 +1118,11 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const authHeaders = useMemo(() => ({ 'Authorization': `Bearer ${token}` }), [token]);
+  // The address the server sees for this teammate: if it isn't their real one, a per-address limit can't work
+  const [seenAddress, setSeenAddress] = useState<{ address: string; usable: boolean } | null>(null);
+  useEffect(() => {
+    fetch(`${BACKEND_URL}/api/messenger/your-address`, { headers: authHeaders }).then(r => (r.ok ? r.json() : null)).then(setSeenAddress).catch(() => {});
+  }, [authHeaders]);
 
   useEffect(() => {
     if (!token) return;
@@ -1750,6 +1755,27 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
                 </div>
               )}
               <p className="ic-help">Over the limit, the customer sees “You’re sending messages too fast” until they wait a moment (website, iOS and Android). Teammates are never limited.</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <Toggle checked={!!conv.newChatsPerDay} disabled={!isAdmin}
+              onChange={v => setConv({ newChatsPerDay: v ? 20 : undefined })} />
+            <div>
+              <p className="text-[14px] font-medium text-ink">Limit new conversations from one internet address</p>
+              {!!conv.newChatsPerDay && (
+                <label className="ic-help mt-2 flex flex-wrap items-center gap-2">
+                  At most
+                  <select className="ic-input w-auto py-1" disabled={!isAdmin} value={conv.newChatsPerDay}
+                    onChange={e => setConv({ newChatsPerDay: Number(e.target.value) })}>
+                    {[...new Set([3, 5, 10, 20, 50, 100, conv.newChatsPerDay])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  new conversations a day
+                </label>
+              )}
+              <p className="ic-help">Stops someone who reinstalls your app or clears their browser to start chat after chat. Over the limit they see “You’ve started a lot of conversations today” and can still write in their existing chats. Signed-in users of your app and teammates are never limited. People on the same mobile network or office Wi‑Fi can share one address, so keep the number generous.</p>
+              {seenAddress && (seenAddress.usable
+                ? <p className="ic-help">The server sees your address as <span className="font-mono">{seenAddress.address}</span>. If that isn’t your real internet address, ask your tech team to pass visitors’ addresses through before you turn this on.</p>
+                : <p className="ic-help text-amber-700 dark:text-amber-300">The server sees a private address for you (<span className="font-mono">{seenAddress.address}</span>), so it can’t tell visitors apart and this limit won’t apply. Ask your tech team to pass visitors’ real addresses through to the server.</p>)}
             </div>
           </div>
           {wsSwitches && <>
