@@ -177,6 +177,7 @@ export interface MessengerHome {
   subheading?: string;              // a second line under it, e.g. "How can we help?" (mobile SDKs: replaces it)
   showHeading?: boolean;            // false hides the heading (and its icon)
   greetUser?: boolean;              // "Hi Priya 👋" for logged-in users
+  logo?: 'left' | 'center' | 'greeting' | 'hidden'; // iOS/Android home: where the logo goes (default top left)
   startLabel?: string;              // replaces "Start a New Chat"
   links?: { label: string; url: string }[];
 }

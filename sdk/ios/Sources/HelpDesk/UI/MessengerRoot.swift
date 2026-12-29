@@ -152,12 +152,15 @@ struct HomeView: View {
         let first = home?.greetUser == true ? store.knownDetails["name"]?.split(separator: " ").first.map(String.init) : nil
         let heading = first.map { l.t("hiUser", ["name": $0]) } ?? (home?.heading?.isEmpty == false ? home!.heading! : l.t("hello"))
         let subheading = home?.subheading?.isEmpty == false ? home!.subheading! : l.t("howCanWeHelp")
+        // Settings › Messenger › Home › Logo: top left (default), top centre, above the greeting, or hidden
+        let logoPlace = home?.logo ?? "left"
+        let logo = logoPlace == "hidden" ? nil : store.api.absolute(store.workspace?.messenger?.logoUrl)
         ScrollView {
             // Spacing measured from Intercom's iOS home: cards 16pt from the edges and 12pt apart, text 18pt inside
             VStack(alignment: .leading, spacing: 0) {
                 // Logo · teammates · close
                 HStack {
-                    if let logo = store.api.absolute(store.workspace?.messenger?.logoUrl) {
+                    if logoPlace == "left", let logo {
                         CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 32)
                     }
                     Spacer()
@@ -175,6 +178,16 @@ struct HomeView: View {
                 .padding(.leading, 20)
                 .padding(.trailing, 16)
                 .padding(.top, 30)
+                .overlay(alignment: .bottom) {
+                    if logoPlace == "center", let logo {
+                        CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 32).frame(maxWidth: 150).padding(.bottom, 5)
+                    }
+                }
+
+                if logoPlace == "greeting", let logo, store.workspace != nil {
+                    CachedImage(url: logo, fill: false) { Color.clear }.frame(height: 48).frame(maxWidth: 200, alignment: .leading)
+                        .padding(.horizontal, 34).padding(.top, 36)
+                }
 
                 if store.workspace == nil && store.offline {
                     // Never loaded and the server can't be reached: say so instead of loading forever
@@ -194,7 +207,7 @@ struct HomeView: View {
                 .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(theme.onHome)
                 .padding(.horizontal, 34) // lines up with the text inside the cards
-                .padding(.top, 48)
+                .padding(.top, logoPlace == "greeting" && logo != nil ? 18 : 48)
                 }
                 Spacer().frame(height: 30)
 

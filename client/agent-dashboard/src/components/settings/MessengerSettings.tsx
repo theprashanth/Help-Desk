@@ -388,12 +388,14 @@ function AppPreview({ a, brandName, screen, audience, dark }: {
                 <span>9:41</span><span className="w-16 h-5 rounded-full bg-black" /><span className="w-6" />
               </div>
               {/* Sizes are the SDKs' (Intercom's) points × 0.72, the phone's scale here */}
-              <div className="flex items-center justify-between pl-[14px] pr-[12px] pt-[18px]">
-                {a.logoUrl ? <img src={a.logoUrl} alt="" className="h-[23px] max-w-[70px] object-contain" /> : <span className="h-[23px]" />}
+              <div className="relative flex items-center justify-between pl-[14px] pr-[12px] pt-[18px]">
+                {a.logoUrl && (a.home?.logo || 'left') === 'left' ? <img src={a.logoUrl} alt="" className="h-[23px] max-w-[70px] object-contain" /> : <span className="h-[23px]" />}
+                {a.logoUrl && a.home?.logo === 'center' && <img src={a.logoUrl} alt="" className="absolute left-1/2 -translate-x-1/2 bottom-[3.5px] h-[23px] max-w-[108px] object-contain" />}
                 <span className="w-[30px] h-[30px] rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.4)', color: '#141414' }}><X className="w-[15px] h-[15px]" strokeWidth={1.75} /></span>
               </div>
+              {a.logoUrl && a.home?.logo === 'greeting' && <img src={a.logoUrl} alt="" className="mx-[24px] mt-[26px] h-[35px] max-w-[144px] object-contain object-left" />}
               {a.home?.showHeading !== false && (
-                <div className="px-[24px] pt-[34px] text-[21.5px] font-bold leading-[26px]" style={{ color: onHome }}>
+                <div className={`px-[24px] ${a.logoUrl && a.home?.logo === 'greeting' ? 'pt-[13px]' : 'pt-[34px]'} text-[21.5px] font-bold leading-[26px]`} style={{ color: onHome }}>
                   <p>{line1}</p>{line2 && <p>{line2}</p>}
                 </div>
               )}
@@ -1621,6 +1623,18 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
             <label className="ic-label" htmlFor="msg-subheading">Second line</label>
             <input id="msg-subheading" value={home.subheading || ''} maxLength={60} disabled={!isAdmin || home.showHeading === false} onChange={e => setHome({ subheading: e.target.value })} className="ic-input" placeholder="How can we help?" />
             <p className="ic-help">Shown under the heading. The iOS and Android SDKs show “How can we help?” when it’s empty.</p>
+          </div>
+          <div>
+            <p className="ic-label">Logo in the iOS and Android apps</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Logo in the iOS and Android apps">
+              {([['left', 'Top left'], ['center', 'Top centre'], ['greeting', 'Above the greeting'], ['hidden', 'Hidden']] as const).map(([v, label]) => (
+                <button key={v} type="button" role="radio" aria-checked={(home.logo || 'left') === v} disabled={!isAdmin} onClick={() => setHome({ logo: v })}
+                  className={`h-8 px-3 rounded-lg border text-[13px] font-medium ${(home.logo || 'left') === v ? 'border-ink bg-ink text-on-ink' : 'border-line text-ink hover:bg-hover'} disabled:opacity-50`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="ic-help">Where the header logo goes on the app’s Messenger home. “Above the greeting” shows it larger, next to the text. {draft.logoUrl ? '' : 'Upload a header logo under Theme & branding first.'}</p>
           </div>
           <div className="flex items-start gap-3">
             <Toggle checked={!!home.greetUser} disabled={!isAdmin || home.showHeading === false} onChange={v => setHome({ greetUser: v })} />

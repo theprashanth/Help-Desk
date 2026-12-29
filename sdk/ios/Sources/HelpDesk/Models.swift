@@ -124,6 +124,7 @@ public struct HDHome: Codable, Hashable, Sendable {
     public let subheading: String?   // replaces "How can we help?"
     public let showHeading: Bool?
     public let greetUser: Bool?      // "Hi {name} 👋" when we know the name
+    public let logo: String?         // where the logo goes: left (default), center, greeting (above it, larger) or hidden
 }
 
 /// Which Messenger inputs customers get (Settings › Security › Attachments).
