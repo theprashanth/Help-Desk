@@ -136,6 +136,11 @@ export async function recordUpdateEvents(before: Conversation, after: Conversati
     const { notifyIntegrations } = await import('./notifications');
     notifyIntegrations(after.workspaceId || 'default_workspace', 'conversation.state_changed', { conversation: after, state: { from: fromState, to: toState } });
   }
+  // A reopened conversation put back in its own state (e.g. closed again): out of Open, nothing new for the customer
+  if (before.status === after.status && before.reopenedAt && !after.reopenedAt) {
+    await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
+      { field: 'status', from: 'open', to: toState });
+  }
   if (before.status !== after.status) {
     await recordEvent(id, 'status', `${who} set state to ${STATE_LABELS[toState] || toState}`, actor,
       { field: 'status', from: fromState, to: toState });

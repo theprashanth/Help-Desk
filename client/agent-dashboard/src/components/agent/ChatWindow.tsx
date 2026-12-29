@@ -12,7 +12,7 @@ import {
   Tag as TagIcon, Link2, BookmarkPlus, CopyPlus, SmilePlus, XCircle, Plus,
   ChevronRight, UserCheck, ArrowUpDown, SlidersHorizontal, Ticket, MoreVertical, Square, CheckSquare, Bot, Zap, Mail, Sparkles, Languages, Wrench, RotateCcw
 } from 'lucide-react';
-import { canReopen, isReopened, reopenConversation } from '../../lib/reopen';
+import { canReopen, isClosedNow, isReopened, reopenConversation } from '../../lib/reopen';
 import { ConversationEventCategory } from '../../../../../shared/src/types';
 import { getDeviceInfo, DeviceIcon } from '../../lib/device';
 import { exportAsText, exportAsPdf } from '../../lib/exportConversations';
@@ -1006,7 +1006,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
   const chooseState = (status: string) => {
     setShowStateMenu(false);
     // "Close" asks for a resolved state first (Resolved, or close without resolving)
-    if (status === 'closed' && ticket && ticket.status !== 'closed') { setShowCloseDialog(true); return; }
+    if (status === 'closed' && ticket && !isClosedNow(ticket)) { setShowCloseDialog(true); return; }
     // A reopened one: picking its own state again (e.g. Resolved) takes it out of Open
     if (ticket && (status !== stateOf(ticket) || isReopened(ticket))) handleStatusChange(status);
   };
@@ -1018,7 +1018,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         setShowStateMenu(false);
-        if (ticket.status !== 'closed') handleStatusChange('closed');
+        if (!isClosedNow(ticket)) handleStatusChange('closed');
       }
       // ⌘⇧M opens "Merge into…" (shown as a hint in the … menu)
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm' && !ticket.mergedInto) {
@@ -1042,7 +1042,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
         setTimeout(() => composerRef.current?.focus(), 0);
       } else if (cmd === 'close') {
         setShowStateMenu(false);
-        if (ticket.status !== 'closed') setShowCloseDialog(true);
+        if (!isClosedNow(ticket)) setShowCloseDialog(true);
       } else if (cmd === 'snooze') {
         setShowMoreMenu(false);
         setShowSnoozeMenu(true);
@@ -1287,7 +1287,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
               <button
                 onClick={async () => { if (!token) return; const r = await reopenConversation(ticket.id, token); if (!r.ok) alert(r.error); }}
                 className="ic-btn-primary ic-btn-sm"
-                title="Reopen: put it back in Open. The state stays as it is."
+                title="Reopen: move it back to Open so the team works on it again"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reopen
               </button>
@@ -1300,7 +1300,7 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
                 <button onClick={() => setIssueDialog('convert')} className="ic-icon-btn" title="Convert to ticket">
                   <Ticket className="w-4 h-4" />
                 </button>
-                {ticket.status !== 'closed' && (
+                {!isClosedNow(ticket) && (
                   <button onClick={() => handleStatusChange('closed')} className="ic-icon-btn bg-ink text-surface hover:bg-ink/85" title="Close  ⌘⇧Y">
                     <CloseConversationIcon className="w-4 h-4" />
                   </button>

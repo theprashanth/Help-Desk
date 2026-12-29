@@ -180,6 +180,11 @@ router.delete('/integrations/giphy', authenticateJWT, disconnectGiphy);
 // Messenger Live Chat (Settings) + the public boot ping the embedded Messenger sends
 router.get('/messenger/settings', authenticateJWT, getMessengerSettings);
 router.put('/messenger/settings', authenticateJWT, updateMessengerSettings);
+// Settings › Messenger › Conversation: the address the server sees for you (to check the per-address limit works behind your proxy)
+router.get('/messenger/your-address', authenticateJWT, async (req, res) => {
+  const { addressOf } = await import('../services/newChatLimit');
+  res.json({ address: (req.ip || '').replace(/^::ffff:/i, ''), usable: !!addressOf(req) });
+});
 router.post('/messenger/logo', authenticateJWT, uploadMessengerLogo);       // admins: Widget › Appearance logos
 router.post('/messenger/import-style', authenticateJWT, importStyle);        // admins: brand colour + logo from your website
 router.get('/messenger/identity-secret', authenticateJWT, getIdentitySecret);

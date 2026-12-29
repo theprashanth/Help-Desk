@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { isClosedNow } from '../../lib/reopen';
 import { isPhoneNow } from '../../lib/useIsPhone';
 import { useStore } from '../../store/useStore';
 import {
@@ -894,7 +895,7 @@ export const InboxList: React.FC<InboxListProps> = ({ currentQueue, viewTitle, a
                           normal: priority · time — hovered: close · ⋯ · time — open conversation: close · ⋯ · priority · time.
                           Every icon sits in the same 22px slot, so the gaps are even. */}
                       <div className="flex items-center shrink-0 z-30 -mr-1">
-                        {c.status !== 'closed' && !isLight && (
+                        {!isClosedNow(c) && !isLight && (
                           <button
                             onClick={(e) => { e.stopPropagation(); setClosingConv({ id: c.id, status: c.status, ticketNumber: c.ticketNumber }); }}
                             title="Close conversation"

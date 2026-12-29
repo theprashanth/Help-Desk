@@ -5,6 +5,9 @@ import { API_URL } from './config';
 export const canReopen = (c: Pick<Conversation, 'status' | 'reopenedAt'>) =>
   (c.status === 'resolved' || c.status === 'closed') && !c.reopenedAt;
 
+/** Closed and not reopened: the Close action doesn't apply (a reopened closed chat can be closed again). */
+export const isClosedNow = (c: Pick<Conversation, 'status' | 'reopenedAt'>) => c.status === 'closed' && !c.reopenedAt;
+
 /** Reopened: back in Open while the state stays Resolved/Closed. */
 export const isReopened = (c: Pick<Conversation, 'status' | 'reopenedAt'>) =>
   !!c.reopenedAt && (c.status === 'resolved' || c.status === 'closed');

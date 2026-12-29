@@ -184,6 +184,17 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
       const wait = takeMessage(await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace'), customerId);
       if (wait) return res.status(429).json(tooFast(wait));
     }
+    // New conversations per internet address (Settings › Messenger › Conversation): visitors who aren't signed in
+    // can't get round the limits above by reinstalling the app or clearing the browser for a new customer id
+    let chatFrom: string | null = null;
+    let limitWs: import('../../../shared/src/types').Workspace | null = null;
+    if (!req.user && !externalId) {
+      const { addressOf, newChatWait, tooManyChats } = await import('../services/newChatLimit');
+      limitWs = await RepositoryFactory.getWorkspaceRepository().findById(req.workspaceId || 'default_workspace');
+      chatFrom = addressOf(req);
+      const wait = newChatWait(limitWs, chatFrom);
+      if (wait) return res.status(429).json(tooManyChats(wait));
+    }
 
     const customer = await custRepo.findOrCreate(customerId, {
       externalId,
@@ -237,6 +248,7 @@ export async function createTicket(req: AuthenticatedRequest, res: Response) {
       } : {}),
     } as any);
     if (ticketForm) await recordEvent(newConv.id, 'tickets', `${customer.name} submitted this ticket from the Messenger`, undefined, { field: 'created', kind: 'ticket' });
+    if (chatFrom) (await import('../services/newChatLimit')).countNewChat(limitWs, chatFrom);
 
     // Replying to a proactive chat message: that message opens the conversation, from its sender
     const outbound = typeof requestedId === 'string' ? await outboundForReply(outboundId, requestedId) : null;
@@ -379,7 +391,7 @@ export async function updateTicket(req: AuthenticatedRequest, res: Response) {
     if (typeChange && before) await recordTicketTypeEvents(before, updated, await getActor(req));
     if (reopening) {
       const actor = await getActor(req);
-      await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this (state stays ${before!.status === 'resolved' ? 'Resolved' : 'Closed'})`, actor, { field: 'status', from: before!.status, to: 'reopened' });
+      await recordEvent(id, 'status', `${actor?.name || 'Someone'} reopened this conversation. It’s back in Open`, actor, { field: 'status', from: before!.status, to: 'reopened' });
     }
     // State or priority changes start, stop or move the SLA clock
     if (before && (before.status !== updated.status || before.priority !== updated.priority || before.snoozedUntil !== updated.snoozedUntil)) {
