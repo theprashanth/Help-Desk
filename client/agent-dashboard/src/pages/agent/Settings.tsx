@@ -944,7 +944,7 @@ export const Settings: React.FC = () => {
 
   // Purely visual: which sidebar groups are expanded
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    workspace: true, channels: true, engage: true, inbox: true, data: true, personal: true,
+    workspace: true, channels: true, engage: true, inbox: true, integrations: true, security: true, data: true, personal: true,
   });
   const toggleGroup = (key: string) => setOpenGroups(g => ({ ...g, [key]: !g[key] }));
 
@@ -971,13 +971,6 @@ export const Settings: React.FC = () => {
               <SettingsNavItem icon={Clock} label="Office hours" active={section === 'officeHours'} onClick={() => setSection('officeHours')} />
               <SettingsNavItem icon={Languages} label="Multilingual" active={section === 'multilingual'} onClick={() => setSection('multilingual')} />
               <SettingsNavItem icon={Globe} label="Brands" active={section === 'brands'} onClick={() => setSection('brands')} />
-              <SettingsNavItem icon={Timer} label="SLAs" active={section === 'sla'} onClick={() => setSection('sla')} />
-              <SettingsNavItem icon={Puzzle} label="Integrations" active={section === 'integrations'} onClick={() => setSection('integrations')} />
-              <SettingsNavItem icon={Code2} label="Developers" active={section === 'developers'} onClick={() => setSection('developers')} />
-              <SettingsNavItem icon={Sparkles} label="AI assistant" active={section === 'ai'} onClick={() => setSection('ai')} />
-              <SettingsNavItem icon={Bot} label="AI Agent" active={section === 'aiAgent'} onClick={() => setSection('aiAgent')} />
-              <SettingsNavItem icon={Shield} label="Security" active={section === 'security'} onClick={() => openSecurity('workspace')} />
-              <SettingsNavItem icon={ScrollText} label="Audit log" active={section === 'audit'} onClick={() => setSection('audit')} />
               <SettingsNavItem icon={CreditCard} label="Billing" active={false} onClick={() => {}} soon />
             </SettingsNavGroup>
 
@@ -997,6 +990,19 @@ export const Settings: React.FC = () => {
               <SettingsNavItem icon={UserCheck} label="Assignments" active={section === 'assignments'} onClick={() => setSection('assignments')} />
               <SettingsNavItem icon={Zap} label="Macros" active={section === 'macros'} onClick={() => setSection('macros')} badge={macros.length > 0 ? String(macros.length) : undefined} />
               <SettingsNavItem icon={Ticket} label="Ticket types" active={section === 'ticketTypes'} onClick={() => setSection('ticketTypes')} />
+              <SettingsNavItem icon={Timer} label="SLAs" active={section === 'sla'} onClick={() => setSection('sla')} />
+              <SettingsNavItem icon={Bot} label="AI Agent" active={section === 'aiAgent'} onClick={() => setSection('aiAgent')} />
+              <SettingsNavItem icon={Sparkles} label="AI assistant" active={section === 'ai'} onClick={() => setSection('ai')} />
+            </SettingsNavGroup>
+
+            <SettingsNavGroup label="Integrations" open={openGroups.integrations} onToggle={() => toggleGroup('integrations')}>
+              <SettingsNavItem icon={Puzzle} label="Integrations" active={section === 'integrations'} onClick={() => setSection('integrations')} />
+              <SettingsNavItem icon={Code2} label="Developers" active={section === 'developers'} onClick={() => setSection('developers')} />
+            </SettingsNavGroup>
+
+            <SettingsNavGroup label="Security" open={openGroups.security} onToggle={() => toggleGroup('security')}>
+              <SettingsNavItem icon={Shield} label="Security" active={section === 'security'} onClick={() => openSecurity('workspace')} />
+              <SettingsNavItem icon={ScrollText} label="Audit log" active={section === 'audit'} onClick={() => setSection('audit')} />
             </SettingsNavGroup>
 
             <SettingsNavGroup label="Data" open={openGroups.data} onToggle={() => toggleGroup('data')}>
