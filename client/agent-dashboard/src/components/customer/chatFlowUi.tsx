@@ -22,7 +22,12 @@ export const flagOf = (code: string) => String.fromCodePoint(...[...code.toUpper
 
 export const validPhone = (v: string) => /^\+[1-9]\d{7,14}$/.test(v.replace(/[\s()-]/g, ''));
 export const validEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 254;
-export const fillName = (text: string, name?: string) => text.replace(/\{name\}/g, (name || '').trim().split(/\s+/)[0] || 'there');
+export function fillName(text: string, name?: string): string {
+  const first = (name || '').trim().split(/\s+/)[0];
+  if (first) return text.replace(/\{name\}/g, first);
+  // No name (e.g. skipped): "Thanks, {name}!" → "Thanks!", but "Hi {name} 👋" → "Hi there 👋"
+  return text.replace(/,?[ \t]*\{name\}(?=[ \t]*[!.?,])/g, '').replace(/\{name\}/g, 'there');
+}
 /** {details} in the welcome: how many questions this visitor is actually asked (ones your app already passed are skipped). */
 export const fillDetails = (text: string, count: number) =>
   text.replace(/\{details\}/g, count === 1 ? '1 quick detail' : count > 1 ? `${count} quick details` : 'a few quick details');
