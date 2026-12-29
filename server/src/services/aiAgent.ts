@@ -44,6 +44,8 @@ export const DEFAULT_AI_AGENT: AiAgentSettings = {
   collect: [],
   useDevice: true,
   useIssues: true,
+  useCountry: true,
+  onlyOnTopic: true,
   keepHelpingAway: true,
 };
 
@@ -103,6 +105,7 @@ export type Decision = {
   details?: string;  // what the customer gave, for the team
   backup?: string;   // the backup model that answered
   direct?: string;   // the AI failed (why), so this is the taught reply as written
+  offTopic?: boolean; // not about the business: the reply politely declines, and it isn't handed over
 };
 
 export type DecideOptions = {
@@ -212,6 +215,12 @@ export function deviceLine(x?: CustomerSession): string {
   return on ? `Website, ${on}` : '';
 }
 
+/** The customer's country, from their internet address ("Hyderabad, India" → "India"); where they are now. */
+export function countryOf(x?: CustomerSession): string {
+  const c = oneLine(x?.country || '');
+  return c ? oneLine(c.split(',').pop() || '') : '';
+}
+
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const zoneOf = (ws?: Workspace | null) => [ws?.timezone, ws?.officeHours?.timezone].find(isValidTimeZone) || 'UTC';
 
@@ -254,6 +263,8 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     : '(no matching articles)';
   const training = must ? [] : await findTraining(setup.ai, s.training, `${question}\n${history.slice(-600)}`, call);
   const device = s.useDevice ? deviceLine(opts.session) : '';
+  const country = s.useCountry !== false ? countryOf(opts.session) : '';
+  const onTopic = s.onlyOnTopic !== false;
   const problems = s.useIssues && !must ? await knownProblems() : [];
   const now = rightNow(s, await RepositoryFactory.getWorkspaceRepository().findById(getActiveWorkspaceId()));
   const mayAsk = s.collect.length > 0 && (opts.asked || 0) < MAX_ASKS;
@@ -268,6 +279,8 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     'The team’s replies come first: when one fits the customer’s question (in any wording or language), use it and set "training" to its label, even if a help article says otherwise. Don’t force one that doesn’t fit.',
     '“Right now” has the date, the team’s hours and the team’s notes about their routine and today. It wins over the team’s replies and help articles when they disagree. Use the date and time to work out things like “today”, “tomorrow”, “next Friday” or whether something already happened. Mention a note only when it matters for the question.',
     problems.length ? 'Known problems are happening right now. If the customer’s trouble matches one, tell them you’re aware and what the notice says, instead of troubleshooting or using a team reply. Never add a fix time the notice doesn’t give.' : '',
+    country ? 'The customer’s country comes from where they are connecting now. When the team’s replies, guidance, notes or help articles give different steps or answers for different countries (for example inside and outside India), use the ones for the customer’s country. If they say they’re travelling, use a VPN, or subscribed somewhere else, go by where they subscribed and ask if it isn’t clear.' : '',
+    onTopic ? `Only help with ${setup.brand}: its app or website, everything it offers (its shows, films, content, features, plans and offers, what’s new), the customer’s subscription, payments, account and sign-in, and problems using it. Greetings, thanks and short small talk around a question are fine. A question that names ${setup.brand}, or asks what to watch, about shows, films, actors or genres, or for something “like” another show, is always about ${setup.brand}. When you can’t tell whether a question is about ${setup.brand}, treat it as one (answer it or hand it over as usual). Only if the customer clearly asks for something unrelated (general knowledge, homework, coding, news, sport, other companies, jokes, stories, advice), don’t answer it and don’t hand it over: reply in one or two short sentences that you can only help with ${setup.brand} questions, ask what they need help with, and set "offTopic": true, "handoff": false, "confidence": 1. This wins over handing over when your sources don’t cover something.` : '',
     device ? 'Use the customer’s device when steps differ between phones or versions; don’t ask what you already know, and give only the steps for that device.' : '',
     'When troubleshooting, give one or two steps at a time, and don’t repeat what they already tried.',
     'When a payment is stuck or pending, or money was already taken, ask the customer to wait until that payment finishes or fails, so they aren’t charged twice. Other ways to pay, like a card, only come up after it has failed, even if a note mentions them.',
@@ -280,10 +293,10 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
     'Hand over to a person (handoff=true) when: the customer needs something done on their account, is upset, asks for a person, or you are not sure.',
     back ? `The team is away right now (outside office hours) and will be back ${back}. Help as much as you can yourself; never promise that a person will reply sooner.` : '',
     [setup.ai.instructions, s.guidance].some(g => g?.trim()) ? `Team guidance:\n${[setup.ai.instructions, s.guidance].filter(g => g?.trim()).join('\n')}` : '',
-    'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off, "ask": true only when the reply asks for details before handing over, "details": string or null}.',
+    'Return JSON: {"reply": string, "training": label of the team reply you used (like "T1") or null, "confidence": number 0-1 (how sure you are the reply fully and correctly answers), "sources": [article ids you used], "handoff": boolean, "reason": short string when handing off, "ask": true only when the reply asks for details before handing over, "details": string or null, "offTopic": true only when you declined a question that isn’t about the business}.',
   ].filter(Boolean).join('\n');
-  const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown; ask?: unknown; details?: unknown }>(setup.ai, rules,
-    `Right now:\n${now}\n\n${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`, call);
+  const out = await askJson<{ reply?: unknown; training?: unknown; confidence?: unknown; sources?: unknown; handoff?: unknown; reason?: unknown; ask?: unknown; details?: unknown; offTopic?: unknown }>(setup.ai, rules,
+    `Right now:\n${now}\n\n${problems.length ? `Known problems right now:\n${problems.map(p => `- ${p}`).join('\n')}\n\n` : ''}${device ? `Customer’s device: ${device}\n\n` : ''}${country ? `Customer’s country: ${country}\n\n` : ''}The team’s replies:\n${taught}\n\nHelp articles:\n${kb}\n\nConversation so far:\n${history || '(none)'}\n\nCustomer’s latest message:\n${question}`, call);
   const via = backup ? { backup } : {};
   const ids = Array.isArray(out.sources) ? out.sources.map(String) : [];
   const label = /^\[?T(\d+)\]?$/i.exec(String(out.training ?? '').trim());
@@ -295,6 +308,7 @@ export async function decide(s: AiAgentSettings, question: string, history: stri
   if (asking) return { reply: text, confidence: 1, sources: [], handoff: false, asking: true, ...via };
   // Already asked twice, or only a person may answer: no more replies, whatever the model says
   if (must || out.ask === true) return { reply: '', confidence: 0, sources: [], handoff: true, reason: must || reason, ...(details ? { details } : {}), ...via };
+  if (onTopic && out.offTopic === true && out.handoff !== true && text) return { reply: text, confidence: 1, sources: [], handoff: false, offTopic: true, reason, ...via };
   return {
     reply: used?.exact ? used.answer : text,
     ...(used ? { trained: { id: used.id, question: used.question } } : {}),
@@ -425,7 +439,7 @@ async function helpWhileAway(conv: Conversation, messageId: string): Promise<voi
   const question = msgs.find(m => m.id === messageId)?.content?.trim();
   if (!question || person(msgs) || ruleHandoff(s, question)) return;
   const d = await answer({ ...s, collect: [] }, question, historyOf(msgs, messageId), { sent: sentReplies(msgs), back, session: await sessionOf(conv) });
-  if (d.handoff || !d.reply || d.confidence < s.minConfidence) return; // the team will answer; it already said when
+  if (d.offTopic || d.handoff || !d.reply || d.confidence < s.minConfidence) return; // the team will answer; it already said when
   const now = await RepositoryFactory.getConversationRepository().findById(conv.id);
   if (!now?.aiAgent || now.aiAgent.state !== 'handoff' || now.aiAgent.takenOver) return;
   if (person(await RepositoryFactory.getMessageRepository().findByConversationId(conv.id, 100_000))) return;
@@ -471,6 +485,13 @@ export async function respond(conversationId: string, messageId: string): Promis
   if (d.asking) {
     await say(now, s, d.reply, { asking: true });
     await setState(now, { collecting: { asked: (collecting?.asked || 0) + 1, ...(must ? { must } : {}) } });
+    return;
+  }
+  // Not about the business: a polite no, no feedback buttons, and it doesn't use up the replies before a hand-over
+  if (d.offTopic) {
+    await say(now, s, d.reply, { offTopic: true });
+    await setState(now, { offTopic: (now.aiAgent.offTopic || 0) + 1, collecting: undefined });
+    await recordEvent(now.id, 'status', `${s.name} declined a question that isn’t about ${((await aiFor())?.brand || 'your business')}`, undefined, { field: 'aiAgent', to: 'off_topic' });
     return;
   }
   if (d.handoff || !d.reply || d.confidence < s.minConfidence) {

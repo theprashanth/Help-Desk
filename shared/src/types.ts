@@ -964,6 +964,8 @@ export interface AiAgentSettings {
   collect: AiCollect[];               // details to ask for before handing over
   useDevice: boolean;                 // tell it the customer's phone/browser and app version
   useIssues: boolean;                 // tell it about open issues with a public notice
+  useCountry?: boolean;               // tell it the customer's country (from their internet address), for steps that differ by country
+  onlyOnTopic?: boolean;              // decline questions that aren't about your business, without handing over
   keepHelpingAway: boolean;           // outside office hours, keep answering after handing over
 }
 
@@ -975,4 +977,5 @@ export interface ConversationAiAgent {
   reason?: string;                    // why it handed over
   collecting?: { asked: number; must?: string }; // asking for details before handing over; must = why it has to go to a person
   takenOver?: boolean;                // a teammate took it: the AI stays out
+  offTopic?: number;                  // questions it declined as not about your business
 }

@@ -169,6 +169,8 @@ export async function saveAiAgentSettings(req: AuthenticatedRequest, res: Respon
   }
   if (b.useDevice !== undefined) next.useDevice = !!b.useDevice;
   if (b.useIssues !== undefined) next.useIssues = !!b.useIssues;
+  if (b.useCountry !== undefined) next.useCountry = !!b.useCountry;
+  if (b.onlyOnTopic !== undefined) next.onlyOnTopic = !!b.onlyOnTopic;
   if (b.when !== undefined) {
     if (!['always', 'away'].includes(b.when)) return res.status(400).json({ error: 'when must be always or away' });
     next.when = b.when;
@@ -199,8 +201,11 @@ export async function testAiAgent(req: AuthenticatedRequest, res: Response) {
   const rule = ruleHandoff(s, question);
   if (rule && (asksForPerson(question) || !s.collect.length)) return res.json({ handoff: true, reason: rule, reply: '', confidence: 0, sources: [], wouldSay: handoffText(s, back) });
   try {
-    const d = await answer(s, question, '', { back, session: TEST_DEVICES[String(req.body?.device)], must: rule || undefined });
-    const handoff = d.handoff || !d.reply || d.confidence < s.minConfidence;
+    const country = typeof req.body?.country === 'string' ? req.body.country.trim().slice(0, 60) : '';
+    const device = TEST_DEVICES[String(req.body?.device)];
+    const session = device || country ? { ...(device || {}), ...(country ? { country } : {}) } as CustomerSession : undefined;
+    const d = await answer(s, question, '', { back, session, must: rule || undefined });
+    const handoff = !d.offTopic && (d.handoff || !d.reply || d.confidence < s.minConfidence);
     return res.json({ ...d, handoff, reason: handoff ? (d.reason || (d.reply ? `Not confident enough (${Math.round(d.confidence * 100)}%, needs ${Math.round(s.minConfidence * 100)}%)` : 'No answer found')) : undefined, wouldSay: handoff ? handoffText(s, back) : d.reply });
   } catch (err: any) {
     return res.status(502).json({ error: `The AI couldn’t answer: ${err.message}` });
