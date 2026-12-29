@@ -780,6 +780,51 @@ function startPreview(flow: ChatFlow): PState {
   return { msgs: [...msgs, bot(fillName(flow.menuPrompt, ''))], phase: 'menu', q: 0, node: null, name: '' };
 }
 
+/** What the visitor did in the preview. The preview replays these against the current draft, so edits show at once. */
+type PAct = { t: 'answer'; skip: boolean; v: string } | { t: 'choose'; id: string } | { t: 'yes' | 'no' | 'back' | 'restart' };
+
+function applyAct(flow: ChatFlow, s: PState, a: PAct): PState | null {
+  if (a.t === 'answer') {
+    const question = s.phase === 'question' ? flow.questions[s.q] : undefined;
+    if (!question) return null;
+    const name = question.type === 'name' && !a.skip ? a.v : s.name;
+    const msgs = [...s.msgs, bot(question.label), user(a.skip ? 'Skipped' : a.v)];
+    if (s.q + 1 < flow.questions.length) return { ...s, msgs, q: s.q + 1, name };
+    return { msgs: [...msgs, bot(fillName(flow.menuPrompt, name))], phase: 'menu', q: 0, node: null, name };
+  }
+  if (a.t === 'choose') {
+    const o = s.phase === 'menu' ? optionsAt(flow, s.node).find(x => x.id === a.id) : undefined;
+    if (!o) return null;
+    const msgs = [...s.msgs, user(o.label)];
+    if (o.kind === 'menu') return { ...s, msgs: [...msgs, bot(o.prompt || o.label)], node: o.id };
+    if (o.kind === 'agent') return { ...s, msgs: [...msgs, bot(o.answer?.trim() || flow.noReply)], phase: 'handoff' };
+    msgs.push(bot(o.answer || ''));
+    if (flow.askResolved) { msgs.push(bot(flow.resolvedQuestion)); return { ...s, msgs, phase: 'confirm' }; }
+    return { ...s, msgs };
+  }
+  if (a.t === 'yes' || a.t === 'no') {
+    if (s.phase !== 'confirm') return null;
+    return a.t === 'yes'
+      ? { ...s, msgs: [...s.msgs, user(flow.yesLabel), bot(flow.yesReply)], phase: 'done' }
+      : { ...s, msgs: [...s.msgs, user(flow.noLabel), bot(flow.noReply)], phase: 'handoff' };
+  }
+  if (s.phase === 'question' || s.phase === 'handoff') return null;
+  if (a.t === 'back') return { ...s, msgs: [...s.msgs, user(flow.backLabel), bot(fillName(flow.menuPrompt, s.name))], phase: 'menu', node: null };
+  return { ...s, msgs: [...s.msgs, user(flow.restartLabel), bot(flow.restartMessage), bot(flow.restartPrompt)], phase: 'menu', node: null };
+}
+
+/** Rebuild the preview from the start; stops at the first step the edited flow no longer has (e.g. a deleted option). */
+function replayPreview(flow: ChatFlow, acts: PAct[]): { s: PState; used: number } {
+  let s = startPreview(flow);
+  let used = 0;
+  for (const a of acts) {
+    const next = applyAct(flow, s, a);
+    if (!next) break;
+    s = next; used++;
+  }
+  return { s, used };
+}
+
 /** Back / Restart under the preview's options: small links, like the Messenger. */
 function Chip({ onClick, children }: { onClick: () => void; color?: string; subtle?: boolean; children: React.ReactNode }) {
   return (
@@ -806,7 +851,9 @@ function OptionRow({ onClick, color, agent, children }: { onClick: () => void; c
 }
 
 function FlowPreview({ flow, themeColor }: { flow: ChatFlow; themeColor: string }) {
-  const [s, setS] = useState<PState>(() => startPreview(flow));
+  const [acts, setActs] = useState<PAct[]>([]);
+  const { s, used } = useMemo(() => replayPreview(flow, acts), [flow, acts]);
+  const act = (a: PAct) => setActs([...acts.slice(0, used), a]);
   const [value, setValue] = useState('');
   const [country, setCountry] = useState(flow.defaultCountry || 'IN');
   const [err, setErr] = useState<string | null>(null);
@@ -822,13 +869,10 @@ function FlowPreview({ flow, themeColor }: { flow: ChatFlow; themeColor: string 
   }, [s.msgs.length, s.phase]);
   useEffect(() => { setCountry(flow.defaultCountry || 'IN'); }, [flow.defaultCountry]);
 
-  const reset = () => { setS(startPreview(flow)); setValue(''); setErr(null); };
+  const reset = () => { setActs([]); setValue(''); setErr(null); };
   const question: ChatFlowQuestion | undefined = s.phase === 'question' ? flow.questions[s.q] : undefined;
   const dial = COUNTRIES.find(c => c.code === country)?.dial || '91';
   const onTheme = isLightColor(themeColor) ? '#111827' : '#ffffff';
-
-  const toMenuAfterDetails = (msgs: PMsg[], name: string) =>
-    setS({ msgs: [...msgs, bot(fillName(flow.menuPrompt, name))], phase: 'menu', q: 0, node: null, name });
 
   const answerQuestion = (skip: boolean) => {
     if (!question) return;
@@ -841,25 +885,15 @@ function FlowPreview({ flow, themeColor }: { flow: ChatFlow; themeColor: string 
       }
       if (question.type === 'email' && !validEmail(v)) { setErr('Enter a valid email address'); return; }
     }
-    const name = question.type === 'name' && !skip ? v : s.name;
-    const msgs = [...s.msgs, bot(question.label), user(skip ? 'Skipped' : v)];
     setValue(''); setErr(null);
-    if (s.q + 1 < flow.questions.length) setS({ ...s, msgs, q: s.q + 1, name });
-    else toMenuAfterDetails(msgs, name);
+    act({ t: 'answer', skip, v });
   };
 
-  const choose = (o: ChatFlowOption) => {
-    const msgs = [...s.msgs, user(o.label)];
-    if (o.kind === 'menu') { setS({ ...s, msgs: [...msgs, bot(o.prompt || o.label)], node: o.id }); return; }
-    if (o.kind === 'agent') { setS({ ...s, msgs: [...msgs, bot(o.answer?.trim() || flow.noReply)], phase: 'handoff' }); return; }
-    msgs.push(bot(o.answer || ''));
-    if (flow.askResolved) { msgs.push(bot(flow.resolvedQuestion)); setS({ ...s, msgs, phase: 'confirm' }); }
-    else setS({ ...s, msgs });
-  };
-  const yes = () => setS({ ...s, msgs: [...s.msgs, user(flow.yesLabel), bot(flow.yesReply)], phase: 'done' });
-  const no = () => setS({ ...s, msgs: [...s.msgs, user(flow.noLabel), bot(flow.noReply)], phase: 'handoff' });
-  const back = () => setS({ ...s, msgs: [...s.msgs, user(flow.backLabel), bot(fillName(flow.menuPrompt, s.name))], phase: 'menu', node: null });
-  const restart = () => setS({ ...s, msgs: [...s.msgs, user(flow.restartLabel), bot(flow.restartMessage), bot(flow.restartPrompt)], phase: 'menu', node: null });
+  const choose = (o: ChatFlowOption) => act({ t: 'choose', id: o.id });
+  const yes = () => act({ t: 'yes' });
+  const no = () => act({ t: 'no' });
+  const back = () => act({ t: 'back' });
+  const restart = () => act({ t: 'restart' });
 
   const navChips = s.phase !== 'question' && s.phase !== 'handoff' && (
     <>
