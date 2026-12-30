@@ -1110,6 +1110,14 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
 
   // Overview
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  // The row menu is pinned to the screen (the table scrolls sideways, which would clip it); it opens upward near the bottom
+  const [menuPos, setMenuPos] = useState<React.CSSProperties>({});
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = () => setMenuFor(null);
+    window.addEventListener('scroll', close, true); window.addEventListener('resize', close);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
+  }, [menuFor]);
   const [removeHelpOpen, setRemoveHelpOpen] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
@@ -1432,11 +1440,16 @@ export default function MessengerSettings({ onBack, tab, onTabChange, embedded }
                   )}
                   {isAdmin && (
                     <div className="relative" data-popover>
-                      <button type="button" className="ic-icon-btn-ghost" title="More" onClick={() => setMenuFor(m => (m === inst.id ? null : inst.id))}>
+                      <button type="button" className="ic-icon-btn-ghost" title="More" onClick={e => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        const up = r.bottom + 80 > window.innerHeight;
+                        setMenuPos({ position: 'fixed', right: window.innerWidth - r.right, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+                        setMenuFor(m => (m === inst.id ? null : inst.id));
+                      }}>
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       {menuFor === inst.id && (
-                        <div className="ic-menu absolute right-0 top-9">
+                        <div className="ic-menu z-50" style={menuPos}>
                           <button type="button" className="ic-menu-item text-red-600 dark:text-red-400" onClick={() => removeLocation(inst)}>
                             <Trash2 className="w-4 h-4" /> Remove location
                           </button>
