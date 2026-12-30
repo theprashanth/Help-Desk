@@ -13,6 +13,10 @@ export type ComposerState = {
 } | null;
 
 interface AppState {
+  // Inbox: the Details panel beside the conversation is hidden (kept on this computer)
+  detailsHidden: boolean;
+  setDetailsHidden: (hidden: boolean) => void;
+
   // Auth
   token: string | null;
   agent: Agent | null;
@@ -116,6 +120,12 @@ const fresh = (old: Conversation, next: Conversation): Conversation => ({
 });
 
 export const useStore = create<AppState>((set) => ({
+  detailsHidden: localStorage.getItem('inbox_details_hidden') === '1',
+  setDetailsHidden: (hidden) => {
+    try { if (hidden) localStorage.setItem('inbox_details_hidden', '1'); else localStorage.removeItem('inbox_details_hidden'); } catch { /* private mode */ }
+    set({ detailsHidden: hidden });
+  },
+
   // Auth
   token: localStorage.getItem('agent_token'),
   agent: localStorage.getItem('agent_profile') 
