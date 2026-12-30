@@ -61,6 +61,8 @@ final class MessengerStore: ObservableObject {
     private var offlineTask: Task<Void, Never>?
     private var failures = 0
     private var pingPending = false
+    /// When the server last heard from this app: coming back after 30 minutes or more is a new visit (Analytics › active users).
+    private var lastPingAt: Date = .distantPast
     private var pathMonitor: NWPathMonitor?
 
     private var idKey: String { "helpdesk.\(appId).customerId" }
@@ -173,11 +175,13 @@ final class MessengerStore: ObservableObject {
         realtime?.onDisconnect = { [weak self] in Task { @MainActor in await self?.refresh() } }
         realtime?.start()
         Task { await refresh(ping: true) }
-        // Back from the background: catch up on replies (the unread count) and proactive messages
+        // Back from the background: catch up on replies (the unread count) and proactive messages, and check in
+        // again after 30 minutes away so the person counts as active that day
         foregroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                await self?.refresh()
-                await self?.checkOutbound()
+                guard let self else { return }
+                await self.refresh(ping: self.pingPending || Date().timeIntervalSince(self.lastPingAt) >= 30 * 60)
+                await self.checkOutbound()
             }
         }
         // The network came back: don't wait for the next retry
@@ -317,6 +321,7 @@ final class MessengerStore: ObservableObject {
                         device: DeviceInfo.current, attributes: pendingAttributes.isEmpty ? nil : pendingAttributes)
         let sent = pendingAttributes
         guard let result: HDPingResult = try? await api.post("/api/messenger/ping", body) else { return false }
+        lastPingAt = Date()
         // Sent: drop them, unless they changed while the ping was on its way
         if !sent.isEmpty && pendingAttributes == sent { pendingAttributes = [:] }
         if result.allowed == false { blocked = true; return true }
