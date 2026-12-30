@@ -84,12 +84,103 @@ const ChartCard: React.FC<{ title: string; empty: boolean; emptyText?: string; c
   </div>
 );
 
+// ── Users: signups and total from your user database, active users from the Messenger's check-ins ──
+type Three = { today: number; d7: number; d30: number };
+interface UserCountsData {
+  timezone: string;
+  signups: { enabled: false } | { enabled: true; error: string } | { enabled: true; total: number; joined: Three; daily: { date: string; count: number }[]; signupField: string; updatedAt: string };
+  active: Three & { since: string | null };
+}
+const fmtNum = (n: number) => n.toLocaleString('en-IN');
+
+const StatTile: React.FC<{ label: string; value: React.ReactNode; hint?: string }> = ({ label, value, hint }) => (
+  <div className="ic-card p-5 flex flex-col gap-2 min-w-0">
+    <span className="text-[13px] text-muted truncate">{label}</span>
+    <span className="text-[26px] leading-8 font-semibold text-ink tracking-tight tabular-nums truncate">{value}</span>
+    {hint && <span className="text-[12px] text-faint truncate" title={hint}>{hint}</span>}
+  </div>
+);
+
+const UsersSummary: React.FC<{ token: string | null; refreshKey: number }> = ({ token, refreshKey }) => {
+  const [data, setData] = useState<UserCountsData | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    fetch(`${BACKEND_URL}/api/analytics/users`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => { if (live) { setData(d); setFailed(false); } })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [token, refreshKey]);
+
+  const s = data?.signups;
+  const zoneName = data?.timezone
+    ? new Intl.DateTimeFormat('en-US', { timeZone: data.timezone, timeZoneName: 'long' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value
+    : undefined;
+  const counts = s && s.enabled && !('error' in s) ? s : null;
+  const a = data?.active;
+  const sinceLabel = a?.since ? new Date(`${a.since}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
+  const activeHint = sinceLabel ? `Tracked since ${sinceLabel}` : 'Tracking starts today';
+  const daily = counts ? counts.daily.map(d => ({ ...d, day: new Date(`${d.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) })) : [];
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div>
+        <h2 className="ic-section-title">Users</h2>
+        <p className="text-[14px] text-muted mt-1">
+          Sign-ups, total users and active users{zoneName ? ` · ${zoneName}` : ''}
+        </p>
+      </div>
+      {failed && <p className="text-[13px] text-muted">Could not load user counts.</p>}
+      {s && !s.enabled && (
+        <p className="text-[13px] text-muted ic-card p-4">Connect your user database to see sign-ups and total users.</p>
+      )}
+      {s && s.enabled && 'error' in s && <p className="text-[13px] text-red-600 dark:text-red-400 ic-card p-4">{s.error}</p>}
+      {data && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {counts && (
+            <>
+              <StatTile label="Total users" value={fmtNum(counts.total)} hint="All registered users" />
+              <StatTile label="Joined today" value={fmtNum(counts.joined.today)} hint="New sign-ups" />
+              <StatTile label="Joined in the last 7 days" value={fmtNum(counts.joined.d7)} hint="New sign-ups" />
+              <StatTile label="Joined in the last 30 days" value={fmtNum(counts.joined.d30)} hint="New sign-ups" />
+            </>
+          )}
+          {a && (
+            <>
+              <StatTile label="Active today" value={fmtNum(a.today)} hint={activeHint} />
+              <StatTile label="Active in the last 7 days" value={fmtNum(a.d7)} hint="Unique users" />
+              <StatTile label="Active in the last 30 days" value={fmtNum(a.d30)} hint="Unique users" />
+            </>
+          )}
+        </div>
+      )}
+      {counts && (
+        <ChartCard title="New users per day (last 30 days)" empty={daily.every(d => d.count === 0)} emptyText="No signups in the last 30 days">
+          <BarChart data={daily} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID} />
+            <XAxis dataKey="day" stroke={CHART_AXIS} tick={CHART_TICK} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={16} />
+            <YAxis stroke={CHART_AXIS} tick={CHART_TICK} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtNum} />
+            <Tooltip contentStyle={CHART_TOOLTIP} cursor={{ fill: CHART_GRID, opacity: 0.4 }} formatter={(v: number) => fmtNum(v)} />
+            <Bar dataKey="count" name="New users" fill={SERIES.blue} radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ChartCard>
+      )}
+      {a && (
+        <p className="text-[12px] text-faint -mt-1">Active users are signed-in users who opened the app or website. Figures are estimates (±2%).</p>
+      )}
+    </section>
+  );
+};
+
 export const Analytics: React.FC = () => {
   const token = useStore((state) => state.token);
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [days, setDays] = useState(30);
+  const [usersKey, setUsersKey] = useState(0);
 
   const fetchAnalytics = async () => {
     if (!token) return;
@@ -202,7 +293,7 @@ export const Analytics: React.FC = () => {
             variant="secondary"
             size="sm"
             loading={loading}
-            onClick={fetchAnalytics}
+            onClick={() => { fetchAnalytics(); setUsersKey(k => k + 1); }}
             className="gap-2"
           >
             {!loading && <RefreshCw className="w-3.5 h-3.5" />}
@@ -212,6 +303,8 @@ export const Analytics: React.FC = () => {
       </div>
 
       <div className="flex-1 overflow-y-auto p-8 flex flex-col gap-8">
+        <UsersSummary token={token} refreshKey={usersKey} />
+
         <div>
           <h2 className="ic-section-title">Support analytics</h2>
           <p className="text-[14px] text-muted mt-1">

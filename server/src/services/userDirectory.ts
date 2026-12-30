@@ -125,3 +125,91 @@ export function directoryStatus(appId?: string) {
   if (!directoryEnabledFor(appId)) return { enabled: false };
   return { enabled: true, collection: c.collection, idField: c.idField, phoneField: c.phoneField, nameField: c.nameField, emailField: c.emailField };
 }
+
+/**
+ * Analytics › Users: counts straight from your user database (nothing is copied into the help desk).
+ *
+ *   USER_DIRECTORY_SIGNUP_FIELD  default "created_at"  (when the user signed up)
+ *
+ * Active users aren't read from here (services/activeUsers counts them as the Messenger checks in).
+ *
+ * Dates may be stored as dates, ISO strings, or unix seconds / milliseconds: one record is read to see which.
+ * Every count is a range count, so the field needs an index on your database. Cached for 5 minutes.
+ */
+export type UserCounts = {
+  enabled: true;
+  total: number;
+  joined: { today: number; d7: number; d30: number };
+  daily: { date: string; count: number }[];     // last 30 days, oldest first, in the given time zone
+  signupField: string;
+  updatedAt: string;
+} | { enabled: false } | { enabled: true; error: string };
+
+const countsCache = new Map<string, { at: number; value: UserCounts }>();
+
+/** Midnight, in a time zone, of the day `back` days before today. */
+function zonedDayStarts(tz: string, days: number, now = Date.now()) {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const parts = (t: number) => Object.fromEntries(fmt.formatToParts(new Date(t)).map(p => [p.type, Number(p.value)])) as Record<string, number>;
+  const offset = (t: number) => { const p = parts(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000; };
+  const today = parts(now);
+  const starts: { key: string; at: number }[] = [];
+  for (let back = days - 1; back >= -1; back--) {
+    const u = new Date(Date.UTC(today.year, today.month - 1, today.day - back));
+    const guess = u.getTime();
+    let at = guess - offset(guess);
+    at = guess - offset(at);
+    starts.push({ key: u.toISOString().slice(0, 10), at });
+  }
+  return starts; // days + 1 entries: the last one is tomorrow's midnight (the end of today)
+}
+
+/** A point in time written the way the field stores it. */
+function asStored(sample: unknown, t: number): unknown {
+  if (sample instanceof Date) return new Date(t);
+  if (typeof sample === 'number') return sample > 1e11 ? t : Math.floor(t / 1000);
+  if (typeof sample === 'string') return new Date(t).toISOString();
+  return new Date(t);
+}
+
+export async function userCounts(appId: string | undefined, tz: string): Promise<UserCounts> {
+  if (!directoryEnabledFor(appId)) return { enabled: false };
+  const c = cfg();
+  const signupField = process.env.USER_DIRECTORY_SIGNUP_FIELD || 'created_at';
+  const key = `${tz}|${signupField}`;
+  const hit = countsCache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  try {
+    const col = (await connection()).collection(c.collection);
+    const raw = (doc: any, path: string) => path.split('.').reduce((v: any, k) => (v == null ? undefined : v[k]), doc);
+    const sampleOf = async (field: string) => {
+      const doc = await col.findOne({ [field]: { $exists: true, $ne: null } } as any, { projection: { [field]: 1 }, maxTimeMS: 20_000 });
+      return doc ? raw(doc, field) : undefined;
+    };
+    const signupSample = await sampleOf(signupField);
+    if (signupSample === undefined) return { enabled: true, error: `No user record has a "${signupField}" field.` };
+
+    const starts = zonedDayStarts(tz, 30);
+    const between = (field: string, sample: unknown, from: number, to?: number) =>
+      col.countDocuments({ [field]: { $gte: asStored(sample, from), ...(to ? { $lt: asStored(sample, to) } : {}) } } as any, { maxTimeMS: 20_000 });
+    const [total, daily] = await Promise.all([
+      col.estimatedDocumentCount(),
+      Promise.all(starts.slice(0, -1).map((s, i) => between(signupField, signupSample, s.at, starts[i + 1].at))),
+    ]);
+    const sum = (n: number) => daily.slice(-n).reduce((a, b) => a + b, 0);
+    const value: UserCounts = {
+      enabled: true,
+      total,
+      joined: { today: daily[daily.length - 1], d7: sum(7), d30: sum(30) },
+      daily: starts.slice(0, -1).map((s, i) => ({ date: s.key, count: daily[i] })),
+      signupField,
+      updatedAt: new Date().toISOString(),
+    };
+    countsCache.set(key, { at: Date.now(), value });
+    if (countsCache.size > 50) countsCache.delete(countsCache.keys().next().value!);
+    return value;
+  } catch (err: any) {
+    console.warn(`[User directory] Counts failed: ${err.message}`);
+    return { enabled: true, error: `Your user database could not be reached or took too long. Check that "${signupField}" has an index.` };
+  }
+}

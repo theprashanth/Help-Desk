@@ -169,6 +169,8 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
   if (identity === 'verified' || identity === 'unverified') {
     const custRepo = RepositoryFactory.getCustomerRepository();
     const external = String(userId).trim().slice(0, 200);
+    // Analytics › Users: this signed-in person was active today (counted, not stored per person)
+    void import('../services/activeUsers').then(a => a.markActive(ws.id, workspaceZone(ws), external));
     let linked = await custRepo.findByExternalId(external);
     if (!linked && typeof customerId === 'string' && customerId) {
       // This browser's guest becomes the signed-in person (no other contact has their id yet)
@@ -223,6 +225,9 @@ export async function messengerPing(req: AuthenticatedRequest, res: Response) {
   });
   return res.json({ allowed: true, identity, enforced: ident.identityRequired(ws), ...(canonicalId ? { customerId: canonicalId } : {}), ...(known ? { known } : {}) });
 }
+
+/** The workspace's time zone (Settings › General, else office hours), for "today" in Analytics. */
+export const workspaceZone = (ws: Workspace) => ws.timezone || ws.officeHours?.timezone || 'Asia/Kolkata';
 
 /**
  * Custom attributes from your app: keys that aren't set up in Settings › People data (or are archived), and
