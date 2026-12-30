@@ -168,8 +168,9 @@ When someone signed in to your product opens the Messenger, your page passes the
 - Without a user directory, pass `name`, `email` and `phone` in `ChaiShotsSettings` too; they're copied onto
   the contact whenever they change.
 - **Analytics › Users** (total users, sign-ups per day) counts from the same user database, by the
-  `created_at` field (`USER_DIRECTORY_SIGNUP_FIELD` to change it). Add an index on it once, in your product
-  database: `db.users.createIndex({ created_at: 1 })`; without one, the counts on 33M users time out.
+  `created_at` field (`USER_DIRECTORY_SIGNUP_FIELD` to change it) when that field has an index, and otherwise
+  by `_id` (always indexed; an ObjectId holds the moment the user was created). No change is needed in your
+  product database. Only if user ids aren't ObjectIds does it need an index on `created_at`.
   Active users need nothing extra: they're counted as signed-in users' apps and website check in, about
   22 KB a day in the help desk database (`active_users`), kept 40 days.
 - **Keep the help desk in its own database.** It has its own `users` collection (your support team), which

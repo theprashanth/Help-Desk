@@ -134,7 +134,9 @@ export function directoryStatus(appId?: string) {
  * Active users aren't read from here (services/activeUsers counts them as the Messenger checks in).
  *
  * Dates may be stored as dates, ISO strings, or unix seconds / milliseconds: one record is read to see which.
- * Every count is a range count, so the field needs an index on your database. Cached for 5 minutes.
+ * Every count is a range count, so it must use an index. When the sign-up field has none (and nobody can add
+ * one), users are counted by `_id` instead: MongoDB always indexes it, and an ObjectId carries the moment the
+ * record was created, which is the sign-up for users created when they register. Cached for 5 minutes.
  */
 export type UserCounts = {
   enabled: true;
@@ -166,6 +168,7 @@ function zonedDayStarts(tz: string, days: number, now = Date.now()) {
 
 /** A point in time written the way the field stores it. */
 function asStored(sample: unknown, t: number): unknown {
+  if (sample instanceof mongoose.Types.ObjectId) return mongoose.Types.ObjectId.createFromTime(Math.floor(t / 1000));
   if (sample instanceof Date) return new Date(t);
   if (typeof sample === 'number') return sample > 1e11 ? t : Math.floor(t / 1000);
   if (typeof sample === 'string') return new Date(t).toISOString();
@@ -186,15 +189,28 @@ export async function userCounts(appId: string | undefined, tz: string): Promise
       const doc = await col.findOne({ [field]: { $exists: true, $ne: null } } as any, { projection: { [field]: 1 }, maxTimeMS: 20_000 });
       return doc ? raw(doc, field) : undefined;
     };
-    const signupSample = await sampleOf(signupField);
-    if (signupSample === undefined) return { enabled: true, error: `No user record has a "${signupField}" field.` };
+    // Count by the sign-up field if it's indexed, else by an ObjectId _id (always indexed)
+    const indexed = await col.indexes().then(list => list.some(ix => Object.keys(ix.key || {})[0] === signupField), () => false);
+    let field = signupField;
+    let signupSample: unknown;
+    if (indexed) {
+      signupSample = await sampleOf(signupField);
+      if (signupSample === undefined) return { enabled: true, error: `No user record has a "${signupField}" field.` };
+    } else {
+      const idSample = (await col.findOne({}, { projection: { _id: 1 }, maxTimeMS: 20_000 }))?._id;
+      if (!(idSample instanceof mongoose.Types.ObjectId)) {
+        return { enabled: true, error: `Counting sign-ups needs an index on "${signupField}" in your user database.` };
+      }
+      field = '_id';
+      signupSample = idSample;
+    }
 
     const starts = zonedDayStarts(tz, 30);
     const between = (field: string, sample: unknown, from: number, to?: number) =>
       col.countDocuments({ [field]: { $gte: asStored(sample, from), ...(to ? { $lt: asStored(sample, to) } : {}) } } as any, { maxTimeMS: 20_000 });
     const [total, daily] = await Promise.all([
       col.estimatedDocumentCount(),
-      Promise.all(starts.slice(0, -1).map((s, i) => between(signupField, signupSample, s.at, starts[i + 1].at))),
+      Promise.all(starts.slice(0, -1).map((s, i) => between(field, signupSample, s.at, starts[i + 1].at))),
     ]);
     const sum = (n: number) => daily.slice(-n).reduce((a, b) => a + b, 0);
     const value: UserCounts = {
@@ -202,7 +218,7 @@ export async function userCounts(appId: string | undefined, tz: string): Promise
       total,
       joined: { today: daily[daily.length - 1], d7: sum(7), d30: sum(30) },
       daily: starts.slice(0, -1).map((s, i) => ({ date: s.key, count: daily[i] })),
-      signupField,
+      signupField: field,
       updatedAt: new Date().toISOString(),
     };
     countsCache.set(key, { at: Date.now(), value });
