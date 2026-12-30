@@ -167,6 +167,11 @@ When someone signed in to your product opens the Messenger, your page passes the
   it's connected.
 - Without a user directory, pass `name`, `email` and `phone` in `ChaiShotsSettings` too; they're copied onto
   the contact whenever they change.
+- **Analytics › Users** (total users, sign-ups per day) counts from the same user database, by the
+  `created_at` field (`USER_DIRECTORY_SIGNUP_FIELD` to change it). Add an index on it once, in your product
+  database: `db.users.createIndex({ created_at: 1 })`; without one, the counts on 33M users time out.
+  Active users need nothing extra: they're counted as signed-in users' apps and website check in, about
+  22 KB a day in the help desk database (`active_users`), kept 40 days.
 - **Keep the help desk in its own database.** It has its own `users` collection (your support team), which
   would clash with your product's. Use a different database name in `MONGODB_URI` (the same cluster is fine).
 - If someone chats as a guest and then signs in, their earlier chats move onto their account automatically.

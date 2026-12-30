@@ -233,3 +233,21 @@ export async function getAnalytics(req: Request, res: Response) {
     return res.status(500).json({ error: err.message });
   }
 }
+
+/**
+ * GET /api/analytics/users — Analytics › Users, in the workspace's time zone:
+ * signups and the total from your own user database (services/userDirectory), and active users from the
+ * Messenger's check-ins (services/activeUsers).
+ */
+export async function getUserCounts(_req: Request, res: Response) {
+  const { userCounts } = await import('../services/userDirectory');
+  const { activeCounts } = await import('../services/activeUsers');
+  const { workspaceZone } = await import('./messenger');
+  const { getActiveWorkspaceId } = await import('../context/tenant.context');
+  const wsId = getActiveWorkspaceId();
+  const ws = await RepositoryFactory.getWorkspaceRepository().findById(wsId);
+  if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+  const tz = workspaceZone(ws);
+  const [signups, active] = await Promise.all([userCounts(ws.appId, tz), activeCounts(wsId, tz)]);
+  return res.json({ timezone: tz, signups, active });
+}

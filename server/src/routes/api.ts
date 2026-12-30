@@ -38,7 +38,7 @@ import { listContacts, exportContacts, getContact, deleteContact, mergeContacts,
 import { 
   getMessages, createMessage, rateConversation, addReaction, deleteMessage, uploadFiles, markSeen, updateMessageTags
 } from '../controllers/messages';
-import { getAnalytics } from '../controllers/analytics';
+import { getAnalytics, getUserCounts } from '../controllers/analytics';
 import { getOfficeHours, updateOfficeHours, getPublicWorkspace, getWorkspace, updateWorkspace } from '../controllers/workspace';
 import {
   getIntegrations, updateSlack, disconnectSlack, testSlack, updateWebhook, disconnectWebhook, testWebhook, updateGiphy, disconnectGiphy
@@ -331,6 +331,7 @@ router.put('/messages/seen/:conversationId', optionalJWT, markSeen); // Mark con
 
 // --- Analytics Route ---
 router.get('/analytics', authenticateJWT, getAnalytics);
+router.get('/analytics/users', authenticateJWT, getUserCounts);
 
 // --- Seeding & Simulation Routes ---
 // Testing panel: admins only (reset wipes the workspace's data)
