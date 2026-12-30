@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, Lightbulb, X } from 'lucide-react';
 import { API_URL } from '../../lib/config';
 import { HOW_IT_WORKS, howItWorksKey } from './howItWorks';
@@ -18,9 +19,37 @@ export function SettingsPageHeader({ title, onBack, children }: {
     setShowHelp(show);
     try { if (show) localStorage.removeItem(howItWorksKey(title)); else localStorage.setItem(howItWorksKey(title), '1'); } catch { /* private mode */ }
   };
+  // The banner goes at the top of the page's scrolling content, so it scrolls away with it (not pinned
+  // under the header). Pages lay out their scroll area themselves: find it after the header, and again
+  // if a tab change replaces it.
+  const headerRef = useRef<HTMLDivElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const wantBanner = !!info && showHelp;
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!wantBanner || !header?.parentElement) { setHost(null); return; }
+    let slot: HTMLElement | null = null;
+    const place = () => {
+      if (slot?.isConnected) return;
+      let scroller: HTMLElement | null = null;
+      for (let el = header.nextElementSibling; el && !scroller; el = el.nextElementSibling) {
+        scroller = (el.matches('.overflow-y-auto, .overflow-auto') ? el : el.querySelector('.overflow-y-auto, .overflow-auto')) as HTMLElement | null;
+      }
+      if (!scroller) { slot = null; setHost(null); return; }
+      slot = document.createElement('div');
+      slot.dataset.howItWorks = '';
+      scroller.prepend(slot);
+      setHost(slot);
+    };
+    place();
+    const watch = new MutationObserver(place);
+    watch.observe(header.parentElement, { childList: true, subtree: true });
+    return () => { watch.disconnect(); slot?.remove(); };
+  }, [wantBanner]);
+  const banner = info && showHelp ? <HowItWorksBanner info={info} inScroll={!!host} onClose={() => toggleHelp(false)} /> : null;
   return (
     <>
-      <div className="ic-panel-header">
+      <div className="ic-panel-header" ref={headerRef}>
         <button type="button" onClick={onBack} className="ic-icon-btn-ghost" title="Back to settings home">
           <ArrowLeft className="w-[18px] h-[18px]" />
         </button>
@@ -32,15 +61,15 @@ export function SettingsPageHeader({ title, onBack, children }: {
         )}
         {children}
       </div>
-      {info && showHelp && <HowItWorksBanner info={info} onClose={() => toggleHelp(false)} />}
+      {banner && (host ? createPortal(banner, host) : banner)}
     </>
   );
 }
 
 /** Intercom-style explainer under a settings page's header, with a close button. */
-function HowItWorksBanner({ info, onClose }: { info: (typeof HOW_IT_WORKS)[string]; onClose: () => void }) {
+function HowItWorksBanner({ info, inScroll, onClose }: { info: (typeof HOW_IT_WORKS)[string]; inScroll: boolean; onClose: () => void }) {
   return (
-    <div className="shrink-0 px-8 pt-6">
+    <div className={inScroll ? 'mb-6' : 'shrink-0 px-8 pt-6'}>
       <div className="relative max-w-5xl rounded-2xl border border-line bg-gradient-to-br from-amber-50 to-surface dark:from-amber-400/10 dark:to-surface p-6 pr-14 flex gap-5">
         <button type="button" onClick={onClose} className="ic-icon-btn-ghost absolute top-3 right-3" title="Close" aria-label="Close how it works">
           <X className="w-4 h-4" />
