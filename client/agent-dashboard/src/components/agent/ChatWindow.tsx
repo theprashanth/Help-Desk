@@ -10,7 +10,7 @@ import {
   Activity, AlarmClock, X, BellOff, MessageSquare, CornerUpLeft,
   SendHorizontal, Hourglass, CheckCircle2, Archive, ArrowLeft, Search, CircleDot,
   Tag as TagIcon, Link2, BookmarkPlus, CopyPlus, SmilePlus, XCircle, Plus,
-  ChevronRight, UserCheck, ArrowUpDown, SlidersHorizontal, Ticket, MoreVertical, Square, CheckSquare, Bot, Zap, Mail, Sparkles, Languages, Wrench, RotateCcw
+  ChevronRight, UserCheck, ArrowUpDown, SlidersHorizontal, Ticket, MoreVertical, Square, CheckSquare, Bot, Zap, Mail, Sparkles, Languages, Wrench, RotateCcw, PanelRight
 } from 'lucide-react';
 import { canReopen, isClosedNow, isReopened, reopenConversation } from '../../lib/reopen';
 import { ConversationEventCategory } from '../../../../../shared/src/types';
@@ -111,6 +111,8 @@ const MESSAGE_CACHE_MAX = 40;
 
 /** onBack / onDetails: phone layout only (a back arrow and a Details button in the header); computers pass neither. */
 export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void }> = ({ onBack, onDetails }) => {
+  const detailsHidden = useStore((state) => state.detailsHidden);
+  const setDetailsHidden = useStore((state) => state.setDetailsHidden);
   const snoozeOptions = useSnoozeOptions();
   const activeConversationId = useStore((state) => state.activeConversationId);
   const conversations = useStore((state) => state.conversations);
@@ -1313,6 +1315,12 @@ export const ChatWindow: React.FC<{ onBack?: () => void; onDetails?: () => void 
                 title={`Update ticket state (now: ${STATE_LABELS[stateOf(ticket)] || ticket.status})`}
               >
                 <SendHorizontal className="w-4 h-4" />
+              </button>
+            )}
+            {/* The Details panel was hidden with its header button: bring it back */}
+            {!onBack && detailsHidden && (
+              <button type="button" onClick={() => setDetailsHidden(false)} className="ic-icon-btn-ghost" title="Show details" aria-label="Show details">
+                <PanelRight className="w-4 h-4" />
               </button>
             )}
           </div>

@@ -5,7 +5,7 @@ import { Customer } from '../../../../../shared/src/types';
 import { 
   Monitor, Tag as TagIcon, Plus, X, Edit2, Check, 
   FileText, ChevronDown, ChevronUp, User, ExternalLink, 
-  Sidebar, Link2, ShieldAlert, Sparkles, MessageSquare, Copy, Eye, Layers, UserRound, Ticket
+  Sidebar, Link2, ShieldAlert, Sparkles, MessageSquare, Copy, Eye, Layers, UserRound, Ticket, PanelRight
 } from 'lucide-react';
 import { Conversation } from '../../../../../shared/src/types';
 import { timeAgo, shortAgo } from '../../lib/timeAgo';
@@ -102,6 +102,16 @@ export const CustomerProfilePanel: React.FC<{ conversationId?: string; embedded?
   
   // Tabs: Details / Copilot
   const [activeTab, setActiveTab] = useState<'details' | 'copilot'>('details');
+
+  // Header buttons: copy a link that opens this conversation for any teammate, and hide the panel
+  const setDetailsHidden = useStore((state) => state.setDetailsHidden);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyConversationLink = async () => {
+    if (!activeConversationId) return;
+    const url = `${window.location.origin}/agent/inbox?conversation=${encodeURIComponent(activeConversationId)}`;
+    try { await navigator.clipboard.writeText(url); setLinkCopied(true); setTimeout(() => setLinkCopied(false), 1800); }
+    catch { window.prompt('Copy this link', url); }
+  };
 
   // Accordion Expand/Collapse States
   // Open by default: User data, Conversation attributes, Recent conversations
@@ -489,11 +499,11 @@ export const CustomerProfilePanel: React.FC<{ conversationId?: string; embedded?
           </button>
         </div>
         <div className="flex items-center gap-0.5 pb-2 text-muted">
-          <button className="ic-icon-btn-ghost" title="Open details link">
-            <ExternalLink className="w-4 h-4" />
+          <button type="button" className="ic-icon-btn-ghost" title={linkCopied ? 'Link copied' : 'Copy link to this conversation'} aria-label="Copy link to this conversation" onClick={copyConversationLink} disabled={!activeConversationId}>
+            {linkCopied ? <Check className="w-4 h-4 text-green-600" /> : <ExternalLink className="w-4 h-4" />}
           </button>
-          <button className="ic-icon-btn-ghost" title="Collapse sidebar">
-            <Sidebar className="w-4 h-4" />
+          <button type="button" className="ic-icon-btn-ghost" title="Hide details" aria-label="Hide details" onClick={() => setDetailsHidden(true)}>
+            <PanelRight className="w-4 h-4" />
           </button>
         </div>
       </div>

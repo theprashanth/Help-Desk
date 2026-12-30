@@ -59,6 +59,7 @@ export const Inbox: React.FC = () => {
   const logout = useStore((state) => state.logout);
   const activeConversationId = useStore((state) => state.activeConversationId);
   const viewingMergedConversationId = useStore((state) => state.viewingMergedConversationId);
+  const detailsHidden = useStore((state) => state.detailsHidden);
   const inboxNavOpen = useStore((state) => state.inboxNavOpen);
   const workspaceName = useStore((state) => state.workspaceName);
   const setActiveConversationId = useStore((state) => state.setActiveConversationId);
@@ -700,7 +701,7 @@ export const Inbox: React.FC = () => {
 
                 {/* Details panel, or another conversation opened from it (Recent conversations, a merge):
                     the panel grows smoothly into the space the list leaves, and shrinks back on close */}
-                {activeConversationId && (
+                {activeConversationId && !(detailsHidden && !viewingMergedConversationId) && (
                   <div
                     // Closed: the 320px details panel. Open: an even split with the chat, like Intercom
                     // (both grow from a zero basis), animating basis and grow together.
