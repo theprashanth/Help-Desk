@@ -106,6 +106,9 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
     }
 
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private var lifecycleCallbacks: android.app.Application.ActivityLifecycleCallbacks? = null
+    /** When the server last heard from this app: coming back after 30 minutes or more is a new visit (Analytics › active users). */
+    private var lastPingAt = 0L
 
     fun boot() {
         realtime.start()
@@ -119,12 +122,38 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
             cm.registerDefaultNetworkCallback(cb)
             networkCallback = cb
         }
+        // Back from the background (no screen of the app was showing): catch up on replies and proactive
+        // messages, and check in again after 30 minutes away so the person counts as active that day
+        (app as? android.app.Application)?.let { application ->
+            val cb = object : android.app.Application.ActivityLifecycleCallbacks {
+                private var started = 0
+                private var wasAway = false
+                override fun onActivityStarted(activity: android.app.Activity) {
+                    if (started++ == 0 && wasAway) scope.launch {
+                        refresh(ping = pingPending || System.currentTimeMillis() - lastPingAt >= 30 * 60_000L)
+                        checkOutbound()
+                    }
+                }
+                override fun onActivityStopped(activity: android.app.Activity) {
+                    if (started > 0 && --started == 0) wasAway = true
+                }
+                override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+                override fun onActivityResumed(activity: android.app.Activity) {}
+                override fun onActivityPaused(activity: android.app.Activity) {}
+                override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+                override fun onActivityDestroyed(activity: android.app.Activity) {}
+            }
+            application.registerActivityLifecycleCallbacks(cb)
+            lifecycleCallbacks = cb
+        }
     }
 
     fun shutdown() {
         realtime.stop()
         networkCallback?.let { cb -> runCatching { app.getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
         networkCallback = null
+        lifecycleCallbacks?.let { cb -> (app as? android.app.Application)?.unregisterActivityLifecycleCallbacks(cb) }
+        lifecycleCallbacks = null
         retryJob?.cancel(); retryJob = null
         offlineJob?.cancel(); offlineJob = null
     }
@@ -368,6 +397,7 @@ internal class MessengerStore(context: Context, val appId: String, server: Strin
         }
         val sent = pendingAttributes.toMap()
         val r = runCatching { api.post<PingResult>("/api/messenger/ping", body) }.getOrNull() ?: return false
+        lastPingAt = System.currentTimeMillis()
         // Sent: drop them, unless they changed while the ping was on its way
         if (sent.isNotEmpty() && pendingAttributes == sent) pendingAttributes.clear()
         if (r.allowed == false) { blocked.value = true; return true }
